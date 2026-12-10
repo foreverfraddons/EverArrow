@@ -3,6 +3,9 @@ package-as: EverArrow
 move-folders:
   EverArrow/EverArrow: EverArrow
 
+required-dependencies:
+  - forever-db
+
 ignore:
   - README.md
   - .github
