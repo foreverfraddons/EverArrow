@@ -616,8 +616,15 @@ local function sparkSpot(here)
   local d = D.Dist(here, aim.pt)
   if d > SPARK_AT then return end
   -- the lit name plate of the NPC
+  -- (measured only while the game plainly says its unit can't be attacked: a plate handed on to a hostile
+  -- mob is restricted on Forever - measuring it is blocked and reported as taint, even inside pcall)
   for plate, l in pairs(lights) do
-    if l:IsShown() and plate.GetCenter and not (plate.IsForbidden and plate:IsForbidden()) then return plate, d, -46 end
+    if l:IsShown() and plate.GetCenter and not (plate.IsForbidden and plate:IsForbidden()) then
+      local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+      local ok, safe = false, false
+      if unit and UnitCanAttack then ok, safe = pcall(function() return UnitCanAttack("player", unit) == false end) end
+      if ok and safe == true then return plate, d, -46 end
+    end
   end
   -- the game's waypoint marker - when it is this target's (same distance) and really on screen
   if not (C_Navigation and C_Navigation.GetFrame) then return end
