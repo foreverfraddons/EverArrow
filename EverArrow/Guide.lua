@@ -245,7 +245,7 @@ function G:Next(manual)
     return
   end
   cur.idx = cur.idx + 1
-  if I.SoundOK and I.SoundOK() and PlaySound and SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_SELECT then pcall(PlaySound, SOUNDKIT.IG_QUEST_LIST_SELECT) end
+  if I.db.sound and PlaySound and SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_SELECT then pcall(PlaySound, SOUNDKIT.IG_QUEST_LIST_SELECT) end
   aimStep()
   paint(); paintSub()
 end

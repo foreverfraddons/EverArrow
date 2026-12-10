@@ -189,7 +189,7 @@ function I:IsHandIn()
   end
   return false
 end
--- EverArrow's sounds play only for those
+-- the quest-complete fanfare (arriving, getting close) plays only for those; every other sound as before
 -- (also just after one ended: arriving at the person you hand in to ends the leading before its sound)
 I.handInSeen = -100
 function I.SoundOK()

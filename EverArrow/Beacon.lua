@@ -148,7 +148,9 @@ local SOUNDS = {
 local function play(which)
   local c = cfg()
   if not c.sound then return end
-  if not (Q.IsHandIn and Q:IsHandIn()) then return end      -- (sounds only for quest hand-ins)
+  -- (the "getting close" chime - the game's quest-complete fanfare - only on the way to a quest hand-in;
+  -- user 2026-12-09: the level-up-like sound was playing for everything)
+  if which == "near" and not (Q.IsHandIn and Q:IsHandIn()) then return end
   local custom = c.sounds and tonumber(c.sounds[which])
   if custom and custom > 0 then
     if PlaySoundFile then pcall(PlaySoundFile, custom, "Master") end
