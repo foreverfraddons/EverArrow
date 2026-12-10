@@ -1,0 +1,766 @@
+-- EverArrow tracking: what you are being led to right now.
+--   the game's own waypoint pin (world map, minimap, in the world) on the target,
+--   an arrow with the distance, a line on the world map and the minimap along the way,
+--   and a light on the target itself once you're close (its name plate).
+-- The arrow and the line follow EverArrow's own pathing (Nav.lua, taken from Questicus: round walls and
+-- water, along ground ForeverDB and your own walking know); the pin is Waypoint.lua's, the marker in
+-- the world Beacon.lua's.
+-- TK:Aim{ pt, label, key, final, radius } sets what is pointed at; TK.onReach(aim) is called there.
+local I = EverArrow
+local T, D = I.T, I.Data
+local TK = {}
+I.Track = TK
+
+local atan2 = math.atan2 or math.atan
+local aim                       -- { pt, label, sub, key, final, radius }
+local goal                      -- the trip's end (drawn on the map while a step points somewhere else)
+TK.onReach = nil
+
+local function getc(n)
+  local f = (C_CVar and C_CVar.GetCVar) or GetCVar
+  if not f then return end
+  local ok, v = pcall(f, n)
+  if ok and v ~= nil then return tostring(v) end
+end
+local function setc(n, v)
+  local f = (C_CVar and C_CVar.SetCVar) or SetCVar
+  if f then pcall(f, n, tostring(v)) end
+end
+
+-- ------------------------------------------------------------------ the way (Nav.lua)
+local pathAt, pathFor, pathList = 0, nil, nil
+function TK:Path(here)
+  if not (aim and here) or here.i ~= aim.pt.i then return nil end
+  local now = GetTime and GetTime() or 0
+  if pathList and pathFor == aim.pt and now - pathAt < 0.4 then return pathList end
+  local list
+  if I.Nav and not I.OnTaxi() then
+    local ok, p = pcall(I.Nav.Route, I.Nav, here, aim.pt)
+    if ok and type(p) == "table" and #p > 0 then list = p elseif not ok then I:Debug(p) end
+  end
+  pathList, pathFor, pathAt = list or { aim.pt }, aim.pt, now
+  return pathList
+end
+
+-- ------------------------------------------------------------------ the game's waypoint pin (Waypoint.lua)
+local function pin(pt, label) return I.Waypoint:Pin(pt, label) end
+local function unpin() I.Waypoint:Clear() end
+
+-- ------------------------------------------------------------------ the arrow
+local arrow
+-- the arrow's look: one of five (settings) - Media\\arrow, arrow2 ... arrow5, all pointing up
+TK.ARROWS = { "Classic", "Chevrons", "Needle", "Dart", "Broad" }
+function TK.ArrowArt(n)
+  n = n or (I.db and I.db.arrow and I.db.arrow.style) or 1
+  if type(n) ~= "number" or n < 2 or n > #TK.ARROWS then return I.MEDIA .. "arrow" end
+  return I.MEDIA .. "arrow" .. n
+end
+-- settings changed: the art, the size, where it sits
+function TK:ApplyArrowLook()
+  if not arrow then return end
+  arrow.tex:SetTexture(TK.ArrowArt())
+  arrow:SetScale(I.db.arrow.scale or 1)
+  TK:PlaceArrow()
+end
+local function buildArrow()
+  local cfg = I.db.arrow
+  local f = CreateFrame("Button", "EverArrowArrow", UIParent)
+  arrow = f
+  f:SetSize(56, 56)
+  f:SetScale(cfg.scale or 1)
+  f:SetMovable(true)
+  f:EnableMouse(true)
+  f:SetClampedToScreen(true)
+  f:RegisterForDrag("LeftButton")
+  f:RegisterForClicks("RightButtonUp")
+  T.Place(f, cfg.at, "TOP", 0, -250)
+  f:SetScript("OnDragStart", function(s) if not cfg.locked then s:StartMoving() end end)
+  f:SetScript("OnDragStop", function(s) s:StopMovingOrSizing(); cfg.at = T.SaveSpot(s) end)
+  -- right-click: the settings (Shift + right-click stops leading - a plain right-click did, by accident)
+  f:SetScript("OnClick", function()
+    if IsShiftKeyDown and IsShiftKeyDown() then TK:Stop("you")
+    elseif I.Menu and I.Menu.Open then I.Menu:Open() end
+  end)
+  f.glow = f:CreateTexture(nil, "BACKGROUND")
+  f.glow:SetTexture(I.MEDIA .. "glow")
+  f.glow:SetPoint("CENTER")
+  f.glow:SetSize(82, 82)
+  f.glow:SetVertexColor(T.c.teal[1], T.c.teal[2], T.c.teal[3], 0.4)
+  f.tex = f:CreateTexture(nil, "ARTWORK")
+  f.tex:SetTexture(TK.ArrowArt())
+  f.tex:SetAllPoints()
+  f.here = f:CreateTexture(nil, "ARTWORK")
+  f.here:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+  f.here:SetSize(36, 36)
+  f.here:SetPoint("CENTER")
+  f.here:Hide()
+  f.dist = T.Text(f, 13, T.c.text, "OUTLINE")
+  f.dist:SetPoint("TOP", f, "BOTTOM", 0, -2)
+  f.dist:SetJustifyH("CENTER")
+  f.label = T.Text(f, 11, T.c.gold, "OUTLINE")
+  f.label:SetPoint("TOP", f.dist, "BOTTOM", 0, -2)
+  f.label:SetJustifyH("CENTER")
+  f.label:SetWidth(240)
+  f.label:SetWordWrap(false)
+  f:SetScript("OnEnter", function(s)
+    GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine("EverArrow", T.c.teal[1], T.c.teal[2], T.c.teal[3])
+    if aim then GameTooltip:AddLine(aim.label or "", 1, 1, 1) end
+    -- what the addon that set it says about it (Questicus: its step, the quests, what is left to do)
+    local info = I.TargetInfo and I:TargetInfo()
+    if info then
+      if info.step then GameTooltip:AddLine(("%s step %d"):format(info.from or "", info.step), T.c.gold[1], T.c.gold[2], T.c.gold[3]) end
+      if info.text and info.text ~= aim.label then GameTooltip:AddLine(info.text, 1, 1, 1, true) end
+      for _, q in ipairs(info.quests or {}) do GameTooltip:AddLine(q, 1, 0.82, 0) end
+      for _, l in ipairs(info.objectives or {}) do GameTooltip:AddLine("  " .. l, 0.85, 0.85, 0.85) end
+    end
+    GameTooltip:AddLine("Drag to move. Right-click: settings. Shift + right-click: stop leading.", 0.7, 0.7, 0.7, true)
+    GameTooltip:Show()
+  end)
+  f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  TK:PlaceArrow()
+end
+-- where the arrow sits: always on its own spot - the one you gave it in the layout mode (or by dragging
+-- it). It no longer moves beside the step card; only its name line goes while the card is up (the card
+-- says what it is).
+function TK:PlaceArrow()
+  if not arrow then return end
+  if TK.preview then return end         -- (layout mode: it sits in its box there)
+  local card = _G.EverArrowGuide
+  arrow:ClearAllPoints()
+  T.Place(arrow, I.db.arrow.at, "TOP", 0, -250)
+  arrow.label:SetShown(not (card and card:IsShown()) and not (I.HeadsUp and I.HeadsUp.On()))
+  arrow.dist:SetShown(not (I.HeadsUp and I.HeadsUp.On()))
+end
+
+local function hudOn() return I.HeadsUp and I.HeadsUp.On() end
+local function updateArrowCore(here)
+  if not arrow then
+    if not (aim and (I.db.arrow.shown or hudOn())) then return end
+    buildArrow()
+  end
+  if not aim or not (I.db.arrow.shown or hudOn()) then arrow:Hide(); return end
+  -- (the arrow itself can be off while the heads up shows what it says)
+  arrow:SetShown(I.db.arrow.shown ~= false)
+  local hud = hudOn() and not TK.preview
+  arrow.dist:SetShown(not hud)
+  if hud then arrow.label:Hide() end
+  local info = I.TargetInfo and I:TargetInfo()
+  arrow.label:SetText(info and info.step and ((info.step .. ". ") .. (aim.label or "")) or (aim.label or ""))
+  if I.OnTaxi() then
+    arrow.tex:Hide(); arrow.here:Hide()
+    arrow.dist:SetText("in flight")
+    return
+  end
+  -- one of the tracked quest's creatures in sight or targeted (Objectives.lua): it is marked with a green
+  -- arrow above it, so this one stops pointing (an addon can't tell where it stands, only that it's there)
+  local O = I.Objectives
+  if O and O.Sight then
+    local su, sname, near = O.Sight()
+    if su then
+      -- (Questicus' rule: no direction - the nearest spawn marker is often not the one it stands on, so an
+      -- arrow would lead away from it)
+      arrow.tex:Hide(); arrow.here:Show()
+      arrow.here:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_8")
+      arrow.skull = true
+      arrow.dist:SetText((sname or "Your quest's creature") .. (near and " - right here" or "\nin view - go for the skull"))
+      return
+    end
+    arrow.here:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+  end
+  -- Questicus' kill / collect step whose mob is in view (its Marks put the skull on it): Questicus' own rule
+  if info and info.kind == "complete" then
+    local QQ = rawget(_G, "Questicus")
+    local v = QQ and QQ.Guide and QQ.Guide.inView
+    if type(v) == "table" and v.src then
+      local name = (QQ.Data and QQ.Data.Name and select(2, pcall(QQ.Data.Name, QQ.Data, v.src))) or "Target"
+      arrow.tex:Hide(); arrow.here:Show()
+      arrow.here:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_8")
+      arrow.skull = true
+      arrow.dist:SetText(tostring(name) .. (v.close and " - right here" or "\nin view - go for the skull"))
+      return
+    end
+  end
+  if not here then arrow.tex:Hide(); arrow.here:Hide(); arrow.dist:SetText(""); return end
+  if here.i ~= aim.pt.i then
+    arrow.tex:Hide(); arrow.here:Hide()
+    arrow.dist:SetText(aim.far or "somewhere else - follow the step")
+    return
+  end
+  local d = D.Dist(here, aim.pt)
+  if d < 5 and not (I.Floors and I.Floors.Elsewhere(here, aim.pt)) then
+    arrow.tex:Hide(); arrow.here:Show()
+    arrow.dist:SetText("here")
+    return
+  end
+  arrow.here:Hide(); arrow.tex:Show()
+  -- along the less obstructed way, not through walls and water (close by - within sight - straight at
+  -- it: a detour along known ground would point you away from a target you can see)
+  local walled = I.Nav and I.Nav.HitsWall and I.Nav.HitsWall(here.i, here.x, here.y, aim.pt.x, aim.pt.y)
+  -- (with ForeverDB's navmesh for this continent loaded, the way is the real one - round walls, through doors,
+  -- up stairs - so it is followed close by too; the old walk map only knew open ground, so there a target
+  -- in sight was pointed at straight)
+  local meshed = rawget(_G, "ForeverDBNav") and ForeverDBNav[here.i] ~= nil
+  local p = (d > 80 or walled or meshed) and TK:Path(here)
+  local wp = (p and p[1]) or aim.pt
+  local facing = GetPlayerFacing and GetPlayerFacing()
+  if not facing or I.Secret(facing) then
+    arrow.tex:SetRotation(0)
+    arrow.dist:SetText(I.Yards(d))
+    return
+  end
+  local rel = atan2(wp.y - here.y, wp.x - here.x) - facing
+  arrow.tex:SetRotation(rel)
+  -- green straight ahead, gold to the side, red behind
+  local a = math.abs(((rel + math.pi) % (2 * math.pi)) - math.pi)
+  local k = a / math.pi
+  if k < 0.5 then arrow.tex:SetVertexColor(0.3 + k * 1.4, 1, 0.45 - k * 0.5)
+  else arrow.tex:SetVertexColor(1, 1 - (k - 0.5) * 1.4, 0.2) end
+  local hint = I.Floors and I.Floors.Hint()
+  arrow.dist:SetText(hint and (I.Yards(d) .. "\n" .. hint) or I.Yards(d))
+end
+
+-- the heads up (HeadsUp.lua) says what the arrow says, after every update
+local function updateArrow(here)
+  if arrow then arrow.skull = nil end
+  updateArrowCore(here)
+  if I.HeadsUp then
+    if aim and arrow then I.HeadsUp:Sync(arrow, aim) else I.HeadsUp:Hide() end
+  end
+end
+TK.UpdateArrow = function() updateArrow(D:PlayerPos()) end
+-- (EllesmereUI's Unlock Mode wants the frame even before anything was led)
+function TK.Frame()
+  if not arrow then buildArrow(); if not (aim and I.db.arrow.shown) and not TK.preview then arrow:Hide() end end
+  return arrow
+end
+
+-- ------------------------------------------------------------------ the world map: pin and line
+local wm = { lines = {} }
+local function canvasOf()
+  local sc = WorldMapFrame and WorldMapFrame.ScrollContainer
+  local c = (sc and sc.Child) or (WorldMapFrame and WorldMapFrame.GetCanvas and WorldMapFrame:GetCanvas())
+  return c, sc
+end
+local mapXY
+function TK.MapXY(pt, mapID, loose) return mapXY(pt, mapID, loose) end
+function TK.Canvas() local sc = WorldMapFrame and WorldMapFrame.ScrollContainer; return sc and sc.Child, sc end
+mapXY = function(pt, mapID, loose)
+  -- Questicus Maps' stitched world map shows past its own map: placed by world position
+  local OM = _G.QuesticusMapAPI or _G.OpenMapAPI
+  if OM and OM.IsStitched and OM.CanvasFromWorldPos then
+    local okS, st = pcall(OM.IsStitched)
+    if okS and st then
+      local ok, x, y = pcall(OM.CanvasFromWorldPos, pt.i, pt.x, pt.y)
+      if ok and x and x > -1.5 and x < 2.5 and y > -1.5 and y < 2.5 then return x, y end
+      return
+    end
+  end
+  return D:OnMap(pt, mapID, loose)
+end
+local function wmLine(n, canvas, x1, y1, x2, y2, cw, ch, thick, col)
+  local l = wm.lines[n]
+  if not l then
+    l = { bg = wm.frame:CreateLine(nil, "OVERLAY", nil, 5), fg = wm.frame:CreateLine(nil, "OVERLAY", nil, 6) }
+    l.bg:SetColorTexture(0, 0, 0, 0.65)
+    wm.lines[n] = l
+  end
+  l.bg:SetStartPoint("TOPLEFT", canvas, x1 * cw, -y1 * ch); l.bg:SetEndPoint("TOPLEFT", canvas, x2 * cw, -y2 * ch)
+  l.fg:SetStartPoint("TOPLEFT", canvas, x1 * cw, -y1 * ch); l.fg:SetEndPoint("TOPLEFT", canvas, x2 * cw, -y2 * ch)
+  l.fg:SetColorTexture(col[1], col[2], col[3], 0.95)
+  l.fg:SetThickness(thick); l.bg:SetThickness(thick + thick * 0.6)
+  l.bg:Show(); l.fg:Show()
+end
+local function wmPin(which, canvas, x, y, cw, ch, size, col)
+  local p = wm[which]
+  if not p then
+    p = CreateFrame("Frame", nil, wm.frame)
+    p.tex = p:CreateTexture(nil, "OVERLAY", nil, 7)
+    p.tex:SetTexture(I.MEDIA .. "pin")
+    p.tex:SetAllPoints()
+    wm[which] = p
+  end
+  p:SetSize(size, size)
+  p:ClearAllPoints()
+  -- (the pin's tip is the bottom of the picture)
+  p:SetPoint("BOTTOM", canvas, "TOPLEFT", x * cw, -y * ch)
+  p.tex:SetVertexColor(col[1], col[2], col[3], 1)
+  p:Show()
+end
+function TK:RefreshMap()
+  if not (WorldMapFrame and WorldMapFrame:IsShown()) then return end
+  local canvas, sc = canvasOf()
+  if not canvas then return end
+  if not wm.frame then
+    wm.frame = CreateFrame("Frame", nil, canvas)
+    wm.frame:SetAllPoints(canvas)
+  end
+  wm.frame:SetFrameLevel(math.min(9000, (canvas:GetFrameLevel() or 1) + 2600))
+  for _, l in ipairs(wm.lines) do l.bg:Hide(); l.fg:Hide() end
+  if wm.aim then wm.aim:Hide() end
+  if wm.goal then wm.goal:Hide() end
+  if not aim then return end
+  local mapID = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+  if not mapID then return end
+  local cw, ch = canvas:GetSize()
+  if not cw or cw <= 0 then return end
+  local scale = (sc and sc.GetCanvasScale and sc:GetCanvasScale()) or 1
+  if type(scale) ~= "number" or scale <= 0 then scale = 1 end
+  local size, thick = 30 / scale, 3 / scale
+  -- the way from you to the target
+  local here = D:PlayerPos()
+  local n = 0
+  if I.db.line and here and here.i == aim.pt.i and not I.OnTaxi() then
+    local px, py = mapXY(here, mapID, true)
+    for _, p in ipairs(TK:Path(here) or {}) do
+      local x, y = mapXY(p, mapID, true)
+      if px and x then
+        n = n + 1
+        wmLine(n, canvas, px, py, x, y, cw, ch, thick, T.c.teal)
+      end
+      px, py = x, y
+    end
+  end
+  local x, y = mapXY(aim.pt, mapID)
+  if x then wmPin("aim", canvas, x, y, cw, ch, size, T.c.gold) end
+  if goal and goal ~= aim.pt then
+    local gx, gy = mapXY(goal, mapID)
+    if gx then wmPin("goal", canvas, gx, gy, cw, ch, size * 0.8, T.c.teal) end
+  end
+end
+local mapHooked
+local function hookMap()
+  if mapHooked or not WorldMapFrame then return end
+  mapHooked = true
+  WorldMapFrame:HookScript("OnShow", function() I.After(0, function() TK:RefreshMap() end) end)
+  if hooksecurefunc and WorldMapFrame.OnMapChanged then
+    hooksecurefunc(WorldMapFrame, "OnMapChanged", function() I.Throttle("wm", 0.05, function() TK:RefreshMap() end) end)
+  end
+  if hooksecurefunc and WorldMapFrame.OnCanvasScaleChanged then
+    hooksecurefunc(WorldMapFrame, "OnCanvasScaleChanged", function() I.Throttle("wm", 0.05, function() TK:RefreshMap() end) end)
+  end
+end
+
+-- ------------------------------------------------------------------ the minimap: line and dot
+local mm = { lines = {} }
+local OUT = { [0] = 466.67, 400, 333.33, 266.67, 200, 133.33 }
+local IN = { [0] = 300, 240, 180, 120, 80, 50 }
+local function mmScale()
+  local zoom = (Minimap.GetZoom and Minimap:GetZoom()) or 0
+  local indoors = IsIndoors and IsIndoors()
+  local yards = (indoors and IN or OUT)[zoom] or 466.67
+  return ((Minimap:GetWidth() or 140) / 2) / (yards / 2)
+end
+TK.MinimapScale = mmScale
+-- the part of a segment inside a circle of radius r round the centre
+local function clip(x1, y1, x2, y2, r)
+  local dx, dy = x2 - x1, y2 - y1
+  local a = dx * dx + dy * dy
+  if a < 1e-6 then return end
+  local b = 2 * (x1 * dx + y1 * dy)
+  local c = x1 * x1 + y1 * y1 - r * r
+  local disc = b * b - 4 * a * c
+  if disc <= 0 then return end
+  local sq = math.sqrt(disc)
+  local t0, t1 = math.max(0, (-b - sq) / (2 * a)), math.min(1, (-b + sq) / (2 * a))
+  if t0 >= t1 then return end
+  return x1 + dx * t0, y1 + dy * t0, x1 + dx * t1, y1 + dy * t1
+end
+local function updateMinimap(here)
+  if not Minimap then return end
+  for _, l in ipairs(mm.lines) do l.bg:Hide(); l.fg:Hide() end
+  if mm.dot then mm.dot:Hide() end
+  if not (aim and here and here.i == aim.pt.i and I.db.line) or I.OnTaxi() or not Minimap:IsVisible() then return end
+  if not mm.frame then
+    mm.frame = CreateFrame("Frame", nil, Minimap)
+    mm.frame:SetAllPoints(Minimap)
+    mm.frame:SetFrameLevel((Minimap:GetFrameLevel() or 1) + 5)
+    mm.dot = mm.frame:CreateTexture(nil, "OVERLAY", nil, 6)
+    mm.dot:SetTexture(I.MEDIA .. "pin")
+    mm.dot:SetSize(18, 18)
+    mm.dot:SetVertexColor(T.c.gold[1], T.c.gold[2], T.c.gold[3], 1)
+  end
+  local k = mmScale()
+  local half = (Minimap:GetWidth() or 140) / 2 - 2
+  local rot = getc("rotateMinimap") == "1"
+  local f = rot and GetPlayerFacing and GetPlayerFacing() or 0
+  if I.Secret(f) or type(f) ~= "number" then f = 0 end
+  local cs, sn = math.cos(f), math.sin(f)
+  -- world yards -> minimap pixels from its centre (east is minus world y)
+  local function px(p)
+    local ex, ny = -(p.y - here.y) * k, (p.x - here.x) * k
+    if rot then ex, ny = ex * cs - ny * sn, ex * sn + ny * cs end
+    return ex, ny
+  end
+  local lx, ly = 0, 0
+  local n = 0
+  for _, p in ipairs(TK:Path(here) or {}) do
+    local x, y = px(p)
+    local a1, b1, a2, b2 = clip(lx, ly, x, y, half)
+    if a1 then
+      n = n + 1
+      local l = mm.lines[n]
+      if not l then
+        l = { bg = mm.frame:CreateLine(nil, "OVERLAY", nil, 2), fg = mm.frame:CreateLine(nil, "OVERLAY", nil, 3) }
+        l.bg:SetColorTexture(0, 0, 0, 0.6)
+        l.fg:SetColorTexture(T.c.teal[1], T.c.teal[2], T.c.teal[3], 0.95)
+        l.fg:SetThickness(2); l.bg:SetThickness(4)
+        mm.lines[n] = l
+      end
+      l.bg:SetStartPoint("CENTER", Minimap, a1, b1); l.bg:SetEndPoint("CENTER", Minimap, a2, b2); l.bg:Show()
+      l.fg:SetStartPoint("CENTER", Minimap, a1, b1); l.fg:SetEndPoint("CENTER", Minimap, a2, b2); l.fg:Show()
+    end
+    lx, ly = x, y
+    if n >= 12 then break end
+  end
+  local tx, ty = px(aim.pt)
+  if tx * tx + ty * ty < half * half then
+    mm.dot:ClearAllPoints()
+    mm.dot:SetPoint("BOTTOM", Minimap, "CENTER", tx, ty)
+    mm.dot:Show()
+  end
+end
+
+-- ------------------------------------------------------------------ the light on the target
+-- Friendly NPCs normally have no name plate. While you're close to the one you're looking for, EverArrow
+-- turns friendly name plates on (and puts your setting back when you leave or arrive), finds its plate
+-- and puts a pulsing light and an arrow over it.
+local lights = {}               -- plate -> light frame
+local PLATE_CVARS = { "nameplateShowFriends", "nameplateShowFriendlyNPCs" }
+local platesOn, wantPlates
+local function setPlates(on)
+  wantPlates = on
+  if I.InCombat() then return end           -- (these settings can't be changed in a fight: done after it)
+  if on and not platesOn then
+    local prev = {}
+    for _, cv in ipairs(PLATE_CVARS) do
+      local v = getc(cv)
+      if v ~= nil then
+        prev[cv] = v
+        if v ~= "1" then setc(cv, "1") end
+      end
+    end
+    I.db.cvarPrev = prev
+    platesOn = true
+  elseif not on and (platesOn or I.db.cvarPrev) then
+    for cv, v in pairs(I.db.cvarPrev or {}) do
+      if getc(cv) ~= v then setc(cv, v) end
+    end
+    I.db.cvarPrev = nil
+    platesOn = nil
+  end
+end
+local function newLight(plate)
+  local f = CreateFrame("Frame", nil, plate)
+  f:SetSize(110, 110)
+  f:SetPoint("CENTER", plate, "CENTER", 0, -30)
+  f:SetFrameStrata("BACKGROUND")
+  f.glow = f:CreateTexture(nil, "BACKGROUND")
+  f.glow:SetTexture(I.MEDIA .. "glow")
+  f.glow:SetAllPoints()
+  f.glow:SetBlendMode("ADD")
+  f.glow:SetVertexColor(T.c.gold[1], T.c.gold[2], T.c.gold[3], 0.9)
+  f.arrow = f:CreateTexture(nil, "OVERLAY")
+  f.arrow:SetTexture(I.MEDIA .. "arrow")
+  f.arrow:SetSize(34, 34)
+  f.arrow:SetRotation(math.pi)          -- pointing down at it
+  f.arrow:SetVertexColor(T.c.teal[1], T.c.teal[2], T.c.teal[3], 1)
+  f.text = T.Text(f, 12, T.c.gold, "OUTLINE")
+  f.text:SetJustifyH("CENTER")
+  local t = 0
+  f:SetScript("OnUpdate", function(s, el)
+    t = t + el
+    local w = (math.sin(t * 4) + 1) / 2
+    s.glow:SetAlpha(0.45 + w * 0.5)
+    local sz = 100 + w * 30
+    s.glow:SetSize(sz, sz)
+    s.arrow:ClearAllPoints()
+    s.arrow:SetPoint("BOTTOM", plate, "TOP", 0, 14 + w * 10)
+    s.text:ClearAllPoints()
+    s.text:SetPoint("BOTTOM", s.arrow, "TOP", 0, 0)
+  end)
+  return f
+end
+local function unitIsAim(unit)
+  if not (aim and aim.key) then return false end
+  -- (only friendly NPCs: a hostile unit's name plate is restricted on Forever - it may not be measured,
+  -- and a quest mob is marked by the objective rules instead)
+  if UnitCanAttack then
+    local ok, can = pcall(UnitCanAttack, "player", unit)
+    if ok and can == true then return false end
+  end
+  local key = I.UnitKey(unit)
+  if key then return key == aim.key end
+  -- (its id is hidden from addons right now: by name)
+  if aim.npcName and UnitName then
+    local ok, n = pcall(UnitName, unit)
+    if ok and type(n) == "string" and not I.Secret(n) then return n == aim.npcName end
+  end
+  return false
+end
+local litOnce
+local function plateFor(unit)
+  if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return end
+  local plate = C_NamePlate.GetNamePlateForUnit(unit)
+  if not plate or (plate.IsForbidden and plate:IsForbidden()) then return end
+  return plate
+end
+local function lightUnit(unit)
+  local plate = plateFor(unit)
+  if not plate then return end
+  local on = I.db.glow and unitIsAim(unit)
+  local l = lights[plate]
+  if not on then if l then l:Hide() end return end
+  if not l then l = newLight(plate); lights[plate] = l end
+  l.text:SetText("Here")
+  l:Show()
+  if not litOnce then
+    litOnce = true
+    if I.db.sound and PlaySound and SOUNDKIT and SOUNDKIT.MAP_PING then pcall(PlaySound, SOUNDKIT.MAP_PING) end
+  end
+end
+local function relight()
+  for plate, l in pairs(lights) do l:Hide() end
+  if not (aim and C_NamePlate and C_NamePlate.GetNamePlates) then return end
+  for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
+    local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+    if unit then lightUnit(unit) end
+  end
+end
+I:On("NAME_PLATE_UNIT_ADDED", function(unit) if aim then lightUnit(unit) end end)
+I:On("NAME_PLATE_UNIT_REMOVED", function(unit)
+  local plate = plateFor(unit)
+  if plate and lights[plate] then lights[plate]:Hide() end
+end)
+I:On("IN_TARGET_INFO", function() if arrow and aim then pcall(updateArrow, D:PlayerPos()) end end)
+I:On("PLAYER_REGEN_ENABLED", function() if wantPlates ~= nil and wantPlates ~= (platesOn or false) then setPlates(wantPlates) end end)
+-- (left on by a crash or a log out while close to a target: put back)
+I:On("IN_READY", function() if I.db.cvarPrev then platesOn = true; setPlates(false) end end)
+I:On("PLAYER_LOGOUT", function()
+  for cv, v in pairs(I.db and I.db.cvarPrev or {}) do setc(cv, v) end
+  if I.db then I.db.cvarPrev = nil end
+end)
+
+-- ------------------------------------------------------------------ sparkles and a beam on the target
+-- Close to what you're looking for, a column of light with sparkles stands on it: on the NPC's lit
+-- name plate, else (an anvil, a mailbox, a lockbox, a moonwell - or an NPC without a plate) on the spot
+-- the game's own waypoint marker shows in the world (its navigation frame). Drawn by EverArrow itself,
+-- whoever draws the waypoint marker (also with Questicus installed).
+local spark
+local SPARK_AT, STARS = 110, 9
+local function buildSpark()
+  local f = CreateFrame("Frame", "EverArrowSpark", UIParent)
+  spark = f
+  f:SetSize(8, 8)
+  f:SetFrameStrata("BACKGROUND")
+  f.beam = f:CreateTexture(nil, "BACKGROUND")
+  f.beam:SetTexture(I.MEDIA .. "wp_beam")
+  f.beam:SetBlendMode("ADD")
+  f.beam:SetSize(20, 260)
+  f.beam:SetPoint("BOTTOM", f, "CENTER", 0, -8)
+  f.beam:SetVertexColor(1, 0.9, 0.62, 1)
+  f.core = f:CreateTexture(nil, "BACKGROUND")
+  f.core:SetTexture(I.MEDIA .. "wp_beam")
+  f.core:SetBlendMode("ADD")
+  f.core:SetSize(6, 260)
+  f.core:SetPoint("BOTTOM", f, "CENTER", 0, -8)
+  f.core:SetVertexColor(1, 0.97, 0.88, 1)
+  f.base = f:CreateTexture(nil, "BACKGROUND")
+  f.base:SetTexture(I.MEDIA .. "glow")
+  f.base:SetBlendMode("ADD")
+  f.base:SetSize(70, 34)
+  f.base:SetPoint("CENTER", f, "CENTER", 0, -6)
+  f.base:SetVertexColor(1, 0.88, 0.55, 1)
+  f.stars = {}
+  for i = 1, STARS do
+    local st = f:CreateTexture(nil, "ARTWORK")
+    st:SetTexture("Interface\\Cooldown\\star4")
+    st:SetBlendMode("ADD")
+    st.life, st.dur = math.random() * 1.2, 0
+    f.stars[i] = st
+  end
+  local t = 0
+  f:SetScript("OnUpdate", function(s, el)
+    t = t + el
+    -- (soft and slow: a hint of light in the scene, not a UI element on top of it)
+    local w = (math.sin(t * 1.8) + 1) / 2
+    local a = s.fade or 1
+    s.beam:SetAlpha((0.16 + w * 0.12) * a)
+    s.core:SetAlpha((0.10 + w * 0.12) * a)
+    s.base:SetAlpha((0.18 + w * 0.14) * a)
+    for _, st in ipairs(s.stars) do
+      st.life = st.life + el
+      if st.life >= st.dur then
+        -- a new sparkle: somewhere around the column, drifting up
+        st.life, st.dur = 0, 1.0 + math.random() * 1.4
+        st.x, st.y = (math.random() - 0.5) * 44, -8 + math.random() * 80
+        st.vy = 6 + math.random() * 14
+        st.size = 4 + math.random() * 8
+        st.gold = math.random() < 0.6
+        st:SetVertexColor(1, st.gold and 0.9 or 1, st.gold and 0.6 or 0.92, 1)
+      end
+      local k = st.life / st.dur
+      local size = st.size * (0.4 + math.sin(k * math.pi) * 0.9)
+      st:SetSize(size, size)
+      st:SetAlpha(math.sin(k * math.pi) * 0.6 * a)
+      st:ClearAllPoints()
+      st:SetPoint("CENTER", s, "CENTER", st.x, st.y + st.vy * st.life)
+      if st.SetRotation then st:SetRotation(t * 0.6 + st.x) end
+    end
+  end)
+  f:Hide()
+end
+-- the frame the light stands on, how far it is, and how far down from that frame's middle the thing is
+local function sparkSpot(here)
+  if not (aim and here and here.i == aim.pt.i) then return end
+  local d = D.Dist(here, aim.pt)
+  if d > SPARK_AT then return end
+  -- the lit name plate of the NPC
+  for plate, l in pairs(lights) do
+    if l:IsShown() and plate.GetCenter and not (plate.IsForbidden and plate:IsForbidden()) then return plate, d, -46 end
+  end
+  -- the game's waypoint marker - when it is this target's (same distance) and really on screen
+  if not (C_Navigation and C_Navigation.GetFrame) then return end
+  local ok, nav = pcall(C_Navigation.GetFrame)
+  if not (ok and nav and nav.GetCenter) or (nav.IsForbidden and nav:IsForbidden()) then return end
+  if C_Navigation.WasClampedToScreen and C_Navigation.WasClampedToScreen() then return end
+  if C_Navigation.GetDistance then
+    local ok2, nd = pcall(C_Navigation.GetDistance)
+    if not ok2 or type(nd) ~= "number" or I.Secret(nd) or math.abs(nd - d) > 20 then return end
+  end
+  return nav, d, 0
+end
+local function updateSpark(here)
+  local on, d, dy
+  if I.db.glow and not I.OnTaxi() then on, d, dy = sparkSpot(here) end
+  local cx, cy
+  if on then
+    local ok, x, y = pcall(on.GetCenter, on)
+    if ok and type(x) == "number" and not I.Secret(x) then cx, cy = x, y end
+  end
+  if not cx then
+    if spark then spark:Hide() end
+    return
+  end
+  if not spark then buildSpark() end
+  local es, ps = on:GetEffectiveScale(), UIParent:GetEffectiveScale()
+  -- bigger the nearer you are; fading in from far
+  local sc = math.max(0.5, math.min(1.1, 1.2 - d / 90))
+  spark:SetScale(sc)
+  spark.fade = math.max(0.15, math.min(1, (SPARK_AT - d) / 50))
+  spark:ClearAllPoints()
+  spark:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx * es / ps / sc, (cy * es / ps + dy) / sc)
+  spark:Show()
+end
+
+-- ------------------------------------------------------------------ the loop
+local ARRIVE = 6
+local driver = CreateFrame("Frame")
+local acc, slow = 0, 0
+local function reached(how)
+  local a = aim
+  if not a then return end
+  if TK.onReach then
+    local ok, err = pcall(TK.onReach, a, how)
+    if not ok then I:Debug(err) end
+  end
+end
+driver:SetScript("OnUpdate", function(_, el)
+  if not aim then
+    if spark and spark:IsShown() then spark:Hide() end
+    return
+  end
+  acc = acc + el
+  if acc < 0.05 then return end
+  slow = slow + acc
+  acc = 0
+  local here = D:PlayerPos()
+  updateArrow(here)
+  updateSpark(here)
+  if slow < 0.25 then return end
+  slow = 0
+  updateMinimap(here)
+  if WorldMapFrame and WorldMapFrame:IsShown() then I.Throttle("wmtick", 0.75, function() TK:RefreshMap() end) end
+  if not here or here.i ~= aim.pt.i then return end
+  local d = D.Dist(here, aim.pt)
+  -- close: friendly name plates on so the target's can be lit
+  if aim.key and aim.key:sub(1, 1) == "c" and I.db.glow and I.db.plates then
+    if d < 45 and not wantPlates then setPlates(true); I.After(0.5, relight)
+    elseif d > 70 and wantPlates then setPlates(false) end
+  end
+  -- (right above or below it on another floor isn't there yet: Floors.lua)
+  if d <= (aim.radius or ARRIVE) and not I.OnTaxi() and not (I.Floors and I.Floors.Elsewhere(here, aim.pt)) then reached("near") end
+end)
+-- talking to it is being there
+for _, e in ipairs({ "GOSSIP_SHOW", "MERCHANT_SHOW", "TRAINER_SHOW", "BANKFRAME_OPENED", "MAIL_SHOW",
+  "PET_STABLE_SHOW", "AUCTION_HOUSE_SHOW", "QUEST_GREETING", "CONFIRM_BINDER", "TAXIMAP_OPENED" }) do
+  I:On(e, function()
+    if not aim then return end
+    local here = D:PlayerPos()
+    local key = I.UnitKey("npc") or I.UnitKey("target")
+    if (aim.key and key == aim.key) or (here and here.i == aim.pt.i and D.Dist(here, aim.pt) < 20) then reached("talk") end
+  end)
+end
+
+-- ------------------------------------------------------------------ public
+-- point at something: { pt, label, sub, key, npcName, final, radius, far }
+function TK:Aim(a, tripEnd)
+  aim = a
+  if I.Nav then I.Nav.precise = a ~= nil end      -- (a person / a place, not a wandering mob: exact corners)
+  goal = tripEnd or (a and a.pt)
+  pathList, litOnce = nil, nil
+  if a then
+    hookMap()
+    if a.nopin then unpin() else pin(a.pt, a.label) end
+  end
+  if wantPlates then setPlates(false) end
+  relight()
+  updateArrow(D:PlayerPos())
+  TK:RefreshMap()
+  I:Fire("IN_AIM", a)
+end
+function TK:Current() return aim end
+function TK:Stop(why)
+  if not aim then return end
+  aim, goal = nil, nil
+  if I.Nav then I.Nav.precise = nil end
+  TK.onReach = nil
+  unpin()
+  setPlates(false)
+  relight()
+  if arrow then arrow:Hide() end
+  if I.HeadsUp then I.HeadsUp:Hide() end
+  updateMinimap(nil)
+  TK:RefreshMap()
+  I:Fire("IN_STOPPED", why)
+end
+function TK:ArrowScale(s)
+  I.db.arrow.scale = s
+  if arrow then arrow:SetScale(s) end
+end
+
+-- ------------------------------------------------------------------ layout mode
+-- the real arrow, shown with an example on it while you move and style it (Layout.lua)
+function TK:Preview(on)
+  TK.preview = on and true or nil
+  if on then
+    if not arrow then buildArrow() end
+    arrow.tex:SetTexture(TK.ArrowArt())
+    arrow.here:Hide()
+    arrow.tex:Show()
+    if not aim then
+      arrow.tex:SetRotation(0)
+      arrow.tex:SetVertexColor(0.3, 1, 0.45)
+      arrow.dist:SetText("128 yd")
+      arrow.label:SetText("Example target")
+    end
+    arrow.label:Show(); arrow.dist:Show()
+    arrow:EnableMouse(false)
+    arrow:Show()
+  elseif arrow then
+    arrow:EnableMouse(true)
+    arrow:SetScale(I.db.arrow.scale or 1)
+    TK:PlaceArrow()
+    if not (aim and I.db.arrow.shown) then arrow:Hide() end
+  end
+end

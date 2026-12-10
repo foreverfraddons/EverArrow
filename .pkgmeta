@@ -1,0 +1,8 @@
+package-as: EverArrow
+
+move-folders:
+  EverArrow/EverArrow: EverArrow
+
+ignore:
+  - README.md
+  - .github

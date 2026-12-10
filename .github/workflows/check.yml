@@ -1,0 +1,24 @@
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Lua syntax
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1 > /dev/null
+          find EverArrow -name '*.lua' -print0 | xargs -0 -n1 luac5.1 -p
+      - name: Every file the toc lists exists
+        run: |
+          cd EverArrow
+          missing=0
+          while IFS= read -r line; do
+            line="${line%$'\r'}"
+            case "$line" in ""|"#"*) continue ;; esac
+            [ -f "$line" ] || { echo "missing: $line"; missing=1; }
+          done < EverArrow.toc
+          exit $missing

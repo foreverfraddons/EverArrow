@@ -1,0 +1,35 @@
+## Interface: 16001, 120007
+## Title: |cff4fd1c5Ever|r|cffe0b04aArrow|r
+## Notes: One pathfinding system for every target. Put a pin on the map, track a quest, or let Questie, TomTom-style addons, Questicus or EyeKneed set one: EverArrow finds the way round walls and along known ground, with flights, boats and your hearthstone, points an arrow, draws the line on the world map and the minimap and marks the spot in the world. Works on its own and inside Command Center.
+## Author: Fatedfr
+## Version: 0.6.6
+## SavedVariables: EverArrowDB, EverArrowCollect
+## SavedVariablesPerCharacter: EverArrowChar
+## OptionalDeps: ForeverDB, ForeverDB_Collector, CommandCenter, Questicus, EyeKneed, TomTom, EllesmereUI
+## IconTexture: Interface\AddOns\EverArrow\Media\icon
+## X-Requires: ForeverDB (loaded on demand)
+## X-License: All rights Fatedfr. Data: ForeverDB (GPL-3.0, its own addon)
+
+Core.lua
+Theme.lua
+Data.lua
+Borders.lua
+Paths.lua
+NavMesh.lua
+Nav.lua
+Floors.lua
+Travel.lua
+Waypoint.lua
+Beacon.lua
+Track.lua
+HeadsUp.lua
+Guide.lua
+FloorPins.lua
+Settings.lua
+Layout.lua
+Ellesmere.lua
+Seed.lua
+Share.lua
+Providers.lua
+Objectives.lua
+Host.lua

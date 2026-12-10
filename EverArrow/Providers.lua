@@ -1,0 +1,441 @@
+-- EverArrow targets: who tells EverArrow where to lead you, and the public API.
+--   * the game's own tracking: your map pin, and the quest you are tracking (super-tracking)
+--   * TomTom's job: addons that send waypoints through TomTom (Questie and others) - through the real
+--     TomTom when it is installed, through EverArrow's own stand-in when it is not
+--   * any addon: EverArrow:SetTarget{ source = "MyAddon", map = uiMapID, x = 0-1, y = 0-1, title = "..." }
+-- Several can ask at once. Who wins: your own map pin, then the highest priority, then the newest.
+local I = EverArrow
+local D, TK, TR = I.Data, I.Track, I.Travel
+local P = {}
+I.Providers = P
+I.API_VERSION = 1
+
+local targets = {}              -- [source] = target
+local current                   -- the target being led to
+local seq = 0
+local PRIORITY = { pin = 100, tomtom = 50, RestedXP = 45, quest = 30 }
+local registered = {}           -- [source] = priority (RegisterProvider)
+
+-- ------------------------------------------------------------------ callbacks
+local callbacks = {}
+-- events: "TARGET_CHANGED" (target or nil), "ARRIVED" (target), "STOPPED" (target, why)
+function I:RegisterCallback(event, fn)
+  if type(event) ~= "string" or type(fn) ~= "function" then return false end
+  callbacks[event] = callbacks[event] or {}
+  table.insert(callbacks[event], fn)
+  return true
+end
+local function tell(event, ...)
+  local list = callbacks[event]
+  if not list then return end
+  for i = 1, #list do
+    local ok, err = pcall(list[i], ...)
+    if not ok then I:Debug("callback " .. event .. ": " .. tostring(err)) end
+  end
+end
+
+-- ------------------------------------------------------------------ points
+-- a world point from what a caller gives: { pt } | { i, wx, wy } | { map, x, y } (0-1, or 0-100)
+local function pointOf(t)
+  if type(t) ~= "table" then return nil end
+  if type(t.pt) == "table" and t.pt.i and t.pt.x and t.pt.y then return t.pt end
+  if t.i and t.wx and t.wy then return { i = t.i, x = t.wx, y = t.wy } end
+  local map, x, y = t.map or t.mapID or t.m, t.x, t.y
+  if type(map) ~= "number" or type(x) ~= "number" or type(y) ~= "number" then return nil end
+  if x > 1 or y > 1 then x, y = x / 100, y / 100 end
+  local inst, wx, wy = D:WorldPos(map, x, y)
+  if not inst then return nil end
+  return { i = inst, x = wx, y = wy, m = map, mx = x, my = y }
+end
+P.PointOf = pointOf
+
+local function samePlace(a, b)
+  return a and b and a.i == b.i and math.abs(a.x - b.x) < 15 and math.abs(a.y - b.y) < 15
+end
+
+-- ------------------------------------------------------------------ choosing and leading
+local function prio(t) return t.priority or registered[t.source] or PRIORITY[t.source] or 40 end
+local function pick()
+  local best
+  for _, t in pairs(targets) do
+    if not t.done then
+      if not best or prio(t) > prio(best) or (prio(t) == prio(best) and t.seq > best.seq) then best = t end
+    end
+  end
+  return best
+end
+
+local leading                   -- true while we call I:Go / TK:Stop ourselves
+local function lead(t)
+  if not I.ready or not D:Load() then return false end
+  local c = { pt = t.pt, name = t.title or "Target", key = t.key, npcName = t.npcName, nopin = t.nopin, stay = t.stay, quiet = t.quiet }
+  local mode = t.mode or I.db.mode or "smart"
+  if mode == "smart" then
+    mode = "waypoint"
+    local here = D:PlayerPos()
+    if here and TR and TR.Route then
+      local ok, route = pcall(TR.Route, TR, here, c.pt, c.name)
+      if ok and route and route.steps and #route.steps > 1 then mode = "guide" end
+    end
+  end
+  leading = true
+  local ok, res = pcall(I.Go, I, c, mode)
+  leading = nil
+  if not ok then I:Debug(res) end
+  return ok and res
+end
+
+function P:Refresh()
+  local best = pick()
+  if best == current then return end
+  current = best
+  if best then
+    lead(best)
+  elseif TK:Current() then
+    leading = true
+    TK:Stop("cleared")
+    leading = nil
+  end
+  tell("TARGET_CHANGED", best)
+end
+
+I:On("IN_STOPPED", function(why)
+  if leading or why == "new" then return end
+  local t = current
+  if not t then return end
+  -- you got there, or you stopped it: this target is finished until it moves
+  t.done = true
+  t.doneWhy = why
+  current = nil
+  if why == "you" and not t.quiet then
+    I:Print(("Stopped leading to %s. |cffe0b04a/everarrow resume|r (or \"Lead again\" in the settings) brings it back."):format(tostring(t.title or "it")))
+  elseif why == "you" then
+    I:Print("Stopped. |cffe0b04a/everarrow resume|r (or \"Lead again\" in the settings) brings it back.")
+  end
+  if why == "arrived" then tell("ARRIVED", t) end
+  tell("STOPPED", t, why)
+  I.After(0, function() P:Refresh() end)
+end)
+
+-- ------------------------------------------------------------------ public API
+-- EverArrow:SetTarget{ source, map, x, y | i, wx, wy | pt, title, key = "c123"/"o123", npcName,
+--                      mode = "smart"/"guide"/"waypoint", priority, nopin, icon,
+--                      stay = true (being there doesn't end it: the caller clears it), quiet = true (no chat line) }
+--                      -> true / false, reason
+function I:SetTarget(t)
+  if type(t) ~= "table" then return false, "no target" end
+  if not D:Load() then return false, "ForeverDB is not installed" end
+  local pt = pointOf(t)
+  if not pt then return false, "no position" end
+  local source = tostring(t.source or "addon")
+  local old = targets[source]
+  if old and samePlace(old.pt, pt) and old.title == t.title and old.key == t.key then
+    -- the same place again: keep leading as is (a finished one stays finished), but take what it says
+    -- about it now (Questicus sends a new step / objectives with the same spot and title)
+    -- (stopped by you, and the addon has moved on to another step there: lead again)
+    if old.done and old.doneWhy == "you" and type(t.data) == "table" and type(old.data) == "table"
+      and t.data.step ~= nil and t.data.step ~= old.data.step then
+      old.done, old.doneWhy = nil, nil
+      old.data = t.data
+      P:Refresh()
+      return true
+    end
+    if t.data ~= nil then old.data = t.data end
+    if t.icon ~= nil then old.icon = t.icon end
+    if t.npcName ~= nil then old.npcName = t.npcName end
+    if old == current then I:Fire("IN_TARGET_INFO", old) end
+    return true
+  end
+  seq = seq + 1
+  targets[source] = { source = source, pt = pt, title = t.title, key = t.key, npcName = t.npcName,
+    mode = t.mode, priority = t.priority, nopin = t.nopin, icon = t.icon, data = t.data, seq = seq,
+    stay = t.stay, quiet = t.quiet }
+  if current and current.source == source then current = nil end
+  P:Refresh()
+  return true
+end
+function I:ClearTarget(source)
+  source = tostring(source or "addon")
+  if not targets[source] then return false end
+  local was = targets[source]
+  targets[source] = nil
+  if current == was then current = nil; if TK:Current() then leading = true; TK:Stop("cleared"); leading = nil end end
+  P:Refresh()
+  return true
+end
+function I:GetTarget() return current end
+-- what the target being led to says about itself (Questicus hands its step: number, kind, quests,
+-- objectives, why) -> { step, kind, title, text, quests = { names }, objectives = { lines }, why = { lines } }
+function I:TargetInfo()
+  local t = current
+  if not (t and TK:Current()) then return nil end
+  local d = type(t.data) == "table" and t.data or nil
+  if not d then return nil end
+  return { step = tonumber(d.step), kind = d.type, title = d.title or t.title, text = d.text,
+    quests = type(d.titles) == "table" and d.titles or nil, objectives = type(d.objectives) == "table" and d.objectives or nil,
+    why = type(d.why) == "table" and d.why or nil, npc = d.npc, level = d.level, from = d.from or t.source, icon = t.icon }
+end
+function I:Targets() return targets end
+function I:StopLeading() if TK:Current() then TK:Stop("you") end end
+-- everything you stopped by hand leads again (the arrow's right-click, the step card's x ...)
+function I:Resume()
+  local n = 0
+  for _, t in pairs(targets) do
+    if t.done and t.doneWhy ~= "arrived" then t.done, t.doneWhy = nil, nil; n = n + 1 end
+  end
+  if n > 0 then P:Refresh() end
+  return n
+end
+function I:Paused()
+  for _, t in pairs(targets) do if t.done and t.doneWhy ~= "arrived" then return t end end
+end
+I:Command("resume", "lead again to what you stopped", function()
+  if I:Resume() > 0 then I:Print("Leading again.") else I:Print("Nothing was stopped.") end
+end)
+-- EverArrow:RegisterProvider("MyAddon", priority)  (priority: 1-99; your own map pin is 100)
+function I:RegisterProvider(name, priority)
+  if type(name) ~= "string" then return false end
+  registered[name] = math.max(1, math.min(99, tonumber(priority) or 40))
+  return true
+end
+-- EverArrow:Route(from, to) -> { point, ... } (world points { i, x, y }) round walls, or nil.
+-- from = nil: where you stand. Points are given like targets ({ map, x, y } or { i, wx, wy }).
+function I:Route(from, to)
+  if not D:Load() then return nil end
+  local a = from and pointOf(from) or D:PlayerPos()
+  local b = pointOf(to)
+  if not (a and b) or a.i ~= b.i or not I.Nav then return nil end
+  local ok, list = pcall(I.Nav.Route, I.Nav, a, b)
+  if ok and type(list) == "table" and #list > 0 then return list end
+  return { b }
+end
+-- EverArrow:TravelPlan(from, to) -> { steps = { { type = "walk"/"fly"/"ride"/"hearth", text, to }, ... }, t = seconds }
+function I:TravelPlan(from, to, name)
+  if not D:Load() then return nil end
+  local a = from and pointOf(from) or D:PlayerPos()
+  local b = pointOf(to)
+  if not (a and b) then return nil end
+  local ok, route = pcall(TR.Route, TR, a, b, name or "Target")
+  return ok and route or nil
+end
+
+-- ------------------------------------------------------------------ the game's own tracking
+local function otherLeads()
+  -- EyeKneed / Questicus (until they hand their arrows over to EverArrow) put pins of their own
+  local E = rawget(_G, "EyeKneed")
+  if E and E.Track and E.Track.Current and E.Track:Current() then return true end
+  local Q = rawget(_G, "Questicus")
+  local QW = Q and Q.Waypoint
+  if QW and QW.IsOurs then
+    local ok, ours = pcall(QW.IsOurs, QW)
+    if ok and ours then return true end
+  end
+  return false
+end
+local function questicusGuides()
+  local Q = rawget(_G, "Questicus")
+  return Q and Q.Nav ~= nil and Q.Arrow ~= nil      -- a Questicus that still has its own arrow
+end
+local function userPin()
+  local wp = C_Map and C_Map.GetUserWaypoint and C_Map.GetUserWaypoint()
+  if not wp or not wp.position then return end
+  local x, y = wp.position.x, wp.position.y
+  if wp.position.GetXY then x, y = wp.position:GetXY() end
+  if I.Secret(x) or type(x) ~= "number" then return end
+  return wp.uiMapID, x, y
+end
+local function questSpot(qid)
+  if C_QuestLog and C_QuestLog.GetNextWaypoint then
+    local ok, map, x, y = pcall(C_QuestLog.GetNextWaypoint, qid)
+    if ok and type(map) == "number" and type(x) == "number" and not I.Secret(x) then return map, x, y end
+  end
+  local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  local tries = 0
+  while map and tries < 3 do
+    tries = tries + 1
+    if C_QuestLog and C_QuestLog.GetQuestsOnMap then
+      local ok, list = pcall(C_QuestLog.GetQuestsOnMap, map)
+      if ok and type(list) == "table" then
+        for _, q in ipairs(list) do
+          if q.questID == qid and type(q.x) == "number" and not I.Secret(q.x) then return map, q.x, q.y end
+        end
+      end
+    end
+    local info = C_Map.GetMapInfo and C_Map.GetMapInfo(map)
+    map = info and info.parentMapID
+    if map == 0 then map = nil end
+  end
+end
+local function questTitle(qid)
+  if C_QuestLog and C_QuestLog.GetTitleForQuestID then
+    local ok, t = pcall(C_QuestLog.GetTitleForQuestID, qid)
+    if ok and type(t) == "string" and not I.Secret(t) then return t end
+  end
+  return "Tracked quest"
+end
+
+function P:ReadGame()
+  -- (on a flight the game's quest marker moves about under you: nothing is re-read until you land, or
+  -- the way would be planned again in mid-air)
+  if I.OnTaxi() then P.readOnLanding = true return end
+  P.readOnLanding = nil
+  if not (I.ready and I.db.follow) then
+    if targets.pin then I:ClearTarget("pin") end
+    if targets.quest then I:ClearTarget("quest") end
+    return
+  end
+  -- 1. your map pin
+  local m, x, y = userPin()
+  if m and not targets.pin and I.Waypoint.Leftover and I.Waypoint:Leftover(m, x, y) then
+    -- EverArrow's own pin left over from before a /reload (the game keeps it): not yours - it would
+    -- otherwise become "Map pin" (priority 100) and push Questicus' step / the route out (r19)
+    -- (Waypoint:Leftover took it back as EverArrow's pin: IsOurs() is true from now on)
+  elseif m and I.Waypoint:IsOurs() then
+    -- the pin EverArrow put down itself for what it leads to: not a new wish
+  elseif m and not otherLeads() then
+    I:SetTarget({ source = "pin", map = m, x = x, y = y, title = "Map pin" })
+  elseif targets.pin and not (current and current.source == "pin" and TK:Current()) then
+    I:ClearTarget("pin")
+  elseif targets.pin and not m then
+    I:ClearTarget("pin")
+  end
+  -- 2. the quest you are tracking
+  local qid = C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID()
+  if type(qid) ~= "number" or I.Secret(qid) then qid = 0 end
+  if qid > 0 and not questicusGuides() then
+    -- its kill / collect spots, one after the other (Objectives.lua); when it has none left - or none at
+    -- all - the spot the game itself gives (the hand-in)
+    if not (I.Objectives and I.Objectives:Follow(qid)) then
+      local qm, qx, qy = questSpot(qid)
+      if qm then
+        I:SetTarget({ source = "quest", map = qm, x = qx, y = qy, title = questTitle(qid), nopin = true, data = qid })
+      end
+    end
+  else
+    if I.Objectives then I.Objectives:Drop() end
+    if targets.quest then I:ClearTarget("quest") end
+  end
+end
+local function readSoon() I.Throttle("eagame", 0.2, function() P:ReadGame() end) end
+I:On("USER_WAYPOINT_UPDATED", readSoon)
+I:On("SUPER_TRACKING_CHANGED", readSoon)
+I:On("QUEST_POI_UPDATE", function() if targets.quest then I.Throttle("eaquest", 1.5, function() P:ReadGame() end) end end)
+I:On("QUEST_REMOVED", readSoon)
+I:On("PLAYER_CONTROL_GAINED", function() if P.readOnLanding then I.After(1.5, function() P:ReadGame() end) end end)
+I:On("PLAYER_ENTERING_WORLD", function() I.After(3, function() P:ReadGame() end) end)
+
+-- ------------------------------------------------------------------ TomTom's job
+-- Addons call TomTom:AddWaypoint(map, x, y, { title = ... }) (x, y 0-1) and get a "uid" back, which
+-- they hand to TomTom:RemoveWaypoint(uid). With the real TomTom installed EverArrow listens in; with no
+-- TomTom it provides the table itself (settings: "Do TomTom's job").
+local function ttAdd(map, x, y, opts)
+  opts = type(opts) == "table" and opts or {}
+  local uid = { map, x, y, title = opts.title or "Waypoint", from = opts.from }
+  if I.db and I.db.tomtom ~= false and type(map) == "number" and type(x) == "number" and type(y) == "number" then
+    P.ttUid = uid
+    I:SetTarget({ source = "tomtom", map = map, x = x, y = y, title = uid.title })
+  end
+  return uid
+end
+-- (addons keep a uid in their saved data and hand a copy back after a reload: compare what is in it)
+local function sameUid(a, b)
+  if a == b then return true end
+  return type(a) == "table" and type(b) == "table" and a[1] == b[1] and a[2] == b[2] and a[3] == b[3]
+end
+local function ttRemove(uid)
+  if uid == nil or sameUid(uid, P.ttUid) then
+    P.ttUid = nil
+    I:ClearTarget("tomtom")
+  end
+end
+local function args(self, ...)        -- TomTom:Fn(...) and TomTom.Fn(...) both work
+  if self == rawget(_G, "TomTom") then return ... end
+  return self, ...
+end
+function P:StandIn()
+  if rawget(_G, "TomTom") ~= nil or P.standIn then return end
+  local t = { EverArrow = true, version = "EverArrow " .. I.version, waypoints = {} }
+  t.profile = { arrow = { enable = true, arrival = 10 }, general = {}, persistence = { cleardistance = 10 }, block = {}, mapcoords = {}, poi = {} }
+  t.db = { profile = t.profile, RegisterCallback = function() end }
+  function t.AddWaypoint(...) local m, x, y, o = args(...); return ttAdd(m, x, y, o) end
+  function t.AddMFWaypoint(...) local m, _, x, y, o = args(...); return ttAdd(m, x, y, o) end
+  function t.AddZWaypoint(...) local _, _, x, y, title = args(...)
+    local m = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    return ttAdd(m, (x or 0) / 100, (y or 0) / 100, { title = title })
+  end
+  function t.RemoveWaypoint(...) local uid = args(...); ttRemove(uid) end
+  function t.ClearWaypoint(...) local uid = args(...); ttRemove(uid) end
+  function t.ClearAllWaypoints() ttRemove(nil) end
+  function t.SetCrazyArrow(...) local uid, _, title = args(...)
+    if type(uid) == "table" and uid ~= P.ttUid then P.ttUid = uid
+      I:SetTarget({ source = "tomtom", map = uid[1], x = uid[2], y = uid[3], title = title or uid.title })
+    end
+  end
+  function t.IsValidWaypoint(...) local uid = args(...); return uid ~= nil and sameUid(uid, P.ttUid) end
+  function t.WaypointExists() return false end
+  function t.IsCrazyArrowEmpty() return P.ttUid == nil end
+  function t.GetDistanceToWaypoint(...) local uid = args(...)
+    local here = D:PlayerPos()
+    local pt = type(uid) == "table" and pointOf({ map = uid[1], x = uid[2], y = uid[3] })
+    if here and pt and here.i == pt.i then return D.Dist(here, pt) end
+  end
+  function t.GetCurrentPlayerPosition()
+    local m = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    local pos = m and C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(m, "player")
+    if pos then local x, y = pos:GetXY(); return m, x, y end
+  end
+  function t.GetClosestWaypoint() return P.ttUid end
+  function t.SetClosestWaypoint() return P.ttUid end
+  function t.DefaultCallbacks() return {} end
+  function t.RegisterCallback() end
+  function t.Printf() end
+  function t.ReloadOptions() end
+  function t.ReloadWaypoints() end
+  function t.ShowHideCrazyArrow() end
+  function t.ShowHideWorldCoords() end
+  function t.ShowHideCoordBlock() end
+  function t.GetKeyArgs(...) local m, x, y, title = args(...); return ("%s:%s:%s:%s"):format(tostring(m), tostring(x), tostring(y), tostring(title)) end
+  _G.TomTom = t
+  P.standIn = t
+end
+function P:HookTomTom()
+  local t = rawget(_G, "TomTom")
+  if type(t) ~= "table" or t.EverArrow or P.hooked or not hooksecurefunc then return end
+  P.hooked = true
+  if type(t.SetCrazyArrow) == "function" then
+    hooksecurefunc(t, "SetCrazyArrow", function(_, uid, _, title)
+      if I.db.tomtom == false or type(uid) ~= "table" or uid.corpse then return end
+      P.ttUid = uid
+      I:SetTarget({ source = "tomtom", map = uid[1], x = uid[2], y = uid[3], title = title or uid.title or "Waypoint" })
+    end)
+  end
+  if type(t.RemoveWaypoint) == "function" then
+    hooksecurefunc(t, "RemoveWaypoint", function(_, uid) if sameUid(uid, P.ttUid) then ttRemove(uid) end end)
+  end
+end
+-- (before PLAYER_LOGIN, so addons that look for TomTom when they start find it)
+I:On("IN_LOADED", function() if I.db.tomtom ~= false then P:StandIn() end end)
+I:On("IN_READY", function()
+  P:HookTomTom()
+  I.After(2, function() P:ReadGame() end)
+end)
+
+-- ------------------------------------------------------------------ commands
+I:Command("stop", "stop leading", function() I:StopLeading() end)
+I:Command("way", "lead to a spot on the map you are on: /everarrow way 45.2 61.0 [name]", function(rest)
+  local x, y, name = (rest or ""):match("^%s*([%d%.]+)[,%s]+([%d%.]+)%s*(.-)%s*$")
+  x, y = tonumber(x), tonumber(y)
+  local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  if not (x and y and map) then I:Print("Like this: /everarrow way 45.2 61.0 Some place") return end
+  local ok, why = I:SetTarget({ source = "way", map = map, x = x / 100, y = y / 100, title = (name ~= "" and name) or ("%.1f, %.1f"):format(x, y), priority = 90 })
+  if not ok then I:Print("Can't lead there: " .. tostring(why)) end
+end)
+I:Command("targets", "who is asking EverArrow to lead, and who wins", function()
+  local n = 0
+  for s, t in pairs(targets) do
+    n = n + 1
+    I:Print(("%s%s: %s (priority %d)%s"):format(t == current and "|cff7fdc5a> |r" or "", s, tostring(t.title), prio(t), t.done and " - done" or ""))
+  end
+  if n == 0 then I:Print("Nobody is asking. Put a pin on the map, track a quest, or /everarrow way 50 50.") end
+  I:Print("TomTom: " .. (P.standIn and "EverArrow does its job" or (P.hooked and "installed - EverArrow listens in" or "not used")))
+end)

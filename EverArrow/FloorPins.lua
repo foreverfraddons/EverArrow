@@ -1,0 +1,185 @@
+-- EverArrow: the ways between floors (Floors.lua) shown to everyone - a small stairs or ladder icon on
+-- the world map and on the minimap at each end of a way. Point at one and it says what it is:
+-- "Stairs up to Floor 2" and the place's name. Settings: "Stairs on the maps".
+local I = EverArrow
+local D, T, F, TK = I.Data, I.T, I.Floors, I.Track
+local FP = {}
+I.FloorPins = FP
+
+local ICON = { stairs = "stairs", ramp = "stairs", ladder = "ladder", lift = "ladder" }
+local function on() return I.db and I.db.stairs ~= false end
+
+-- what one end says: l = the way, upEnd = true at its lower end (from here it goes up)
+local function describe(i, l, upEnd, lift)
+  local kind = F.KIND_NAME[F.Kind(l)]
+  local a = F.Areas(i)[l.a]
+  if lift then
+    return kind, F.FloorName(i, l.a, l.lo) .. " <-> " .. F.FloorName(i, l.a, l.hi), a and a.name
+  end
+  return kind .. (upEnd and " up" or " down"), "to " .. F.FloorName(i, l.a, upEnd and l.hi or l.lo), a and a.name
+end
+local function showTip(s)
+  if not (s.i and s.link) then return end
+  local l = F.Links(s.i)[s.link]
+  if not l then return end
+  local head, to, place = describe(s.i, l, s.upEnd, s.lift)
+  GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+  GameTooltip:AddLine(head, T.c.gold[1], T.c.gold[2], T.c.gold[3])
+  GameTooltip:AddLine(to, 1, 1, 1)
+  if place then GameTooltip:AddLine(place, 0.7, 0.7, 0.7) end
+  GameTooltip:Show()
+end
+local function hideTip() GameTooltip:Hide() end
+local function newPin(parent, size)
+  local b = CreateFrame("Frame", nil, parent)
+  b:SetSize(size, size)
+  b:EnableMouse(true)
+  if b.SetMouseClickEnabled then b:SetMouseClickEnabled(false) end     -- (only pointing at it: clicks go through)
+  b.tex = b:CreateTexture(nil, "OVERLAY", nil, 5)
+  b.tex:SetAllPoints()
+  -- a little arrow in its corner: up or down
+  b.dir = b:CreateTexture(nil, "OVERLAY", nil, 6)
+  b.dir:SetTexture(I.MEDIA .. "arrow4")
+  b.dir:SetSize(size * 0.55, size * 0.55)
+  b.dir:SetPoint("CENTER", b, "TOPRIGHT", -1, -1)
+  b:SetScript("OnEnter", showTip)
+  b:SetScript("OnLeave", hideTip)
+  return b
+end
+local function dress(b, i, id, l, upEnd, lift)
+  b.i, b.link, b.upEnd, b.lift = i, id, upEnd, lift
+  b.tex:SetTexture(I.MEDIA .. (ICON[F.Kind(l)] or "stairs"))
+  if lift then
+    b.dir:Hide()
+  else
+    b.dir:SetRotation(upEnd and 0 or math.pi)
+    if upEnd then b.dir:SetVertexColor(0.45, 1, 0.4) else b.dir:SetVertexColor(1, 0.75, 0.3) end
+    b.dir:Show()
+  end
+end
+local function isLift(l) local n = l.n; return math.abs(n[1] - n[3]) <= 8 and math.abs(n[2] - n[4]) <= 8 end
+
+-- ------------------------------------------------------------------ the world map
+local wm = { pins = {}, n = 0 }
+local function overlay()
+  local QQ = rawget(_G, "Questicus")
+  return QQ and QQ.Pins and QQ.Pins.overlay or nil
+end
+function FP:RefreshMap()
+  for k = 1, #wm.pins do wm.pins[k]:Hide() end
+  wm.n = 0
+  if not (on() and WorldMapFrame and WorldMapFrame:IsShown() and D:Ready()) then return end
+  local c, sc = TK.Canvas()
+  if not c then return end
+  local map = WorldMapFrame:GetMapID()
+  if not map then return end
+  local inst = D:WorldPos(map, 0.5, 0.5)
+  if not inst then return end
+  local links = F.Links(inst)
+  if next(links) == nil then return end
+  local parent = overlay() or c
+  if not wm.frame then
+    wm.frame = CreateFrame("Frame", nil, parent)
+    wm.frame:SetAllPoints(c)
+  elseif wm.frame:GetParent() ~= parent then
+    wm.frame:SetParent(parent)
+    wm.frame:SetAllPoints(c)
+  end
+  wm.frame:SetFrameStrata(WorldMapFrame:GetFrameStrata() or "HIGH")
+  wm.frame:SetFrameLevel((parent:GetFrameLevel() or 1) + 12)
+  local cw, ch = c:GetWidth(), c:GetHeight()
+  local cs = (c.GetScale and c:GetScale()) or (sc and sc.GetCanvasScale and sc:GetCanvasScale()) or 1
+  if type(cs) ~= "number" or cs <= 0 then cs = 1 end
+  local function put(id, l, x, y, upEnd, lift)
+    local mx, my = TK.MapXY({ i = inst, x = x, y = y }, map)
+    if not mx or mx < 0 or mx > 1 or my < 0 or my > 1 then return end
+    wm.n = wm.n + 1
+    local b = wm.pins[wm.n]
+    if not b then b = newPin(wm.frame, 18); wm.pins[wm.n] = b end
+    dress(b, inst, id, l, upEnd, lift)
+    b:SetScale(1 / cs)
+    b:ClearAllPoints()
+    b:SetPoint("CENTER", c, "TOPLEFT", mx * cw * cs, -my * ch * cs)
+    b:Show()
+  end
+  for id, l in pairs(links) do
+    if type(l.n) == "table" and #l.n >= 4 then
+      local lift = isLift(l)
+      put(id, l, l.n[1], l.n[2], true, lift)
+      if not lift then put(id, l, l.n[3], l.n[4], false, false) end
+    end
+  end
+end
+local hooked
+local function hook()
+  if hooked or not WorldMapFrame then return end
+  hooked = true
+  local function soon() I.Throttle("eafpwm", 0.05, function() FP:RefreshMap() end) end
+  WorldMapFrame:HookScript("OnShow", soon)
+  if hooksecurefunc and WorldMapFrame.OnMapChanged then hooksecurefunc(WorldMapFrame, "OnMapChanged", soon) end
+  if hooksecurefunc and WorldMapFrame.OnCanvasScaleChanged then hooksecurefunc(WorldMapFrame, "OnCanvasScaleChanged", soon) end
+end
+
+-- ------------------------------------------------------------------ the minimap
+local mm = { pins = {}, n = 0 }
+local function getc(n)
+  local f = (C_CVar and C_CVar.GetCVar) or GetCVar
+  if not f then return end
+  local ok, v = pcall(f, n)
+  if ok and v ~= nil then return tostring(v) end
+end
+local function hideMini() for k = 1, #mm.pins do mm.pins[k]:Hide() end; mm.n = 0 end
+local function updateMini()
+  if not (on() and Minimap and I.ready) then if mm.n > 0 then hideMini() end return end
+  if I.OnTaxi() or not Minimap:IsVisible() then if mm.n > 0 then hideMini() end return end
+  local here = D:PlayerPos()
+  if not here or not here.i then return end
+  local links = F.Links(here.i)
+  if next(links) == nil then if mm.n > 0 then hideMini() end return end
+  if not mm.frame then
+    mm.frame = CreateFrame("Frame", nil, Minimap)
+    mm.frame:SetAllPoints(Minimap)
+    mm.frame:SetFrameLevel((Minimap:GetFrameLevel() or 1) + 6)
+  end
+  local k = TK.MinimapScale and TK.MinimapScale() or 0.3
+  local half = (Minimap:GetWidth() or 140) / 2 - 6
+  local rot = getc("rotateMinimap") == "1"
+  local f = rot and GetPlayerFacing and GetPlayerFacing() or 0
+  if I.Secret(f) or type(f) ~= "number" then f = 0 end
+  local cs, sn = math.cos(f), math.sin(f)
+  local used = 0
+  for id, l in pairs(links) do
+    local n = l.n
+    if type(n) == "table" and #n >= 4 then
+      local lift = isLift(l)
+      for e = 1, (lift and 1 or 2) do
+        local wx, wy = n[e * 2 - 1], n[e * 2]
+        local ex, ny = -(wy - here.y) * k, (wx - here.x) * k
+        if rot then ex, ny = ex * cs - ny * sn, ex * sn + ny * cs end
+        if ex * ex + ny * ny < half * half then
+          used = used + 1
+          local b = mm.pins[used]
+          if not b then b = newPin(mm.frame, 13); mm.pins[used] = b end
+          if b.link ~= id or b.upEnd ~= (e == 1) or b.i ~= here.i then dress(b, here.i, id, l, e == 1, lift) end
+          b:ClearAllPoints()
+          b:SetPoint("CENTER", Minimap, "CENTER", ex, ny)
+          b:Show()
+        end
+      end
+    end
+  end
+  for j = used + 1, #mm.pins do mm.pins[j]:Hide() end
+  mm.n = used
+end
+
+function FP:Refresh()
+  for k = 1, #mm.pins do mm.pins[k].link = nil end       -- (dressed again: a way may have changed kind)
+  pcall(updateMini)
+  pcall(FP.RefreshMap, FP)
+end
+I:On("IN_READY", function()
+  hook()
+  if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(0.3, function() pcall(updateMini) end) end
+end)
+I:On("IN_FLOORS_CHANGED", function() FP:Refresh() end)
+I:On("IN_FLOOR", function() FP:Refresh() end)
