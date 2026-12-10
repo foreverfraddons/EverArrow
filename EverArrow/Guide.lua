@@ -245,13 +245,13 @@ function G:Next(manual)
     return
   end
   cur.idx = cur.idx + 1
-  if I.db.sound and PlaySound and SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_SELECT then pcall(PlaySound, SOUNDKIT.IG_QUEST_LIST_SELECT) end
+  if I.SoundOK and I.SoundOK() and PlaySound and SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_SELECT then pcall(PlaySound, SOUNDKIT.IG_QUEST_LIST_SELECT) end
   aimStep()
   paint(); paintSub()
 end
 
 local function arrivedSound()
-  if I.db.sound and PlaySound and SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_COMPLETE then pcall(PlaySound, SOUNDKIT.IG_QUEST_LIST_COMPLETE) end
+  if I.SoundOK and I.SoundOK() and PlaySound and SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_COMPLETE then pcall(PlaySound, SOUNDKIT.IG_QUEST_LIST_COMPLETE) end
 end
 function G:Arrived()
   local c = cur and cur.c

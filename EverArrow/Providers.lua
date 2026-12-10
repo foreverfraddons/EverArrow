@@ -100,6 +100,7 @@ function P:Refresh()
 end
 
 I:On("IN_STOPPED", function(why)
+  if I.IsHandIn and I:IsHandIn() then I.handInSeen = GetTime and GetTime() or 0 end
   if leading or why == "new" then return end
   local t = current
   if not t then return end
@@ -174,6 +175,28 @@ function I:TargetInfo()
   return { step = tonumber(d.step), kind = d.type, title = d.title or t.title, text = d.text,
     quests = type(d.titles) == "table" and d.titles or nil, objectives = type(d.objectives) == "table" and d.objectives or nil,
     why = type(d.why) == "table" and d.why or nil, npc = d.npc, level = d.level, from = d.from or t.source, icon = t.icon }
+end
+-- is what's being led to a quest hand-in? (user 2026-12-09: "Only play sounds for waypoints that are for
+-- quest handins") - a Questicus step of type "turnin", or the game's tracked quest once it is complete
+function I:IsHandIn()
+  local t = current
+  if not t then return false end
+  local d = type(t.data) == "table" and t.data or nil
+  if d and d.type == "turnin" then return true end
+  if t.source == "quest" and type(t.data) == "number" and C_QuestLog and C_QuestLog.IsComplete then
+    local ok, done = pcall(C_QuestLog.IsComplete, t.data)
+    if ok and done == true then return true end
+  end
+  return false
+end
+-- EverArrow's sounds play only for those
+-- (also just after one ended: arriving at the person you hand in to ends the leading before its sound)
+I.handInSeen = -100
+function I.SoundOK()
+  if not (I.db and I.db.sound ~= false) then return false end
+  local now = GetTime and GetTime() or 0
+  if I:IsHandIn() then I.handInSeen = now; return true end
+  return now - I.handInSeen < 3
 end
 function I:Targets() return targets end
 function I:StopLeading() if TK:Current() then TK:Stop("you") end end

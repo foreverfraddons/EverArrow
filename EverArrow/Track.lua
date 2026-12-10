@@ -516,7 +516,7 @@ local function lightUnit(unit)
   l:Show()
   if not litOnce then
     litOnce = true
-    if I.db.sound and PlaySound and SOUNDKIT and SOUNDKIT.MAP_PING then pcall(PlaySound, SOUNDKIT.MAP_PING) end
+    if I.SoundOK and I.SoundOK() and PlaySound and SOUNDKIT and SOUNDKIT.MAP_PING then pcall(PlaySound, SOUNDKIT.MAP_PING) end
   end
 end
 local function relight()

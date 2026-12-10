@@ -148,6 +148,7 @@ local SOUNDS = {
 local function play(which)
   local c = cfg()
   if not c.sound then return end
+  if not (Q.IsHandIn and Q:IsHandIn()) then return end      -- (sounds only for quest hand-ins)
   local custom = c.sounds and tonumber(c.sounds[which])
   if custom and custom > 0 then
     if PlaySoundFile then pcall(PlaySoundFile, custom, "Master") end
