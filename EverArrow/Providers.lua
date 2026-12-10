@@ -36,16 +36,25 @@ end
 
 -- ------------------------------------------------------------------ points
 -- a world point from what a caller gives: { pt } | { i, wx, wy } | { map, x, y } (0-1, or 0-100)
+local function hintOf(map)
+  local M = I.Mesh
+  return map and M and M.FloorHint and M.FloorHint(map) or nil
+end
 local function pointOf(t)
   if type(t) ~= "table" then return nil end
-  if type(t.pt) == "table" and t.pt.i and t.pt.x and t.pt.y then return t.pt end
-  if t.i and t.wx and t.wy then return { i = t.i, x = t.wx, y = t.wy } end
+  if type(t.pt) == "table" and t.pt.i and t.pt.x and t.pt.y then
+    local p = t.pt
+    -- (fz: the height of the floor it is on, when known - a caller's z, or a map under the ground)
+    if p.fz == nil then p.fz = tonumber(p.z or t.z) or hintOf(p.m) end
+    return p
+  end
+  if t.i and t.wx and t.wy then return { i = t.i, x = t.wx, y = t.wy, fz = tonumber(t.wz or t.z) } end
   local map, x, y = t.map or t.mapID or t.m, t.x, t.y
   if type(map) ~= "number" or type(x) ~= "number" or type(y) ~= "number" then return nil end
   if x > 1 or y > 1 then x, y = x / 100, y / 100 end
   local inst, wx, wy = D:WorldPos(map, x, y)
   if not inst then return nil end
-  return { i = inst, x = wx, y = wy, m = map, mx = x, my = y }
+  return { i = inst, x = wx, y = wy, m = map, mx = x, my = y, fz = hintOf(map) }
 end
 P.PointOf = pointOf
 

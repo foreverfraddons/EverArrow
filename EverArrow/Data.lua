@@ -80,7 +80,16 @@ end
 
 function D:PlayerPos()
   local ok, x, y, _, inst = pcall(UnitPosition, "player")
-  if ok and x and not I.Secret(x) then return { i = inst, x = x, y = y } end
+  if ok and x and not I.Secret(x) then
+    local pos = { i = inst, x = x, y = y }
+    -- (under the ground - Undercity - the game shows its own map: that's the level you are on)
+    local M = I.Mesh
+    if M and M.UNDER and C_Map and C_Map.GetBestMapForUnit then
+      local map = C_Map.GetBestMapForUnit("player")
+      if map and M.UNDER[map] then pos.fz = M.UNDER[map] end
+    end
+    return pos
+  end
   -- where UnitPosition isn't allowed (instances): the map position
   if C_Map and C_Map.GetBestMapForUnit then
     local map = C_Map.GetBestMapForUnit("player")

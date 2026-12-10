@@ -445,26 +445,155 @@ function M.SpawnZ(inst, x, y)
 end
 
 local path
--- (the target's floor: opts.bz, else the spawn's height there (spwz); if that floor can't be reached, every floor)
+
+-- Places under the ground whose map is their own (Undercity): a target on that map is on the lower level, and so
+-- are you while the game shows you that map. [uiMap] = the height to look for the floor near (the nearest wins).
+M.UNDER = { [1458] = -45 }
+function M.FloorHint(map) return map and M.UNDER[map] or nil end
+
+-- polygons within r yd of a spot whose height is within dz of z, nearest first (the floor round a lift's shaft:
+-- the lift itself moves, so the mesh has a hole where it stands)
+function M.NearZ(inst, x, y, z, r, dz)
+  local tx, ty = tileOf(inst, x, y)
+  if not tx then return nil end
+  local t = getTile(inst, tx, ty)
+  if not t then return nil end
+  local BS = t.T / 16
+  local r0, q0 = floor((t.X1 - x) / BS), floor((t.Y1 - y) / BS)
+  local near = {}
+  for dr = -1, 1 do for dq = -1, 1 do
+    local rr, qq = r0 + dr, q0 + dq
+    if rr >= 0 and rr < 16 and qq >= 0 and qq < 16 then
+      for _, k in ipairs(t.bucket[rr * 16 + qq] or {}) do
+        if math.abs(t.cz[k] - z) <= dz then
+          local d = edgeDist(t, k, x, y)
+          if d <= r then near[#near + 1] = { tileKey(tx, ty) * 4096 + k, t, k, d } end
+        end
+      end
+    end
+  end end
+  if #near == 0 then return nil end
+  table.sort(near, function(a, b) return a[4] < b[4] end)
+  local res = {}
+  for k = 1, math.min(6, #near) do res[k] = near[k] end
+  return res
+end
+
+-- lifts (ForeverDB spf.Docks: a "Top" and a "Bottom" stop of one site - Undercity's three, Thunder Bluff's
+-- two, Gnomeregan's, the Searing Gorge scaffolds): the navmesh can't ride them, so a way between their levels
+-- is two walks joined at the lift
+M.LIFT_RIDE = 25                         -- a ride, in yards of walking
+local lifts
+local function liftList()
+  if lifts then return lifts end
+  local db = _G.ForeverDB
+  local docks = db and db.spf and db.spf.Docks
+  if not docks then return {} end
+  lifts = {}
+  local by = {}
+  for _, d in pairs(docks) do
+    if type(d) == "table" and type(d.site) == "string" and d.site:lower():find("lift", 1, true) and d.z
+      and (d.name == "Top" or d.name == "Bottom") then
+      local key = (d.map or -1) .. "|" .. d.site
+      local l = by[key]
+      if not l then l = { i = d.map, site = d.site }; by[key] = l; lifts[#lifts + 1] = l end
+      l[d.name == "Top" and "top" or "bot"] = { x = d.x, y = d.y, z = d.z }
+    end
+  end
+  for k = #lifts, 1, -1 do if not (lifts[k].top and lifts[k].bot) then table.remove(lifts, k) end end
+  return lifts
+end
+M.Lifts = liftList
+
+-- the way through a lift between the two ends' levels (az / bz: their heights, nil = not known) -> path, len, road share
+local function viaLift(inst, ax, ay, bx, by, opts)
+  local best
+  local cands = {}
+  for _, l in ipairs(liftList()) do
+    if l.i == inst then
+      local mid = (l.top.z + l.bot.z) / 2
+      local aLow = (opts.az and opts.az < mid) and true or false
+      local bLow = (opts.bz and opts.bz < mid) and true or false
+      if aLow ~= bLow then
+        local first, second = bLow and l.top or l.bot, bLow and l.bot or l.top
+        -- (only lifts near the end that is down below: the city it serves)
+        local lx, ly = bLow and bx or ax, bLow and by or ay
+        local d = sqrt((first.x - lx) ^ 2 + (first.y - ly) ^ 2)
+        if d < 700 then cands[#cands + 1] = { l = l, first = first, second = second, d = d, down = bLow } end
+      end
+    end
+  end
+  table.sort(cands, function(a, b) return a.d < b.d end)
+  for n = 1, math.min(3, #cands) do
+    local c = cands[n]
+    local f, s2 = c.first, c.second
+    local o1, o2 = {}, {}
+    for k, v in pairs(opts) do o1[k] = v; o2[k] = v end
+    o1.Bc = M.NearZ(inst, f.x, f.y, f.z, 15, 8); o1.bz = f.z
+    o2.Ac = M.NearZ(inst, s2.x, s2.y, s2.z, 15, 8); o2.az = s2.z
+    if o1.Bc and o2.Ac then
+      local p1, l1, r1 = path(inst, ax, ay, f.x, f.y, o1)
+      local p2, l2, r2
+      if p1 then p2, l2, r2 = path(inst, s2.x, s2.y, bx, by, o2) end
+      if p1 and p2 then
+        local len = l1 + l2 + M.LIFT_RIDE
+        if not best or len < best[2] then
+          local out = {}
+          for _, q in ipairs(p1) do out[#out + 1] = q end
+          out[#out].lift, out[#out].liftDown = c.l.site, c.down
+          for k, q in ipairs(p2) do if k > 1 or (q.x - out[#out].x) ^ 2 + (q.y - out[#out].y) ^ 2 > 1 then out[#out + 1] = q end end
+          best = { out, len, (r1 * l1 + r2 * l2) / math.max(1, l1 + l2) }
+        end
+      end
+    end
+  end
+  if best then return best[1], best[2], best[3] end
+end
+
+-- (the target's floor: opts.bz, else the spawn's height there (spwz); if that floor can't be reached, every
+-- floor. Ends on different levels of a place with lifts: through the lift when that is shorter.)
 function M.Path(inst, ax, ay, bx, by, opts)
   opts = opts or {}
+  local o = opts
   if opts.bz == nil then
     local z = M.SpawnZ(inst, bx, by)
     if z then
-      local o = {}
+      o = {}
       for k, v in pairs(opts) do o[k] = v end
       o.bz = z
-      local p, len, rs = path(inst, ax, ay, bx, by, o)
-      if p then return p, len, rs end
     end
+  end
+  if o.az or o.bz then
+    local lp, ll, lr = viaLift(inst, ax, ay, bx, by, o)
+    local d = o
+    if lp then
+      -- (the walk without the lift, when there is one at all - Undercity's sewers - only if it isn't far)
+      d = {}
+      for k, v in pairs(o) do d[k] = v end
+      d.maxNodes = math.min(o.maxNodes or M.MAX_NODES, 12000)
+    end
+    local p, len, rs = path(inst, ax, ay, bx, by, d)
+    if lp and (not p or ll < len) then return lp, ll, lr end
+    if p then return p, len, rs end
   end
   return path(inst, ax, ay, bx, by, opts)
 end
 
 path = function(inst, ax, ay, bx, by, opts)
   if not data(inst) then return nil end
-  local A = M.Candidates(inst, ax, ay, opts.az, opts.snap)
-  local Bc = M.Candidates(inst, bx, by, opts.bz, opts.snap)
+  local A = opts.Ac or M.Candidates(inst, ax, ay, opts.az, opts.snap)
+  local Bc = opts.Bc or M.Candidates(inst, bx, by, opts.bz, opts.snap)
+  -- (aAbove / bAbove: that end is above this height - on the ground over a place under it - when known)
+  -- (none up there right at the spot - the top of a lift's shaft: the ground round it)
+  local function above(list, h, x, y)
+    if not (list and h) then return list end
+    local out = {}
+    for _, c in ipairs(list) do if c[2].cz[c[3]] >= h then out[#out + 1] = c end end
+    if #out > 0 then return out end
+    return M.NearZ(inst, x, y, h + 1000, opts.snap or 12, 1000) or list
+  end
+  if not opts.Ac then A = above(A, opts.aAbove, ax, ay) end
+  if not opts.Bc then Bc = above(Bc, opts.bAbove, bx, by) end
   if not A or not Bc then return nil end
   local goal = {}
   for _, c in ipairs(Bc) do goal[c[1]] = true end

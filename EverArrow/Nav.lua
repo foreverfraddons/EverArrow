@@ -622,7 +622,12 @@ local function meshPath(from, to, roads)
   local Mh = Q.Mesh
   if not (Mh and Mh.Has and Mh.Has(from.i)) then return nil end
   local inst = from.i
+  -- (the ends' heights when known: a caller's z, else a map that is under the ground - Undercity - so the
+  -- way goes down its lifts instead of to the ground above it)
   local p, len, share = Mh.Path(inst, from.x, from.y, to.x, to.y, {
+    az = from.fz, bz = to.fz,
+    -- (one end below, the other not: that one is on the ground above, not on the level below)
+    aAbove = (to.fz and not from.fz) and to.fz + 25 or nil, bAbove = (from.fz and not to.fz) and from.fz + 25 or nil,
     roads = roads,
     wall = function(ax, ay, bx, by) return hitsWall(inst, ax, ay, bx, by) ~= nil end,
     tick = tick,
@@ -1063,7 +1068,10 @@ function N:Route(here, to)
   -- corner, so the arrow doesn't turn early; mobs wander, so those keep the looser radius)
   local reach = (N.precise or (UnitIsGhost and UnitIsGhost("player"))) and 8 or 25
   -- (and only once the way on to the next one is clear: never cut a corner round a wall's end)
-  while p and #p > 1 and D.Dist(here, p[1]) < reach and not hitsWall(here.i, here.x, here.y, p[2].x, p[2].y) do
+  -- (a lift on the way - Undercity's: kept till you are on its other level, so the arrow waits at it and
+  -- doesn't send you on over the ground above the way down)
+  local function atLift(n) return n.lift and ((n.liftDown and not here.fz) or (not n.liftDown and here.fz)) end
+  while p and #p > 1 and D.Dist(here, p[1]) < reach and not atLift(p[1]) and not hitsWall(here.i, here.x, here.y, p[2].x, p[2].y) do
     table.remove(p, 1)
   end
   -- corners already behind you (the way was worked out a little way back - in the background, or before
@@ -1071,7 +1079,7 @@ function N:Route(here, to)
   -- so the line doesn't loop back behind you and the arrow doesn't point back at them
   while p and #p > 1 do
     local a, b = p[1], p[2]
-    if D.Dist(here, b) < D.Dist(a, b) and D.Dist(here, a) < 120
+    if not atLift(a) and D.Dist(here, b) < D.Dist(a, b) and D.Dist(here, a) < 120
       and not hitsWall(here.i, here.x, here.y, b.x, b.y) then
       table.remove(p, 1)
     else
