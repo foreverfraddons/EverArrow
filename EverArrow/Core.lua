@@ -7,8 +7,8 @@ local ADDON = ...
 local I = {}
 _G.EverArrow = I
 I.name = ADDON or "EverArrow"
-I.version = "0.6.14"
-I.REV = 34
+I.version = "0.6.15"
+I.REV = 35
 I.MEDIA = "Interface\\AddOns\\EverArrow\\Media\\"
 
 -- WoW 12 "secret" values (GUIDs / names in some situations): never touch them as strings

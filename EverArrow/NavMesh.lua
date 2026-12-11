@@ -652,11 +652,35 @@ path = function(inst, ax, ay, bx, by, opts)
   local cmin = math.min(cost[1], cost[2], cost[3])
   local g, came, via, nodeT, nodeP = {}, {}, {}, {}, {}
   local h = {}
-  local function est(t, k) return sqrt((t.cx[k] - bx) ^ 2 + (t.cy[k] - by) ^ 2) * cmin end
+  -- (costs run from where you come into a polygon to where you cross into the next - not centre to centre:
+  -- long, narrow polygons - bridges, walkways - made a centre-to-centre search pick the long way round)
+  local ex, ey = {}, {}
+  local function est(x, y) return sqrt((x - bx) ^ 2 + (y - by) ^ 2) * cmin end
+  -- where on a crossing (a1-a2) the way from (px, py) on towards the target goes over it
+  local function crossAt(px, py, x1, y1, x2, y2)
+    local dx, dy = x2 - x1, y2 - y1
+    local L2 = dx * dx + dy * dy
+    if L2 < 0.01 then return x1, y1 end
+    -- the straight line from (px, py) to the target, where it meets the crossing's line
+    local rx, ry = bx - px, by - py
+    local den = rx * dy - ry * dx
+    local u
+    if math.abs(den) > 1e-6 then
+      u = ((x1 - px) * ry - (y1 - py) * rx) / den
+    else
+      u = ((px - x1) * dx + (py - y1) * dy) / L2
+    end
+    -- (kept a yard in from either end: no hugging a wall's corner)
+    local L = sqrt(L2)
+    local m = math.min(0.5, 1 / L)
+    if u < m then u = m elseif u > 1 - m then u = 1 - m end
+    return x1 + dx * u, y1 + dy * u
+  end
   local start = {}
   for _, c in ipairs(A) do
     g[c[1]], nodeT[c[1]], nodeP[c[1]], start[c[1]] = 0, c[2], c[3], true
-    push(h, c[1], est(c[2], c[3]))
+    ex[c[1]], ey[c[1]] = ax, ay
+    push(h, c[1], est(ax, ay))
   end
   local seen, closed = 0, {}
   local maxN = opts.maxNodes or M.MAX_NODES
@@ -673,15 +697,15 @@ path = function(inst, ax, ay, bx, by, opts)
       for _, e in ipairs(neighbours(t, k)) do
         local id, u, k2 = e[1], e[2], e[3]
         if not closed[id] then
-          local mx, my = (e[4] + e[6]) / 2, (e[5] + e[7]) / 2
-          local fromx, fromy = t.cx[k], t.cy[k]
+          local fromx, fromy = ex[cur], ey[cur]
+          local mx, my = crossAt(fromx, fromy, e[4], e[5], e[6], e[7])
           if not (opts.wall and (opts.wall(fromx, fromy, mx, my) or opts.wall(mx, my, u.cx[k2], u.cy[k2]))) then
-            local d1 = sqrt((mx - fromx) ^ 2 + (my - fromy) ^ 2)
-            local d2 = sqrt((u.cx[k2] - mx) ^ 2 + (u.cy[k2] - my) ^ 2)
-            local ng = g[cur] + d1 * cost[t.pa[k]] + d2 * cost[u.pa[k2]]
+            local ng = g[cur] + sqrt((mx - fromx) ^ 2 + (my - fromy) ^ 2) * cost[t.pa[k]]
             if not g[id] or ng < g[id] then
               g[id], came[id], via[id], nodeT[id], nodeP[id] = ng, cur, e, u, k2
-              push(h, id, ng + est(u, k2))
+              ex[id], ey[id] = mx, my
+              -- (the target's own polygon: the rest of the way to it, exactly)
+              push(h, id, ng + (goal[id] and sqrt((mx - bx) ^ 2 + (my - by) ^ 2) * cost[u.pa[k2]] or est(mx, my)))
             end
           end
         end
