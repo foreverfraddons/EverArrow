@@ -631,10 +631,18 @@ local function meshPath(from, to, roads)
   if fl and now - fl.t < 60 and D.Dist(from, fl.from) < 300 then return nil end
   -- (the ends' heights when known: a caller's z, else a map that is under the ground - Undercity - so the
   -- way goes down its lifts instead of to the ground above it)
+  -- (you down below, and a place with no height over the same city - most of them: Questicus' and the
+  -- like give none - is taken to be down there with you; only one outside it is up on the ground)
+  local az, bz = from.fz, to.fz
+  local under = Mh.UnderArea and function(q) return Mh.UnderArea(inst, q.x, q.y) end or function() return nil end
+  if az and not bz and under(to) then bz = az end
+  -- (and you not on its map: up on the ground, whatever is under your feet)
+  local aAbove = (bz and not az) and bz + 25 or nil
+  local bAbove = (az and not bz) and az + 25 or nil
   local p, len, share = Mh.Path(inst, from.x, from.y, to.x, to.y, {
-    az = from.fz, bz = to.fz,
+    az = az, bz = bz,
     -- (one end below, the other not: that one is on the ground above, not on the level below)
-    aAbove = (to.fz and not from.fz) and to.fz + 25 or nil, bAbove = (from.fz and not to.fz) and from.fz + 25 or nil,
+    aAbove = aAbove, bAbove = bAbove,
     roads = roads,
     wall = function(ax, ay, bx, by) return hitsWall(inst, ax, ay, bx, by) ~= nil end,
     tick = tick,

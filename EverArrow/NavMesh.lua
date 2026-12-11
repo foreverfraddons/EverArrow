@@ -454,6 +454,14 @@ local path
 -- are you while the game shows you that map. [uiMap] = the height to look for the floor near (the nearest wins).
 M.UNDER = { [1458] = -45 }
 function M.FloorHint(map) return map and M.UNDER[map] or nil end
+-- the ground each of them lies under (world box of its map): a place there with no height known may be
+-- down below as well as up top
+M.UNDER_AREA = { [1458] = { i = 0, x0 = 1237.84, x1 = 1877.95, y0 = -86.18, y1 = 873.19 } }
+function M.UnderArea(inst, x, y)
+  for map, a in pairs(M.UNDER_AREA) do
+    if a.i == inst and x >= a.x0 and x <= a.x1 and y >= a.y0 and y <= a.y1 then return map end
+  end
+end
 
 -- polygons within r yd of a spot whose height is within dz of z, nearest first (the floor round a lift's shaft:
 -- the lift itself moves, so the mesh has a hole where it stands)
