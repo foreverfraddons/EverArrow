@@ -601,8 +601,18 @@ end
 
 path = function(inst, ax, ay, bx, by, opts)
   if not data(inst) then return nil end
-  local A = opts.Ac or M.Candidates(inst, ax, ay, opts.az, opts.snap)
-  local Bc = opts.Bc or M.Candidates(inst, bx, by, opts.bz, opts.snap)
+  -- (aLoose / bLoose: that end's height is only "down below" - every floor of that level counts, not the
+  -- one nearest a guessed height: Undercity's walkways, bridges and canals lie on several)
+  local function below(x, y, z)
+    local list = M.Candidates(inst, x, y, nil, opts.snap)
+    if not list then return nil end
+    local out = {}
+    for _, c in ipairs(list) do if c[2].cz[c[3]] < z + 25 then out[#out + 1] = c end end
+    if #out > 0 then return out end
+    return M.Candidates(inst, x, y, z, opts.snap)
+  end
+  local A = opts.Ac or (opts.aLoose and opts.az and below(ax, ay, opts.az)) or M.Candidates(inst, ax, ay, opts.az, opts.snap)
+  local Bc = opts.Bc or (opts.bLoose and opts.bz and below(bx, by, opts.bz)) or M.Candidates(inst, bx, by, opts.bz, opts.snap)
   -- (aAbove / bAbove: that end is above this height - on the ground over a place under it - when known)
   -- (none up there right at the spot - the top of a lift's shaft: the ground round it)
   local function above(list, h, x, y)

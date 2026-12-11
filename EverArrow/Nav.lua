@@ -633,16 +633,27 @@ local function meshPath(from, to, roads)
   -- way goes down its lifts instead of to the ground above it)
   -- (you down below, and a place with no height over the same city - most of them: Questicus' and the
   -- like give none - is taken to be down there with you; only one outside it is up on the ground)
-  local az, bz = from.fz, to.fz
   local under = Mh.UnderArea and function(q) return Mh.UnderArea(inst, q.x, q.y) end or function() return nil end
-  if az and not bz and under(to) then bz = az end
-  -- (and you not on its map: up on the ground, whatever is under your feet)
-  local aAbove = (bz and not az) and bz + 25 or nil
-  local bAbove = (az and not bz) and az + 25 or nil
+  local spawnZ = function() return Mh.SpawnZ and Mh.SpawnZ(inst, to.x, to.y) or nil end
+  -- you: a height given, or "down below" (on the Undercity's map: every floor of that level counts)
+  local az = from.z or from.fz
+  local aLoose = from.z == nil and from.fz ~= nil
+  -- the target: a height given; else its spawn's own (ForeverDB spwz: the census officer's -55); else
+  -- "down below" (its map is Undercity's, or you're down there and it lies under the city: any floor there)
+  local bz, bLoose = to.z, false
+  if not bz then
+    local sz = spawnZ()
+    if sz and (to.fz or (az and under(to))) then bz = sz
+    elseif to.fz then bz, bLoose = to.fz, true
+    elseif az and under(to) then bz, bLoose = az, true end
+  end
+  local LOW = -20                -- (below this: the level under the ground)
+  local aLow, bLow = az and az < LOW, bz and bz < LOW
   local p, len, share = Mh.Path(inst, from.x, from.y, to.x, to.y, {
-    az = az, bz = bz,
+    az = az, bz = bz, aLoose = aLoose, bLoose = bLoose,
     -- (one end below, the other not: that one is on the ground above, not on the level below)
-    aAbove = aAbove, bAbove = bAbove,
+    aAbove = (bLow and not az) and bz + 25 or nil,
+    bAbove = (aLow and not bz) and az + 25 or nil,
     roads = roads,
     wall = function(ax, ay, bx, by) return hitsWall(inst, ax, ay, bx, by) ~= nil end,
     tick = tick,
@@ -1055,7 +1066,9 @@ function N:Route(here, to)
   local stale = not p or now - e.at > 8
   -- (left the path: moved far from where it was worked out - the first corner itself can be 260+ yards
   -- away, which made the old check search again on every call)
-  if not stale and e.from and D.Dist(here, e.from) > math.max(80, D.Dist(e.from, to) * 0.15) then stale = true end
+  -- (indoors / down in the Undercity: much sooner - a few yards can put you on another walkway)
+  local tightR = here.fz or (IsIndoors and IsIndoors())
+  if not stale and e.from and D.Dist(here, e.from) > (tightR and 25 or math.max(80, D.Dist(e.from, to) * 0.15)) then stale = true end
   if stale then
     if not e then
       -- (room for every leg of the route on the map: with only 8 they pushed each other out and were
@@ -1098,7 +1111,10 @@ function N:Route(here, to)
   if p and #p > 0 then p[#p] = to end            -- (exactly the target, not the one 10 yards off)
   -- drop waypoints you reached (walking to a person / object / place: only once you're really at the
   -- corner, so the arrow doesn't turn early; mobs wander, so those keep the looser radius)
-  local reach = (N.precise or (UnitIsGhost and UnitIsGhost("player"))) and 8 or 25
+  -- (indoors and down in the Undercity - turns, stairs and bridges close together - the same: a corner
+  -- counts as reached only once you're at it)
+  local tight = here.fz or (IsIndoors and IsIndoors())
+  local reach = (N.precise or tight or (UnitIsGhost and UnitIsGhost("player"))) and 8 or 25
   -- (and only once the way on to the next one is clear: never cut a corner round a wall's end)
   -- (a lift on the way - Undercity's: kept till you are on its other level, so the arrow waits at it and
   -- doesn't send you on over the ground above the way down)
@@ -1111,7 +1127,7 @@ function N:Route(here, to)
   -- so the line doesn't loop back behind you and the arrow doesn't point back at them
   while p and #p > 1 do
     local a, b = p[1], p[2]
-    if not atLift(a) and D.Dist(here, b) < D.Dist(a, b) and D.Dist(here, a) < 120
+    if not atLift(a) and D.Dist(here, b) < D.Dist(a, b) and D.Dist(here, a) < (tight and 20 or 120)
       and not hitsWall(here.i, here.x, here.y, b.x, b.y) then
       table.remove(p, 1)
     else
