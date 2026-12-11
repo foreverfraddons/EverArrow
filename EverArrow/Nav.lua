@@ -618,10 +618,17 @@ local function wantRoads(key)
   return roadChoice[key] == true
 end
 N.WantRoads = wantRoads
+-- (a long search that found nothing - tens of thousands of steps - isn't tried again for the same place
+-- from about the same spot for a minute: the old way is used meanwhile)
+local meshFails = {}
 local function meshPath(from, to, roads)
   local Mh = Q.Mesh
   if not (Mh and Mh.Has and Mh.Has(from.i)) then return nil end
   local inst = from.i
+  local fk = inst .. ":" .. math.floor(to.x / 10) .. ":" .. math.floor(to.y / 10) .. ":" .. tostring(roads) .. ":" .. tostring(from.fz) .. ":" .. tostring(to.fz)
+  local now = GetTime and GetTime() or 0
+  local fl = meshFails[fk]
+  if fl and now - fl.t < 60 and D.Dist(from, fl.from) < 300 then return nil end
   -- (the ends' heights when known: a caller's z, else a map that is under the ground - Undercity - so the
   -- way goes down its lifts instead of to the ground above it)
   local p, len, share = Mh.Path(inst, from.x, from.y, to.x, to.y, {
@@ -632,7 +639,10 @@ local function meshPath(from, to, roads)
     wall = function(ax, ay, bx, by) return hitsWall(inst, ax, ay, bx, by) ~= nil end,
     tick = tick,
   })
-  if not p then return nil end
+  if not p then
+    meshFails[fk] = { t = GetTime and GetTime() or 0, from = { i = from.i, x = from.x, y = from.y } }
+    return nil
+  end
   for _, q in ipairs(p) do q.i = inst end
   return p, len, share
 end
@@ -872,6 +882,11 @@ function N.Background(key, e, from, to)
   if bgJob and bgJob.key == key then return end
   bgQueue[key] = { key = key, e = e, from = from, to = to }
 end
+-- any other long piece of work (the roads question's two searches): fn runs in the background too
+function N.BackgroundDo(key, fn)
+  if bgJob and bgJob.key == key then return end
+  bgQueue[key] = { key = key, fn = fn }
+end
 if CreateFrame then
   N.bgFrame = CreateFrame("Frame")
   N.bgFrame:SetScript("OnUpdate", function()
@@ -879,7 +894,7 @@ if CreateFrame then
       local k, j = next(bgQueue)
       if not k then return end
       bgQueue[k] = nil
-      j.co = coroutine.create(function() return N:Path(j.from, j.to) end)
+      j.co = coroutine.create(j.fn or function() return N:Path(j.from, j.to) end)
       bgJob = j
     end
     N.SliceStart()
@@ -887,7 +902,8 @@ if CreateFrame then
     if not ok or coroutine.status(bgJob.co) == "dead" then
       local j = bgJob
       bgJob = nil
-      if cache[j.key] == j.e then
+      if not ok and Q.Debug then pcall(Q.Debug, Q, res) end
+      if j.e and cache[j.key] == j.e then
         j.e.path = (ok and res) or j.e.path or { j.to }
         j.e.from = j.from
       end
@@ -1043,13 +1059,21 @@ function N:Route(here, to)
       end
       e = {}; cache[key] = e; cacheN = cacheN + 1
       -- (a new target: the roads question, when it's a long walk and the setting says ask)
-      if not N.quietRoads then softcall(N.AskRoads, key, { i = here.i, x = here.x, y = here.y }, to) end
+      -- (two long searches: in the background, never all at once on this frame)
+      if not N.quietRoads then
+        local from = { i = here.i, x = here.x, y = here.y }
+        if N.bgFrame then N.BackgroundDo("ask:" .. key, function() softcall(N.AskRoads, key, from, to) end)
+        else softcall(N.AskRoads, key, from, to) end
+      end
     end
     e.at, e.from = now, { i = here.i, x = here.x, y = here.y }
     local pad = 200
     local near = N.WallsNear and here.i == to.i and N.WallsNear(here.i, math.min(here.x, to.x) - pad, math.max(here.x, to.x) + pad,
       math.min(here.y, to.y) - pad, math.max(here.y, to.y) + pad)
-    if near and N.bgFrame then
+    -- (on the walking map a long way can take seconds to search: also in the background - done all at once
+    -- it froze the game: "script ran too long")
+    local meshed = here.i == to.i and Q.Mesh and Q.Mesh.Has and Q.Mesh.Has(here.i)
+    if (near or meshed) and N.bgFrame then
       -- walls about: worked out in the background (a few ms a frame); the old way, or straight, till then
       N.Background(key, e, { i = here.i, x = here.x, y = here.y }, to)
       e.path = e.path or { to }

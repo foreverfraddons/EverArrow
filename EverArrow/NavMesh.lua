@@ -48,6 +48,9 @@ end
 local function tileKey(tx, ty) return tx * 64 + ty end
 
 -- decode one tile -> { tx, ty, X1, Y1, vx, vy, vz, pa, ps, pn, pi, cx, cy, cz, nb, bucket }
+-- (a search in the background passes its tick: unpacking a big tile takes tens of ms, so it pauses
+-- inside that too)
+local liveTick
 local function decode(inst, tx, ty)
   local d = data(inst)
   local s = d and d.tiles[tx .. "_" .. ty]
@@ -71,6 +74,7 @@ local function decode(inst, tx, ty)
   local bucket = {}
   local BS = T / 16
   for k = 1, np do
+    if liveTick and k % 300 == 0 then liveTick() end
     local h = DEC[byte(s, p)]; p = p + 1
     local area, n = h % 4, floor(h / 4) + 3
     pa[k], ps[k], pn[k] = area, #pi + 1, n
@@ -552,8 +556,16 @@ end
 
 -- (the target's floor: opts.bz, else the spawn's height there (spwz); if that floor can't be reached, every
 -- floor. Ends on different levels of a place with lifts: through the lift when that is shorter.)
+local pathIn
 function M.Path(inst, ax, ay, bx, by, opts)
   opts = opts or {}
+  -- (no pcall round it: a coroutine can't pause inside one in the game's Lua)
+  liveTick = opts.tick
+  local p, len, rs = pathIn(inst, ax, ay, bx, by, opts)
+  liveTick = nil
+  return p, len, rs
+end
+function pathIn(inst, ax, ay, bx, by, opts)
   local o = opts
   if opts.bz == nil then
     local z = M.SpawnZ(inst, bx, by)
@@ -638,7 +650,7 @@ path = function(inst, ax, ay, bx, by, opts)
       if goal[cur] then found = cur; break end
       seen = seen + 1
       if seen > maxN then return nil end
-      if opts.tick and seen % 200 == 0 then opts.tick() end
+      if opts.tick and seen % 50 == 0 then opts.tick() end
       local t, k = nodeT[cur], nodeP[cur]
       for _, e in ipairs(neighbours(t, k)) do
         local id, u, k2 = e[1], e[2], e[3]
