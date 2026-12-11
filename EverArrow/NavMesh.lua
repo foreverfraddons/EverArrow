@@ -656,23 +656,14 @@ path = function(inst, ax, ay, bx, by, opts)
   -- long, narrow polygons - bridges, walkways - made a centre-to-centre search pick the long way round)
   local ex, ey = {}, {}
   local function est(x, y) return sqrt((x - bx) ^ 2 + (y - by) ^ 2) * cmin end
-  -- where on a crossing (a1-a2) the way from (px, py) on towards the target goes over it
+  -- where on a crossing (a1-a2) you'd step over it coming from (px, py): its nearest point (a yard in from
+  -- either end) - measured on Undercity / Tirisfal routes: shorter than centre-to-centre or a crossing's middle
   local function crossAt(px, py, x1, y1, x2, y2)
     local dx, dy = x2 - x1, y2 - y1
     local L2 = dx * dx + dy * dy
     if L2 < 0.01 then return x1, y1 end
-    -- the straight line from (px, py) to the target, where it meets the crossing's line
-    local rx, ry = bx - px, by - py
-    local den = rx * dy - ry * dx
-    local u
-    if math.abs(den) > 1e-6 then
-      u = ((x1 - px) * ry - (y1 - py) * rx) / den
-    else
-      u = ((px - x1) * dx + (py - y1) * dy) / L2
-    end
-    -- (kept a yard in from either end: no hugging a wall's corner)
-    local L = sqrt(L2)
-    local m = math.min(0.5, 1 / L)
+    local u = ((px - x1) * dx + (py - y1) * dy) / L2
+    local m = math.min(0.5, 1 / math.sqrt(L2))
     if u < m then u = m elseif u > 1 - m then u = 1 - m end
     return x1 + dx * u, y1 + dy * u
   end

@@ -227,6 +227,10 @@ I:Command("route", "how the route to the target is worked out right now", functi
   local tg = I.GetTarget and I:GetTarget()
   local N = I.Nav
   if not (here and tg and tg.pt and N) then I:Print("No target being led.") return end
+  -- (what the arrow is following right now, before it's worked out again)
+  local live = {}
+  local okL, lr = pcall(function() return N:Route(here, tg.pt) end)
+  for k, q in ipairs(okL and lr or {}) do if k <= 40 then live[#live + 1] = string.format("%.1f,%.1f%s", q.x, q.y, q.lift and "L" or "") end end
   if N.ForgetRoutes then N.ForgetRoutes() end
   local p = N:Path(here, tg.pt) or {}
   local L = N.last or {}
@@ -237,7 +241,8 @@ I:Command("route", "how the route to the target is worked out right now", functi
     at = date and date("%Y-%m-%d %H:%M:%S") or "", map = map, indoors = IsIndoors and IsIndoors() or false,
     here = { i = here.i, x = here.x, y = here.y, fz = here.fz }, to = { i = tg.pt.i, x = tg.pt.x, y = tg.pt.y, fz = tg.pt.fz, m = tg.pt.m },
     source = tg.source, title = tg.title, src = L.src or "walk map", az = L.az, bz = L.bz, aLoose = L.aLoose, bLoose = L.bLoose,
-    found = L.found, len = L.len, path = table.concat(pts, " "),
+    found = L.found, len = L.len, path = table.concat(pts, " "), live = table.concat(live, " "),
+    fixed = N.FixedFor and N.FixedFor(tg.pt) and true or nil,
   }
   I.db.lastRoute = rec
   I:Print(("You %.1f, %.1f (map %s%s) -> %s %.1f, %.1f"):format(here.x, here.y, tostring(map), here.fz and ", down below" or "",
