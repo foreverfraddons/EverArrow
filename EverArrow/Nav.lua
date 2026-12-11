@@ -628,7 +628,7 @@ local function meshPath(from, to, roads)
   local fk = inst .. ":" .. math.floor(to.x / 10) .. ":" .. math.floor(to.y / 10) .. ":" .. tostring(roads) .. ":" .. tostring(from.fz) .. ":" .. tostring(to.fz)
   local now = GetTime and GetTime() or 0
   local fl = meshFails[fk]
-  if fl and now - fl.t < 60 and D.Dist(from, fl.from) < 300 then return nil end
+  if fl and now - fl.t < 60 and D.Dist(from, fl.from) < 300 then N.last = { t = now, src = "mesh failed a moment ago" } return nil end
   -- (the ends' heights when known: a caller's z, else a map that is under the ground - Undercity - so the
   -- way goes down its lifts instead of to the ground above it)
   -- (you down below, and a place with no height over the same city - most of them: Questicus' and the
@@ -648,6 +648,9 @@ local function meshPath(from, to, roads)
     elseif az and under(to) then bz, bLoose = az, true end
   end
   local LOW = -20                -- (below this: the level under the ground)
+  -- (what the last search was given - /everarrow route shows it)
+  N.last = { t = now, from = { x = from.x, y = from.y, fz = from.fz }, to = { x = to.x, y = to.y, fz = to.fz, z = to.z },
+    az = az, bz = bz, aLoose = aLoose, bLoose = bLoose, src = "mesh" }
   local aLow, bLow = az and az < LOW, bz and bz < LOW
   local p, len, share = Mh.Path(inst, from.x, from.y, to.x, to.y, {
     az = az, bz = bz, aLoose = aLoose, bLoose = bLoose,
@@ -658,6 +661,7 @@ local function meshPath(from, to, roads)
     wall = function(ax, ay, bx, by) return hitsWall(inst, ax, ay, bx, by) ~= nil end,
     tick = tick,
   })
+  if N.last then N.last.found, N.last.len = p and #p or 0, len end
   if not p then
     meshFails[fk] = { t = GetTime and GetTime() or 0, from = { i = from.i, x = from.x, y = from.y } }
     return nil

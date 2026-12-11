@@ -221,6 +221,30 @@ end
 function I:Paused()
   for _, t in pairs(targets) do if t.done and t.doneWhy ~= "arrived" then return t end end
 end
+-- what the route is worked out from right now (for a bug report: also kept in EverArrowDB.lastRoute)
+I:Command("route", "how the route to the target is worked out right now", function()
+  local here = D:PlayerPos()
+  local tg = I.GetTarget and I:GetTarget()
+  local N = I.Nav
+  if not (here and tg and tg.pt and N) then I:Print("No target being led.") return end
+  if N.ForgetRoutes then N.ForgetRoutes() end
+  local p = N:Path(here, tg.pt) or {}
+  local L = N.last or {}
+  local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  local pts = {}
+  for k, q in ipairs(p) do if k <= 40 then pts[#pts + 1] = string.format("%.1f,%.1f%s", q.x, q.y, q.lift and "L" or "") end end
+  local rec = {
+    at = date and date("%Y-%m-%d %H:%M:%S") or "", map = map, indoors = IsIndoors and IsIndoors() or false,
+    here = { i = here.i, x = here.x, y = here.y, fz = here.fz }, to = { i = tg.pt.i, x = tg.pt.x, y = tg.pt.y, fz = tg.pt.fz, m = tg.pt.m },
+    source = tg.source, title = tg.title, src = L.src or "walk map", az = L.az, bz = L.bz, aLoose = L.aLoose, bLoose = L.bLoose,
+    found = L.found, len = L.len, path = table.concat(pts, " "),
+  }
+  I.db.lastRoute = rec
+  I:Print(("You %.1f, %.1f (map %s%s) -> %s %.1f, %.1f"):format(here.x, here.y, tostring(map), here.fz and ", down below" or "",
+    tostring(tg.title or ""), tg.pt.x, tg.pt.y))
+  I:Print(("From: %s  heights %s / %s  %d points"):format(rec.src, tostring(L.az), tostring(L.bz), #p))
+  I:Print("Saved for the bug report (it's written on /reload).")
+end)
 I:Command("resume", "lead again to what you stopped", function()
   if I:Resume() > 0 then I:Print("Leading again.") else I:Print("Nothing was stopped.") end
 end)

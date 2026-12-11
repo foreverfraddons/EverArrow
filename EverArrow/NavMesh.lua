@@ -452,7 +452,7 @@ local path
 
 -- Places under the ground whose map is their own (Undercity): a target on that map is on the lower level, and so
 -- are you while the game shows you that map. [uiMap] = the height to look for the floor near (the nearest wins).
-M.UNDER = { [1458] = -45 }
+M.UNDER = { [1458] = -45, [90] = -45, [998] = -45 }
 function M.FloorHint(map) return map and M.UNDER[map] or nil end
 -- the ground each of them lies under (world box of its map): a place there with no height known may be
 -- down below as well as up top
