@@ -206,14 +206,34 @@ local function liftState(here, wp)
       L = { site = wp.lift, down = wp.liftDown, i = here.i, x = wp.x, y = wp.y, low = low }
     end
   end
+  local now = GetTime and GetTime() or 0
   if L then
     local d = here.i == L.i and D.Dist(here, L) or 1e9
     local there = low ~= L.low
+    if there and not L.flip then L.flip = now end
+    -- (the game changes the map before the car stops: "On lift" a moment longer - the time it took last time from
+    -- the change to you stepping off, kept per lift (2 s to start))
+    if L.flip and not L.stepped and d > 1.5 then
+      L.stepped = true
+      local held = now - L.flip
+      if held > 0.3 and held < 6 then
+        local db = I.db
+        db.liftHold = db.liftHold or {}
+        local old = db.liftHold[L.site]
+        db.liftHold[L.site] = old and math.min(old, held) or held
+      end
+    end
     if (not there and d > 5) or (there and d > 6) then L = nil end   -- stepped off (before it went / at the other end)
   end
   TK.lift = L
   if not L then return nil end
-  return (low ~= L.low) and "off" or "on", L
+  local state = "on"
+  if low ~= L.low then
+    local hold = (I.db.liftHold and I.db.liftHold[L.site]) or 2
+    if L.stepped or now - (L.flip or now) >= hold then state = "off" end
+  end
+  L.state = state
+  return state, L
 end
 TK.LiftState = liftState
 
@@ -223,7 +243,9 @@ local function updateArrowCore(here)
     buildArrow()
   end
   if not aim or not (I.db.arrow.shown or hudOn()) then arrow:Hide(); return end
-  hideLift()
+  -- (only when not riding: hidden and shown again every frame the chevrons' animation restarted each time - one
+  -- faded chevron standing still)
+  if not (TK.lift and TK.lift.state == "on") then hideLift() end
   -- (the arrow itself can be off while the heads up shows what it says)
   arrow:SetShown(I.db.arrow.shown ~= false)
   local hud = hudOn() and not TK.preview

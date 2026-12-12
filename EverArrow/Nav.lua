@@ -653,12 +653,27 @@ local function meshPath(from, to, roads)
   if not az and bz and bz < LOW and not from.top and under(from) then az, aLoose = bz, true end
   -- (what the last search was given - /everarrow route shows it)
   N.last = { t = now, from = { x = from.x, y = from.y, fz = from.fz }, to = { x = to.x, y = to.y, fz = to.fz, z = to.z },
-    az = az, bz = bz, aLoose = aLoose, bLoose = bLoose, src = "mesh" }
+    az = az, bz = bz, aLoose = aLoose, bLoose = bLoose, Ac = Ac, src = "mesh" }
   local aLow, bLow = az and az < LOW, bz and bz < LOW
+  -- (up top over the city - off a lift, its shaft under you - the way starts on the ground up there, never on the
+  -- floors below: a search from the lift's stop went back down through the city - "pointing backwards")
+  local topAbove = (from.top and not from.z) and LOW or nil
+  -- (standing on a lift's car up top - just off the ride: the way starts on its top landing - the floors over the
+  -- shaft, a roof, are nearer than the landing and a way from there went round and on to another lift)
+  local Ac
+  if from.top and not from.z and Mh.Lifts and Mh.Landing then
+    for _, l in ipairs(Mh.Lifts()) do
+      if l.i == inst and ((l.top.x - from.x) ^ 2 + (l.top.y - from.y) ^ 2) < 16 then
+        Ac = Mh.Landing(inst, l.top.x, l.top.y, l.top.z, 15, 8)
+        if Ac then az, aLoose, topAbove = l.top.z, false, nil end
+        break
+      end
+    end
+  end
   local p, len, share = Mh.Path(inst, from.x, from.y, to.x, to.y, {
-    az = az, bz = bz, aLoose = aLoose, bLoose = bLoose,
+    az = az, bz = bz, aLoose = aLoose, bLoose = bLoose, Ac = Ac,
     -- (one end below, the other not: that one is on the ground above, not on the level below)
-    aAbove = (bLow and not az) and bz + 25 or nil,
+    aAbove = (bLow and not az) and bz + 25 or topAbove,
     bAbove = (aLow and not bz) and az + 25 or nil,
     roads = roads,
     wall = function(ax, ay, bx, by) return hitsWall(inst, ax, ay, bx, by) ~= nil end,
