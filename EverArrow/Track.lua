@@ -95,6 +95,36 @@ local function buildArrow()
   f.here:SetSize(36, 36)
   f.here:SetPoint("CENTER")
   f.here:Hide()
+  -- on a lift: a lift car with chevrons running the way it goes, in place of the arrow
+  f.lift = f:CreateTexture(nil, "ARTWORK")
+  f.lift:SetTexture(I.MEDIA .. "lift")
+  f.lift:SetSize(50, 50)
+  f.lift:SetPoint("CENTER", -9, 0)
+  f.lift:SetVertexColor(T.c.teal[1], T.c.teal[2], T.c.teal[3])
+  f.lift:Hide()
+  f.chev = {}
+  for n = 1, 2 do
+    local c = f:CreateTexture(nil, "OVERLAY")
+    c:SetTexture(I.MEDIA .. "liftchev")
+    c:SetSize(20, 20)
+    c:SetPoint("CENTER", 22, 0)
+    c:SetVertexColor(T.c.gold[1], T.c.gold[2], T.c.gold[3])
+    c:SetAlpha(0)
+    c:Hide()
+    local g = c:CreateAnimationGroup()
+    g:SetLooping("REPEAT")
+    local fadeIn = g:CreateAnimation("Alpha")
+    fadeIn:SetFromAlpha(0); fadeIn:SetToAlpha(1); fadeIn:SetDuration(0.35); fadeIn:SetOrder(1)
+    fadeIn:SetStartDelay((n - 1) * 0.45)
+    local move = g:CreateAnimation("Translation")
+    move:SetDuration(0.9); move:SetOrder(1)
+    move:SetStartDelay((n - 1) * 0.45)
+    local fadeOut = g:CreateAnimation("Alpha")
+    fadeOut:SetFromAlpha(1); fadeOut:SetToAlpha(0); fadeOut:SetDuration(0.55); fadeOut:SetOrder(1)
+    fadeOut:SetStartDelay(0.35 + (n - 1) * 0.45)
+    c.g, c.move = g, move
+    f.chev[n] = c
+  end
   f.dist = T.Text(f, 13, T.c.text, "OUTLINE")
   f.dist:SetPoint("TOP", f, "BOTTOM", 0, -2)
   f.dist:SetJustifyH("CENTER")
@@ -135,12 +165,64 @@ function TK:PlaceArrow()
 end
 
 local function hudOn() return I.HeadsUp and I.HeadsUp.On() end
+-- the lift car in place of the arrow (down = the chevrons run down)
+local function showLift(down)
+  arrow.tex:Hide(); arrow.here:Hide()
+  arrow.lift:Show()
+  for n, c in ipairs(arrow.chev) do
+    if c.down ~= down or not c.g:IsPlaying() then
+      c.down = down
+      c.g:Stop()
+      c:SetRotation(down and math.pi or 0)
+      c:ClearAllPoints(); c:SetPoint("CENTER", 22, down and 9 or -9)
+      c.move:SetOffset(0, down and -18 or 18)
+      c:Show()
+      c.g:Play()
+    end
+  end
+end
+local function hideLift()
+  if not arrow.lift:IsShown() then return end
+  arrow.lift:Hide()
+  for _, c in ipairs(arrow.chev) do c.g:Stop(); c:Hide() end
+end
+TK.ShowLift, TK.HideLift = showLift, hideLift
+
+-- riding a lift: from stepping onto it (at its stop, on the level it leaves from) till you step off it.
+-- The game gives no height: the other level is known by the map / zone the game puts you in (Undercity's
+-- below, Tirisfal's up top) - that changes as the car gets there. -> nil | "on" | "off" (there: step off)
+-- (user: "When stepping onto lift, use a custom lift animation in place of the arrow and have On Lift under it,
+-- detect in realtime when lift reached top floor, then have it say exit lift with normal arrow pointing off the
+-- lift, when off lift resume route normally")
+local function liftState(here, wp)
+  local L = TK.lift
+  local low = here.fz ~= nil
+  if wp and wp.lift and here.i == wp.i then
+    local leaving = (wp.liftDown and not low) or (not wp.liftDown and low)
+    local fl = I.Nav and I.Nav.Floor and I.Nav.Floor()
+    local onIt = not (fl and wp.z and math.abs(fl - wp.z) > 4)      -- (not passing under / over it)
+    if leaving and onIt and D.Dist(here, wp) < 3.5 and not (L and L.site == wp.lift) then
+      L = { site = wp.lift, down = wp.liftDown, i = here.i, x = wp.x, y = wp.y, low = low }
+    end
+  end
+  if L then
+    local d = here.i == L.i and D.Dist(here, L) or 1e9
+    local there = low ~= L.low
+    if (not there and d > 5) or (there and d > 6) then L = nil end   -- stepped off (before it went / at the other end)
+  end
+  TK.lift = L
+  if not L then return nil end
+  return (low ~= L.low) and "off" or "on", L
+end
+TK.LiftState = liftState
+
 local function updateArrowCore(here)
   if not arrow then
     if not (aim and (I.db.arrow.shown or hudOn())) then return end
     buildArrow()
   end
   if not aim or not (I.db.arrow.shown or hudOn()) then arrow:Hide(); return end
+  hideLift()
   -- (the arrow itself can be off while the heads up shows what it says)
   arrow:SetShown(I.db.arrow.shown ~= false)
   local hud = hudOn() and not TK.preview
@@ -204,10 +286,16 @@ local function updateArrowCore(here)
   local meshed = rawget(_G, "ForeverDBNav") and ForeverDBNav[here.i] ~= nil
   local p = (d > 80 or walled or meshed) and TK:Path(here)
   local wp = (p and p[1]) or aim.pt
+  local ls = liftState(here, p and p[1])
+  if ls == "on" then
+    showLift(TK.lift.down)
+    arrow.dist:SetText("On lift")
+    return
+  end
   local facing = GetPlayerFacing and GetPlayerFacing()
   if not facing or I.Secret(facing) then
     arrow.tex:SetRotation(0)
-    arrow.dist:SetText(I.Yards(d))
+    arrow.dist:SetText(ls == "off" and "Exit lift" or I.Yards(d))
     return
   end
   local rel = atan2(wp.y - here.y, wp.x - here.x) - facing
@@ -217,6 +305,7 @@ local function updateArrowCore(here)
   local k = a / math.pi
   if k < 0.5 then arrow.tex:SetVertexColor(0.3 + k * 1.4, 1, 0.45 - k * 0.5)
   else arrow.tex:SetVertexColor(1, 1 - (k - 0.5) * 1.4, 0.2) end
+  if ls == "off" then arrow.dist:SetText("Exit lift"); return end
   local hint = I.Floors and I.Floors.Hint()
   arrow.dist:SetText(hint and (I.Yards(d) .. "\n" .. hint) or I.Yards(d))
 end

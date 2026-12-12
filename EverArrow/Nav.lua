@@ -1183,7 +1183,7 @@ function N:Route(here, to)
   -- you are standing on)
   local Mh = Q.Mesh
   local meshed = Mh and Mh.Clear and here.i == to.i and Mh.Has(here.i)
-  local function onLevel(n) return not (myZ and n.z) or math.abs(n.z - myZ) < 4 end
+  local function onLevel(n) return n.lift or not (myZ and n.z) or math.abs(n.z - myZ) < 4 end   -- (a lift stop: by its level, below)
   while p and #p > 1 and D.Dist(here, p[1]) < (meshed and 2.5 or reach) and onLevel(p[1]) and not atLift(p[1]) and not hitsWall(here.i, here.x, here.y, p[2].x, p[2].y) do
     table.remove(p, 1)
   end
