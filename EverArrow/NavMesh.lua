@@ -619,6 +619,27 @@ function M.NearZ(inst, x, y, z, r, dz)
   return res
 end
 
+-- a lift's landing: the floors near its stop that join the one nearest it - not any floor within reach (a walkway
+-- on the far side of the shaft's wall counted as "at the lift", and the way went straight through the wall -
+-- user: "trying to get me to go through the wall infront of me rather then taking me down the path on the left")
+function M.Landing(inst, x, y, z, r, dz)
+  local near = M.NearZ(inst, x, y, z, r, dz)
+  if not near then return nil end
+  local seen = { [near[1][1]] = true }
+  local q, h = { near[1] }, 1
+  while q[h] and #q < 80 do
+    local c = q[h]; h = h + 1
+    for _, e in ipairs(neighbours(c[2], c[3])) do
+      if not e[8] and not seen[e[1]] and edgeDist(e[2], e[3], x, y) <= r and math.abs(e[2].cz[e[3]] - z) <= dz then
+        seen[e[1]] = true; q[#q + 1] = { e[1], e[2], e[3] }
+      end
+    end
+  end
+  local out = {}
+  for _, c in ipairs(near) do if seen[c[1]] then out[#out + 1] = c end end
+  return out
+end
+
 -- lifts (ForeverDB spf.Docks: a "Top" and a "Bottom" stop of one site - Undercity's three, Thunder Bluff's
 -- two, Gnomeregan's, the Searing Gorge scaffolds): the navmesh can't ride them, so a way between their levels
 -- is two walks joined at the lift
@@ -669,8 +690,8 @@ local function viaLift(inst, ax, ay, bx, by, opts)
     local f, s2 = c.first, c.second
     local o1, o2 = {}, {}
     for k, v in pairs(opts) do o1[k] = v; o2[k] = v end
-    o1.Bc = M.NearZ(inst, f.x, f.y, f.z, 15, 8); o1.bz = f.z
-    o2.Ac = M.NearZ(inst, s2.x, s2.y, s2.z, 15, 8); o2.az = s2.z
+    o1.Bc = M.Landing(inst, f.x, f.y, f.z, 15, 8); o1.bz = f.z
+    o2.Ac = M.Landing(inst, s2.x, s2.y, s2.z, 15, 8); o2.az = s2.z
     if o1.Bc and o2.Ac then
       local p1, l1, r1 = path(inst, ax, ay, f.x, f.y, o1)
       local p2, l2, r2
