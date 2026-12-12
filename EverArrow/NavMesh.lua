@@ -697,6 +697,38 @@ local function liftList()
   return lifts
 end
 M.Lifts = liftList
+-- a lift's timetable (ForeverDB spf.Routes, kind lift, one car per site): its period and, for its Bottom and Top
+-- stops, when in the period the car gets there (a) and leaves (d, past a) - ms. nil: not known / more than one car
+local timetables
+function M.LiftTimes(site)
+  if not timetables then
+    local db = _G.ForeverDB
+    local docks = db and db.spf and db.spf.Docks
+    if not (docks and db.spf.Routes) then return nil end
+    timetables = {}
+    local count = {}
+    for _, rt in pairs(db.spf.Routes) do
+      if type(rt) == "table" and rt.kind == "lift" and type(rt.site) == "string" then count[rt.site] = (count[rt.site] or 0) + 1 end
+    end
+    for _, rt in pairs(db.spf.Routes) do
+      if type(rt) == "table" and rt.kind == "lift" and count[rt.site] == 1 and type(rt.stops) == "table" and #rt.stops == 2
+        and (rt.period or 0) > 0 then
+        local t = { P = rt.period }
+        for _, st in ipairs(rt.stops) do
+          local d = docks[st.dock]
+          if d and (d.name == "Top" or d.name == "Bottom") and st.arrive and st.depart then
+            local dep = st.depart
+            if dep < st.arrive then dep = dep + rt.period end
+            t[d.name] = { a = st.arrive, d = dep }
+          end
+        end
+        if t.Top and t.Bottom then timetables[rt.site] = t end
+      end
+    end
+  end
+  return timetables[site]
+end
+
 -- how long a lift's ride takes (seconds; ForeverDB spf.Routes, kind lift: from leaving one stop to reaching the
 -- other) - the shortest of its rides, 4 s when not known
 local rides

@@ -232,7 +232,19 @@ local function liftState(here, wp)
   TK.lift = L
   if not L then return nil end
   local state = "on"
-  if (low ~= L.low) or (mapLow ~= L.mapLow) then
+  -- (the lift's timetable, once a ride has shown it: the car is at the other stop now - "Exit lift" as it stops)
+  local where
+  if I.Nav and I.Nav.CarWhere and I.Mesh and I.Mesh.Lifts then
+    for _, l in ipairs(I.Mesh.Lifts()) do
+      if l.site == L.site and l.i == L.i then where = I.Nav.CarWhere(l, L.low); break end
+    end
+  end
+  L.where = where
+  if where == "arr" then
+    state = "off"
+  elseif (low ~= L.low) or (mapLow ~= L.mapLow) then
+    -- (no timetable yet: the level changed - the floor followed (you stepped off) or the game's map (on the way,
+    -- before the car stops: a moment more))
     local hold = (I.db.liftHold and I.db.liftHold[L.site]) or 2
     if L.stepped or now - (L.flip or now) >= hold then state = "off" end
   end
@@ -324,7 +336,8 @@ local function updateArrowCore(here)
   if ls == "off" and wp and wp.lift and p[2] then wp = p[2] end
   if ls == "on" then
     showLift(TK.lift.down)
-    arrow.dist:SetText(TK.lift.down and "On lift - going DOWN" or "On lift - going UP")
+    local wtxt = (TK.lift.where == "dep") and " - waiting" or ""
+    arrow.dist:SetText((TK.lift.down and "On lift - going DOWN" or "On lift - going UP") .. wtxt)
     return
   end
   local facing = GetPlayerFacing and GetPlayerFacing()
