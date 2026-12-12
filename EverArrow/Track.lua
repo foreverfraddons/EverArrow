@@ -395,6 +395,9 @@ local function updateMinimap(here)
   end
   local lx, ly = 0, 0
   local n = 0
+  -- (a lift on the way: the line ends at it, with the pin there - the way on is on the other level, and drawn
+  -- over this one it ran back past you and on through the walls; user: "look at the line")
+  local stopAt
   for _, p in ipairs(TK:Path(here) or {}) do
     local x, y = px(p)
     local a1, b1, a2, b2 = clip(lx, ly, x, y, half)
@@ -412,9 +415,10 @@ local function updateMinimap(here)
       l.fg:SetStartPoint("CENTER", Minimap, a1, b1); l.fg:SetEndPoint("CENTER", Minimap, a2, b2); l.fg:Show()
     end
     lx, ly = x, y
+    if p.lift then stopAt = p break end
     if n >= 12 then break end
   end
-  local tx, ty = px(aim.pt)
+  local tx, ty = px(stopAt or aim.pt)
   if tx * tx + ty * ty < half * half then
     mm.dot:ClearAllPoints()
     mm.dot:SetPoint("BOTTOM", Minimap, "CENTER", tx, ty)
