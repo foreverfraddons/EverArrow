@@ -1126,19 +1126,48 @@ function N:Route(here, to)
   -- (a lift on the way - Undercity's: kept till you are on its other level, so the arrow waits at it and
   -- doesn't send you on over the ground above the way down)
   local function atLift(n) return n.lift and ((n.liftDown and not here.fz) or (not n.liftDown and here.fz)) end
-  while p and #p > 1 and D.Dist(here, p[1]) < reach and not atLift(p[1]) and not hitsWall(here.i, here.x, here.y, p[2].x, p[2].y) do
+  -- (on the walking map the straight-walk check below decides; this is for the old walk map, and for a corner
+  -- you are standing on)
+  local Mh = Q.Mesh
+  local meshed = Mh and Mh.Clear and here.i == to.i and Mh.Has(here.i)
+  while p and #p > 1 and D.Dist(here, p[1]) < (meshed and 2.5 or reach) and not atLift(p[1]) and not hitsWall(here.i, here.x, here.y, p[2].x, p[2].y) do
     table.remove(p, 1)
   end
   -- corners already behind you (the way was worked out a little way back - in the background, or before
   -- you moved on): dropped once you're nearer the next one than they are, and the way to it is clear,
   -- so the line doesn't loop back behind you and the arrow doesn't point back at them
-  while p and #p > 1 do
+  while p and #p > 1 and not meshed do
     local a, b = p[1], p[2]
     if not atLift(a) and D.Dist(here, b) < D.Dist(a, b) and D.Dist(here, a) < (tight and 20 or 120)
       and not hitsWall(here.i, here.x, here.y, b.x, b.y) then
       table.remove(p, 1)
     else
       break
+    end
+  end
+  -- on the walking map, always from where you are: the furthest corner (of the next six, within 150 yd) you can
+  -- walk to in a straight line is the one aimed at - every corner before it is behind you; and when even the
+  -- first one is out of a straight walk (you went another way) the route is worked out again from here
+  -- (user: "a lot of hang time in the route lines, I shouldn't be able to pass the line, it should always be
+  -- directing me from where I am")
+  -- (checked again only once you've moved half a yard: the arrow asks 20 times a second)
+  local moved = not (e and e.chk and e.chkP == p and D.Dist(here, e.chk) < 0.5)
+  if p and #p > 0 and meshed and moved then
+    if e then e.chk, e.chkP = { i = here.i, x = here.x, y = here.y }, p end
+    local keep
+    if here.fz then keep = function(z) return z < here.fz + 25 end
+    elseif here.top then keep = function(z) return z > -20 end end
+    local far = 0
+    for k = 2, math.min(#p, 7) do
+      if atLift(p[k - 1]) or D.Dist(here, p[k]) > 150 then break end
+      local c = p[k]
+      if Mh.Clear(here.i, here.x, here.y, c.x, c.y, keep) and not hitsWall(here.i, here.x, here.y, c.x, c.y) then far = k - 1 end
+    end
+    for _ = 1, far do table.remove(p, 1) end
+    local first = p[1]
+    if e and first and D.Dist(here, first) > 6 and now - e.at > 1.5 and not atLift(first)
+      and not Mh.Clear(here.i, here.x, here.y, first.x, first.y, keep) then
+      e.at = -1e9                     -- (stale: searched again on the next call)
     end
   end
   return p

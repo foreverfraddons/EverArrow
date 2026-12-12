@@ -345,6 +345,52 @@ local function neighbours(t, k)
   return out
 end
 
+-- is the straight walk from A to B on the walking map - no wall, no edge, no gap on the way? (polygon to polygon
+-- along the line; keep(z) picks the floors A may stand on - nil = any)
+function M.Clear(inst, ax, ay, bx, by, keep)
+  -- (from a hair along the line: a route's corner lies on the mesh's edge, and from just outside a polygon the
+  -- first crossing found would be the way in)
+  local L = sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+  if L > 1 then ax, ay = ax + (bx - ax) * 0.4 / L, ay + (by - ay) * 0.4 / L end
+  local starts = M.Candidates(inst, ax, ay, nil, 2)
+  if not starts then return false end
+  local dx, dy = bx - ax, by - ay
+  for _, c in ipairs(starts) do
+    local t, k = c[2], c[3]
+    if not keep or keep(t.cz[k]) then
+      local s, steps = 0, 0
+      while true do
+        -- (B on this polygon, or within half a yard of it: corners of a route lie on the mesh's edges)
+        if inside(t, k, bx, by) or edgeDist(t, k, bx, by) < 0.5 then return true end
+        steps = steps + 1
+        if steps > 400 then break end
+        -- the crossing the line leaves this polygon by (the furthest on, past where it came in)
+        local best, bt, bk
+        for _, e in ipairs(neighbours(t, k)) do
+          local ex, ey = e[6] - e[4], e[7] - e[5]
+          local den = dx * ey - dy * ex
+          if den > 1e-9 or den < -1e-9 then
+            local qx, qy = e[4] - ax, e[5] - ay
+            local u = (qx * ey - qy * ex) / den          -- along A -> B
+            local v = (qx * dy - qy * dx) / den          -- along the crossing
+            -- (a third of a yard past either end of the crossing still counts: a line along a wall grazes its corners)
+            local tol = 0.33 / math.max(0.33, math.sqrt(ex * ex + ey * ey))
+            if u > s + 1e-6 and v >= -tol and v <= 1 + tol and (not best or u < best) then best, bt, bk = u, e[2], e[3] end
+          end
+        end
+        if not best or best > 1.0001 then
+          -- (B just off the mesh - a person behind a counter, a target inside a doorway: the line got to within
+          -- 3 yd of it)
+          if edgeDist(t, k, bx, by) < 3 and (1 - s) * math.sqrt(dx * dx + dy * dy) < 4 then return true end
+          break
+        end
+        s, t, k = best, bt, bk
+      end
+    end
+  end
+  return false
+end
+
 -- min-heap
 local function push(h, n, f)
   h[#h + 1] = { n, f }

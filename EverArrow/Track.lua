@@ -684,7 +684,7 @@ driver:SetScript("OnUpdate", function(_, el)
   local here = D:PlayerPos()
   updateArrow(here)
   updateSpark(here)
-  if slow < 0.25 then return end
+  if slow < 0.1 then return end
   slow = 0
   updateMinimap(here)
   if WorldMapFrame and WorldMapFrame:IsShown() then I.Throttle("wmtick", 0.75, function() TK:RefreshMap() end) end
