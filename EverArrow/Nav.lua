@@ -1132,12 +1132,18 @@ function N.LiftSeen(site, P, c, w)
 end
 -- the car now: "dep" at the stop you got on at, "move" on its way, "arr" at the other stop - nil while not known
 -- (low: you got on below)
-function N.CarWhere(l, low)
+-- a lift's learned round, when it can be used: -> timetable, learned round (nil when not learned, too rough, too old)
+function N.LiftTiming(site)
   local Mh = Q.Mesh
-  local tt = Mh and Mh.LiftTimes and Mh.LiftTimes(l.site)
-  local o = liftDB()[l.site]
+  local tt = Mh and Mh.LiftTimes and Mh.LiftTimes(site)
+  local o = liftDB()[site]
+  if not (tt and o) or o.P ~= tt.P or o.w > 2500 or (time and time() or 0) - (o.t or 0) > 6 * 3600 then return nil end
+  return tt, o
+end
+function N.CarWhere(l, low)
+  local tt, o = N.LiftTiming(l.site)
   local now = N.ServerMs()
-  if not (tt and o and now) or o.P ~= tt.P or o.w > 2500 or (time and time() or 0) - (o.t or 0) > 6 * 3600 then return nil end
+  if not (tt and now) then return nil end
   local ph = (now - o.c) % tt.P
   local dep, arr = low and tt.Bottom or tt.Top, low and tt.Top or tt.Bottom
   local function within(w, m) return ((ph - w.a - m) % tt.P) <= (w.d - w.a - 2 * m) end
@@ -1175,6 +1181,47 @@ local function followFloor(here)
     -- (still: under 1.5 yd a second - walking is 7)
     if dt > 0 and dt < 1 and D.Dist(car0.at or here, here) < 1.5 * dt + 0.05 then car0.still = (car0.still or 0) + dt end
     car0.tLast, car0.at = now, { i = here.i, x = here.x, y = here.y }
+  end
+  -- falling (a jump, a step off a ledge): nothing is followed in the air; where you land is the highest floor under
+  -- you that isn't above where you left the ground (a step's height more for a jump onto one)
+  local falling = IsFalling and IsFalling() or false
+  if fol and falling then
+    if not fol.fall then
+      local z0 = N.SurfaceZ(fol, fol.x, fol.y) or fol.z or fol.lastZ
+      -- (a jump on a lift's car lands back on the car, wherever it has got to: nothing to work out)
+      fol.fall = { z0 = z0, t0 = now, car = fol.car ~= nil }
+    end
+    fol.fall.x, fol.fall.y = here.x, here.y
+    return fol
+  end
+  if fol and fol.fall then
+    local f0 = fol.fall
+    fol.fall = nil
+    local nearLift = false
+    for _, l in ipairs(Mh.Lifts and Mh.Lifts() or {}) do
+      if f0.z0 and l.i == here.i and (l.top.x - here.x) ^ 2 + (l.top.y - here.y) ^ 2 < 36
+        and (math.abs(f0.z0 - l.top.z) <= 8 or math.abs(f0.z0 - l.bot.z) <= 8) then nearLift = true; break end
+    end
+    if f0.z0 and not f0.car and not nearLift then
+      local set
+      if now - f0.t0 <= 0.9 then
+        local f2 = Mh.Follow(here.i, fol.set, fol.x, fol.y, here.x, here.y)
+        if #f2 > 0 then set = f2 end
+      end
+      local best, bz
+      if not set then
+      for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2) or {}) do
+        local hz = Mh.HeightAt(c[2], c[3], here.x, here.y)
+        if hz and hz <= f0.z0 + 1.7 and (not bz or hz > bz) then best, bz = c, hz end
+      end
+      if best then set = { { best[1], best[2], best[3] } } end
+      end
+      if set then
+        local z = setZ(set)
+        fol = { i = here.i, x = here.x, y = here.y, set = set, z = z, lastZ = z or fol.lastZ, lost = 0, t = now }
+        return fol
+      end
+    end
   end
   if fol and moved < 0.4 then return fol end
   if fol and moved > 40 then fol = nil end                -- (a hearth, a portal, a fall far down: start again)
@@ -1332,6 +1379,96 @@ local function followFloor(here)
   return fol
 end
 N.Follow = followFloor
+-- your height on the walking map's surface where you stand (the polygon you're followed on, its own slope - not its
+-- middle) - nil while not known
+function N.SurfaceZ(f, x, y)
+  f = f or fol
+  local Mh = Q.Mesh
+  if not (f and f.set and Mh and Mh.HeightAt) then return nil end
+  local best, near
+  for _, c in ipairs(f.set) do
+    local hz, inside = Mh.HeightAt(c[2], c[3], x or f.x, y or f.y)
+    if inside then
+      if not best or (f.z and math.abs(hz - f.z) < math.abs(best - f.z)) then best = hz end
+    elseif not near then near = hz end
+  end
+  if best then return best end
+  if f.z then return near end
+end
+-- your height (z), as far as it can be known - the game gives none (UnitPosition's height is always 0 for addons):
+--   "floor"   the walking map's surface under you, on the floor followed as you walk (+- half a yard)
+--   "lift"    on a lift's car: the car's height on its timetable, its round learned from your rides
+--   "falling" in the air: from where you left the ground, falling (lands on the floor under you)
+-- -> z, source - nil, reason when not known
+function N.Z(here)
+  here = here or (D.PlayerPos and D:PlayerPos())
+  if not here then return nil, "no position" end
+  local f = fol
+  if not (f and f.i == here.i) then return nil, "not followed here (only in and over the Undercity for now)" end
+  if f.fall and not f.fall.car then
+    local t = math.max(0, (GetTime and GetTime() or 0) - f.fall.t0)
+    if not f.fall.z0 then return nil, "falling" end
+    local z = f.fall.z0 - 0.5 * 19.29 * t * t
+    -- (never below the highest floor under you - a slow fall stops showing at the floor it will land on)
+    local Mh, floor = Q.Mesh, nil
+    for _, c in ipairs(Mh and Mh.Candidates and Mh.Candidates(here.i, here.x, here.y, nil, 2) or {}) do
+      local hz = Mh.HeightAt(c[2], c[3], here.x, here.y)
+      if hz and hz <= f.fall.z0 + 1.7 and (not floor or hz > floor) then floor = hz end
+    end
+    if floor and z < floor then z = floor end
+    return z, "falling"
+  end
+  if f.car then
+    local l = f.car.l
+    -- (in the shaft while the car is at the other stop: you're on the floor you walked in on, not on the car)
+    if not f.car.seen and N.CarWhere(l, f.car.low) == "arr" then
+      local zp = type(f.car.pre) == "table" and N.SurfaceZ({ set = f.car.pre, x = here.x, y = here.y }, here.x, here.y)
+      return zp or (f.car.low and l.bot.z or l.top.z), "floor"
+    end
+    local tt, o = N.LiftTiming(l.site)
+    local ms = N.ServerMs()
+    local Mh = Q.Mesh
+    if tt and ms and Mh.LiftZ then return Mh.LiftZ(l.site, ms - o.c), "lift" end
+    return nil, "on a lift - its timing not learned yet (ride it once)"
+  end
+  local z = N.SurfaceZ(f, here.x, here.y)
+  if z then return z, "floor" end
+  return nil, "which floor isn't known yet (walk a few yards)"
+end
+-- which way your height is going: "up", "down" or "level" (over the last half second or so)
+local zHist = {}
+function N.ZTrend(here)
+  local z, src = N.Z(here)
+  local now = GetTime and GetTime() or 0
+  if not z then wipe(zHist); return nil, src end
+  zHist[#zHist + 1] = { t = now, z = z }
+  while #zHist > 1 and now - zHist[1].t > 0.6 do table.remove(zHist, 1) end
+  local o = zHist[1]
+  local dt = now - o.t
+  if dt < 0.25 then return z, src, "level" end
+  local v = (z - o.z) / dt
+  return z, src, (v > 1 and "up") or (v < -1 and "down") or "level"
+end
+Q.Z = function() return N.Z() end
+
+Q:Command("z", "your height as EverArrow follows it (where the game gives none); /everarrow z show: under the arrow too", function(rest)
+  if rest and rest:lower():find("show") then
+    Q.db.showZ = not Q.db.showZ
+    Q:Print("Height under the arrow: " .. (Q.db.showZ and "on" or "off") .. ".")
+    return
+  end
+  local here = D:PlayerPos()
+  local z, src = N.Z(here)
+  local Mh = Q.Mesh
+  local fl = {}
+  if here and Mh and Mh.Candidates then
+    for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2) or {}) do
+      fl[#fl + 1] = string.format("%.1f", (Mh.HeightAt(c[2], c[3], here.x, here.y)))
+    end
+  end
+  Q:Print(z and string.format("Height: %.1f (%s). Floors here: %s", z, src, table.concat(fl, ", "))
+    or ("Height not known: " .. tostring(src) .. ". Floors here: " .. table.concat(fl, ", ")))
+end)
 -- (kept over a /reload: the floor you are on, where you stand)
 Q:On("PLAYER_LOGOUT", function()
   local z = fol and (fol.z or fol.lastZ)

@@ -722,11 +722,61 @@ function M.LiftTimes(site)
             t[d.name] = { a = st.arrive, d = dep }
           end
         end
+        -- (the car's height through its round: frames { from ms, to ms, height } - still from..to, moving between)
+        t.frames = {}
+        for _, f in ipairs(rt.frames or {}) do
+          if type(f) == "table" and f[1] and f[2] and f[7] then t.frames[#t.frames + 1] = { a = f[1], b = f[2], z = f[7] } end
+        end
+        table.sort(t.frames, function(x, y) return x.a < y.a end)
         if t.Top and t.Bottom then timetables[rt.site] = t end
       end
     end
   end
   return timetables[site]
+end
+
+-- a lift car's height at a moment of its round (ms): from its timetable's frames, straight between them
+function M.LiftZ(site, ph)
+  local t = M.LiftTimes(site)
+  local fr = t and t.frames
+  if not (fr and #fr > 0) then return nil end
+  ph = ph % t.P
+  for k = 1, #fr do
+    local f, g = fr[k], fr[k + 1] or { a = fr[1].a + t.P, b = fr[1].b + t.P, z = fr[1].z }
+    if ph >= f.a and ph <= f.b then return f.z end
+    if ph > f.b and ph < g.a then return f.z + (g.z - f.z) * (ph - f.b) / (g.a - f.b) end
+  end
+  -- (before the first frame: on the way from the last one round to it)
+  local f, g = fr[#fr], fr[1]
+  local fb, ga = f.b - t.P, g.a
+  if ph >= fb and ph <= ga and ga > fb then return f.z + (g.z - f.z) * (ph - fb) / (ga - fb) end
+  return fr[1].z
+end
+
+-- the walking map's height at a spot of one polygon - its own surface there (the triangle of the polygon's fan the
+-- spot is in), not its middle. -> height, inside (false: the nearest corner's height, the spot is off the polygon)
+function M.HeightAt(t, k, x, y)
+  local n, s0 = t.pn[k], t.ps[k]
+  local a = t.pi[s0]
+  local ax, ay, az = t.vx[a], t.vy[a], t.vz[a]
+  for j = 1, n - 2 do
+    local b, c = t.pi[s0 + j], t.pi[s0 + j + 1]
+    local bx, by, bz, cx, cy, cz = t.vx[b], t.vy[b], t.vz[b], t.vx[c], t.vy[c], t.vz[c]
+    local d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+    if d > 1e-9 or d < -1e-9 then
+      local l1 = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d
+      local l2 = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d
+      local l3 = 1 - l1 - l2
+      if l1 >= -0.02 and l2 >= -0.02 and l3 >= -0.02 then return l1 * az + l2 * bz + l3 * cz, true end
+    end
+  end
+  local best, bd
+  for j = 0, n - 1 do
+    local v = t.pi[s0 + j]
+    local dd = (t.vx[v] - x) ^ 2 + (t.vy[v] - y) ^ 2
+    if not bd or dd < bd then best, bd = t.vz[v], dd end
+  end
+  return best, false
 end
 
 -- how long a lift's ride takes (seconds; ForeverDB spf.Routes, kind lift: from leaving one stop to reaching the

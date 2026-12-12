@@ -362,6 +362,18 @@ end
 local function updateArrow(here)
   if arrow then arrow.skull = nil end
   updateArrowCore(here)
+  -- (/everarrow z show: your height under the arrow - the floor followed, a lift's car, a fall)
+  if arrow then
+    if I.db.showZ and I.Nav and I.Nav.ZTrend then
+      if not arrow.zText then
+        arrow.zText = arrow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        arrow.zText:SetPoint("TOP", arrow.dist, "BOTTOM", 0, -2)
+      end
+      local z, src, tr = I.Nav.ZTrend(here)
+      arrow.zText:SetText(z and string.format("height %.1f - %s, %s", z, src, tr or "level") or "height not known")
+      arrow.zText:Show()
+    elseif arrow.zText then arrow.zText:Hide() end
+  end
   if I.HeadsUp then
     if aim and arrow then I.HeadsUp:Sync(arrow, aim) else I.HeadsUp:Hide() end
   end
