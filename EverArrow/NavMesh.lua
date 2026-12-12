@@ -683,6 +683,7 @@ local function viaLift(inst, ax, ay, bx, by, opts)
           out[#out].lift, out[#out].liftDown = c.l.site, c.down
           out[#out].z = out[#out].z or f.z           -- (the level you get on at)
           for k, q in ipairs(p2) do if k > 1 or (q.x - out[#out].x) ^ 2 + (q.y - out[#out].y) ^ 2 > 1 then out[#out + 1] = q end end
+          out.z0 = p1.z0
           best = { out, len, (r1 * l1 + r2 * l2) / math.max(1, l1 + l2) }
         end
       end
@@ -906,6 +907,9 @@ path = function(inst, ax, ay, bx, by, opts)
     out[#out + 1] = { i = inst, x = x, y = y, z = z, link = pts[k].link }
     px, py = x, y
   end
+  -- (the floor the way starts on - only when there was one to start from: with several the search picks the
+  -- one nearest the target, which needn't be yours)
+  if #A == 1 then out.z0 = nodeT[id].cz[nodeP[id]] end
   -- road share: polygons on the way that are road, by their share of the chain
   local nRoad = 0
   for _, cid in ipairs(chain) do if nodeT[cid].pa[nodeP[cid]] == 3 then nRoad = nRoad + 1 end end

@@ -1054,6 +1054,52 @@ function N.NearFixed(pos, r)
   return false
 end
 
+-- the floor you are on (the walking map's height under you): the game gives no height, so it is followed as you
+-- walk - each step the floor under you nearest the last one (a drop: the highest one below it); started from the
+-- floor a route search put you on. Under or over a walkway you are not on it - user: "it should not think I'm there
+-- when I pass under or above it, only when I'm truly there on the same level"
+local floorAt
+local function trackFloor(here, p, from)
+  local Mh = Q.Mesh
+  if not (Mh and Mh.Candidates and Mh.Has and Mh.Has(here.i)) then floorAt = nil; return nil end
+  -- (followed where floors lie over each other and the game says which level you're on: down in the Undercity)
+  if not here.fz then floorAt = nil; return nil end
+  local f = floorAt
+  if f and f.i == here.i and f.fz == here.fz and f.top == here.top and D.Dist(f, here) < 0.3 then return f.z end
+  local list = Mh.Candidates(here.i, here.x, here.y, nil, 2)
+  if not list then return f and f.i == here.i and f.z or nil end
+  local zs, onMesh = {}, false
+  for _, c in ipairs(list) do
+    local z = c[2].cz[c[3]]
+    if (not here.fz or z < here.fz + 25) and (not here.top or z > -20) then
+      zs[#zs + 1] = z
+      if not c[4] then onMesh = true end            -- (inside a polygon, not just near one)
+    end
+  end
+  if #zs == 0 then return f and f.i == here.i and f.z or nil end
+  local ref, cont
+  if f and f.i == here.i and f.fz == here.fz and f.top == here.top and D.Dist(f, here) < 15 then ref, cont = f.z, true
+  elseif p and p.z0 and from and D.Dist(from, here) < 3 then ref = p.z0
+  elseif #zs == 1 and onMesh then ref = zs[1] end      -- (one floor here: that's yours)
+  if not ref then floorAt = nil; return nil end
+  local best, bd
+  for _, z in ipairs(zs) do
+    local d = math.abs(z - ref)
+    if not bd or d < bd then best, bd = z, d end
+  end
+  if cont and bd > 3 then
+    -- (no floor within a step: you dropped - the highest one below; else the nearest)
+    local low
+    for _, z in ipairs(zs) do if z < ref and (not low or z > low) then low = z end end
+    if low then best = low end
+  end
+  floorAt = { i = here.i, x = here.x, y = here.y, z = best, fz = here.fz, top = here.top }
+  return best
+end
+N.Floor = function() return floorAt and floorAt.z end
+N.ForgetFloor = function() floorAt = nil end
+N.SetFloor = function(here, z) floorAt = { i = here.i, x = here.x, y = here.y, z = z, fz = here.fz, top = here.top } end   -- (tests)
+
 function N:Route(here, to)
   if not here or not to then return nil end
   -- in the air (flight path, flying mount) the ground's walls don't matter: straight at the target, no
@@ -1074,6 +1120,7 @@ function N:Route(here, to)
   local now = GetTime and GetTime() or 0
   local e = cache[key]
   local p = e and e.path
+  local myZ = here.i == to.i and trackFloor(here, p, e and e.from) or nil
   local stale = not p or now - e.at > 8
   -- (left the path: moved far from where it was worked out - the first corner itself can be 260+ yards
   -- away, which made the old check search again on every call)
@@ -1098,7 +1145,9 @@ function N:Route(here, to)
         else softcall(N.AskRoads, key, from, to) end
       end
     end
-    e.at, e.from = now, { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top }
+    -- (searched from your own floor once it is followed: with only "down below" every floor under you was a
+    -- start, and the shortest way began on the walkway over your head - "reroutes as if I'm at the lift")
+    e.at, e.from = now, { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top, z = myZ }
     local pad = 200
     local near = N.WallsNear and here.i == to.i and N.WallsNear(here.i, math.min(here.x, to.x) - pad, math.max(here.x, to.x) + pad,
       math.min(here.y, to.y) - pad, math.max(here.y, to.y) + pad)
@@ -1107,11 +1156,11 @@ function N:Route(here, to)
     local meshed = here.i == to.i and Q.Mesh and Q.Mesh.Has and Q.Mesh.Has(here.i)
     if (near or meshed) and N.bgFrame then
       -- walls about: worked out in the background (a few ms a frame); the old way, or straight, till then
-      N.Background(key, e, { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top }, to)
+      N.Background(key, e, { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top, z = myZ }, to)
       e.path = e.path or { to }
     else
       local t0 = debugprofilestop and debugprofilestop()
-      local ok, res = pcall(N.Path, N, here, to)
+      local ok, res = pcall(N.Path, N, myZ and { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top, z = myZ } or here, to)
       -- (a slow search - a long way - is kept longer before it's worked out again)
       local took = t0 and (debugprofilestop() - t0) or 0
       if took > 15 then e.at = now + math.min(30, took / 2) end
@@ -1134,7 +1183,8 @@ function N:Route(here, to)
   -- you are standing on)
   local Mh = Q.Mesh
   local meshed = Mh and Mh.Clear and here.i == to.i and Mh.Has(here.i)
-  while p and #p > 1 and D.Dist(here, p[1]) < (meshed and 2.5 or reach) and not atLift(p[1]) and not hitsWall(here.i, here.x, here.y, p[2].x, p[2].y) do
+  local function onLevel(n) return not (myZ and n.z) or math.abs(n.z - myZ) < 4 end
+  while p and #p > 1 and D.Dist(here, p[1]) < (meshed and 2.5 or reach) and onLevel(p[1]) and not atLift(p[1]) and not hitsWall(here.i, here.x, here.y, p[2].x, p[2].y) do
     table.remove(p, 1)
   end
   -- corners already behind you (the way was worked out a little way back - in the background, or before
@@ -1160,9 +1210,11 @@ function N:Route(here, to)
     if e then e.chk, e.chkP = { i = here.i, x = here.x, y = here.y }, p end
     -- (your floor: the next corner's, give or take a flight of stairs - the route knows each corner's height;
     -- without it a straight line along the canal under the Trade Quarter counted as a straight walk up top)
+    -- (your own floor when it is followed: only a walk from there counts - not one along the walkway over you)
     local keep
     local ref = p[1].z
-    if ref then keep = function(z) return math.abs(z - ref) < 7 end
+    if myZ then keep = function(z) return math.abs(z - myZ) < 2.5 end
+    elseif ref then keep = function(z) return math.abs(z - ref) < 7 end
     elseif here.fz then keep = function(z) return z < here.fz + 25 end
     elseif here.top then keep = function(z) return z > -20 end end
     local far = 0
