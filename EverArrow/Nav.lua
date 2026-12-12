@@ -1158,19 +1158,23 @@ function N:Route(here, to)
   local moved = not (e and e.chk and e.chkP == p and D.Dist(here, e.chk) < 0.5)
   if p and #p > 0 and meshed and moved then
     if e then e.chk, e.chkP = { i = here.i, x = here.x, y = here.y }, p end
+    -- (your floor: the next corner's, give or take a flight of stairs - the route knows each corner's height;
+    -- without it a straight line along the canal under the Trade Quarter counted as a straight walk up top)
     local keep
-    if here.fz then keep = function(z) return z < here.fz + 25 end
+    local ref = p[1].z
+    if ref then keep = function(z) return math.abs(z - ref) < 7 end
+    elseif here.fz then keep = function(z) return z < here.fz + 25 end
     elseif here.top then keep = function(z) return z > -20 end end
     local far = 0
     for k = 2, math.min(#p, 7) do
       if atLift(p[k - 1]) or D.Dist(here, p[k]) > 150 then break end
       local c = p[k]
-      if Mh.Clear(here.i, here.x, here.y, c.x, c.y, keep) and not hitsWall(here.i, here.x, here.y, c.x, c.y) then far = k - 1 end
+      if Mh.Clear(here.i, here.x, here.y, c.x, c.y, keep, c.z) and not hitsWall(here.i, here.x, here.y, c.x, c.y) then far = k - 1 end
     end
     for _ = 1, far do table.remove(p, 1) end
     local first = p[1]
     if e and first and D.Dist(here, first) > 6 and now - e.at > 1.5 and not atLift(first)
-      and not Mh.Clear(here.i, here.x, here.y, first.x, first.y, keep) then
+      and not Mh.Clear(here.i, here.x, here.y, first.x, first.y, keep, first.z) then
       e.at = -1e9                     -- (stale: searched again on the next call)
     end
   end

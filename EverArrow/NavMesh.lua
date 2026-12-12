@@ -347,7 +347,7 @@ end
 
 -- is the straight walk from A to B on the walking map - no wall, no edge, no gap on the way? (polygon to polygon
 -- along the line; keep(z) picks the floors A may stand on - nil = any)
-function M.Clear(inst, ax, ay, bx, by, keep)
+function M.Clear(inst, ax, ay, bx, by, keep, bz)
   -- (from a hair along the line: a route's corner lies on the mesh's edge, and from just outside a polygon the
   -- first crossing found would be the way in)
   local L = sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
@@ -361,7 +361,7 @@ function M.Clear(inst, ax, ay, bx, by, keep)
       local s, steps = 0, 0
       while true do
         -- (B on this polygon, or within half a yard of it: corners of a route lie on the mesh's edges)
-        if inside(t, k, bx, by) or edgeDist(t, k, bx, by) < 0.5 then return true end
+        if (inside(t, k, bx, by) or edgeDist(t, k, bx, by) < 0.5) and (not bz or math.abs(t.cz[k] - bz) < 4) then return true end
         steps = steps + 1
         if steps > 400 then break end
         -- the crossing the line leaves this polygon by (the furthest on, past where it came in)
@@ -381,7 +381,7 @@ function M.Clear(inst, ax, ay, bx, by, keep)
         if not best or best > 1.0001 then
           -- (B just off the mesh - a person behind a counter, a target inside a doorway: the line got to within
           -- 3 yd of it)
-          if edgeDist(t, k, bx, by) < 3 and (1 - s) * math.sqrt(dx * dx + dy * dy) < 4 then return true end
+          if edgeDist(t, k, bx, by) < 3 and (1 - s) * math.sqrt(dx * dx + dy * dy) < 4 and (not bz or math.abs(t.cz[k] - bz) < 4) then return true end
           break
         end
         s, t, k = best, bt, bk
@@ -604,6 +604,7 @@ local function viaLift(inst, ax, ay, bx, by, opts)
           local out = {}
           for _, q in ipairs(p1) do out[#out + 1] = q end
           out[#out].lift, out[#out].liftDown = c.l.site, c.down
+          out[#out].z = out[#out].z or f.z           -- (the level you get on at)
           for k, q in ipairs(p2) do if k > 1 or (q.x - out[#out].x) ^ 2 + (q.y - out[#out].y) ^ 2 > 1 then out[#out + 1] = q end end
           best = { out, len, (r1 * l1 + r2 * l2) / math.max(1, l1 + l2) }
         end
@@ -778,11 +779,21 @@ path = function(inst, ax, ay, bx, by, opts)
   local pts = funnel(ax, ay, bx, by, portals)
   local out, len, roadLen = {}, 0, 0
   local px, py = ax, ay
+  -- (each corner's floor height: the polygon of the chain it lies on, in order - so a straight-walk check can
+  -- tell the walkway from the canal under it)
+  local polys = { id }
+  for k = #chain, 1, -1 do polys[#polys + 1] = chain[k] end
+  local pi = 1
   for k = 2, #pts do
     local x, y = pts[k][1], pts[k][2]
     local l = sqrt((x - px) ^ 2 + (y - py) ^ 2)
     len = len + l
-    out[#out + 1] = { i = inst, x = x, y = y }
+    local z
+    for j = pi, #polys do
+      local nt, np = nodeT[polys[j]], nodeP[polys[j]]
+      if nt and edgeDist(nt, np, x, y) < 0.6 then z = nt.cz[np]; pi = j; break end
+    end
+    out[#out + 1] = { i = inst, x = x, y = y, z = z }
     px, py = x, y
   end
   -- road share: polygons on the way that are road, by their share of the chain
