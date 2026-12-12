@@ -88,6 +88,18 @@ function D:PlayerPos()
       local map = C_Map.GetBestMapForUnit("player")
       if map and M.UNDER[map] then pos.fz = M.UNDER[map] end
     end
+    -- (the game's map isn't always the city's down there - in the Rogues' Quarter it showed Tirisfal Glades - so the
+    -- zone's name decides too: "Undercity" = down below; any other name over the city = up on the ground)
+    if not pos.fz and M and M.UnderArea then
+      local umap = M.UnderArea(inst, x, y)
+      if umap then
+        local zt = GetRealZoneText and GetRealZoneText()
+        local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(umap)
+        if type(zt) == "string" and not I.Secret(zt) and info and info.name then
+          if zt == info.name then pos.fz = M.UNDER[umap] else pos.top = true end
+        end
+      end
+    end
     return pos
   end
   -- where UnitPosition isn't allowed (instances): the map position

@@ -648,6 +648,9 @@ local function meshPath(from, to, roads)
     elseif az and under(to) then bz, bLoose = az, true end
   end
   local LOW = -20                -- (below this: the level under the ground)
+  -- (your level not known over the city - neither down below nor surely up top: taken to be the target's, any floor of it;
+  -- no lift, no "up on the ground" - that sent a loop through the lifts for a trainer 31 yd away)
+  if not az and bz and bz < LOW and not from.top and under(from) then az, aLoose = bz, true end
   -- (what the last search was given - /everarrow route shows it)
   N.last = { t = now, from = { x = from.x, y = from.y, fz = from.fz }, to = { x = to.x, y = to.y, fz = to.fz, z = to.z },
     az = az, bz = bz, aLoose = aLoose, bLoose = bLoose, src = "mesh" }
@@ -1086,12 +1089,12 @@ function N:Route(here, to)
       -- (a new target: the roads question, when it's a long walk and the setting says ask)
       -- (two long searches: in the background, never all at once on this frame)
       if not N.quietRoads then
-        local from = { i = here.i, x = here.x, y = here.y }
+        local from = { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top }
         if N.bgFrame then N.BackgroundDo("ask:" .. key, function() softcall(N.AskRoads, key, from, to) end)
         else softcall(N.AskRoads, key, from, to) end
       end
     end
-    e.at, e.from = now, { i = here.i, x = here.x, y = here.y }
+    e.at, e.from = now, { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top }
     local pad = 200
     local near = N.WallsNear and here.i == to.i and N.WallsNear(here.i, math.min(here.x, to.x) - pad, math.max(here.x, to.x) + pad,
       math.min(here.y, to.y) - pad, math.max(here.y, to.y) + pad)
@@ -1100,7 +1103,7 @@ function N:Route(here, to)
     local meshed = here.i == to.i and Q.Mesh and Q.Mesh.Has and Q.Mesh.Has(here.i)
     if (near or meshed) and N.bgFrame then
       -- walls about: worked out in the background (a few ms a frame); the old way, or straight, till then
-      N.Background(key, e, { i = here.i, x = here.x, y = here.y }, to)
+      N.Background(key, e, { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top }, to)
       e.path = e.path or { to }
     else
       local t0 = debugprofilestop and debugprofilestop()
