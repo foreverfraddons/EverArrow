@@ -27,17 +27,22 @@ local tiles = {}                         -- [inst] = { [tileKey] = tile }
 local loaded, tried = false, false
 
 -- the data: ForeverDB_Nav (load on demand), else nothing
+-- (the two continents: ForeverDB_Nav; dungeons, raids and battlegrounds: ForeverDB_Nav_Instances, loaded only once
+-- you are in one - each tried once, again after a fight)
+local triedAddon = {}
 local function data(inst)
   local d = ForeverDBNav and ForeverDBNav[inst]
-  if d or tried then return d end
-  tried = true
-  if InCombatLockdown and InCombatLockdown() then tried = false; return nil end
+  if d then return d end
+  local addon = (inst == 0 or inst == 1) and "ForeverDB_Nav" or "ForeverDB_Nav_Instances"
+  if triedAddon[addon] then return nil end
+  if InCombatLockdown and InCombatLockdown() then return nil end
+  triedAddon[addon] = true
   local load = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
-  if load then pcall(load, "ForeverDB_Nav") end
+  if load then pcall(load, addon) end
   return ForeverDBNav and ForeverDBNav[inst]
 end
 function M.Has(inst) return data(inst) ~= nil end
-function M.Forget() wipe(tiles); tried = false; if M._forgetUsed then M._forgetUsed() end end
+function M.Forget() wipe(tiles); wipe(triedAddon); if M._forgetUsed then M._forgetUsed() end end
 
 local function num(s, p, n)
   local v, m = 0, 1
