@@ -381,6 +381,8 @@ local function buildSettings()
   form.dropdown("Stick to the roads", {
     { id = "always", label = "Always" }, { id = "ask", label = "Ask on long walks" }, { id = "never", label = "Never" },
   }, function() return I.db.roads or "ask" end, function(id) I.db.roads = id; if I.Nav and I.Nav.RoadsChanged then I.Nav.RoadsChanged() end end)
+  form.dropdown("Show the step card", ONOFF, function() return I.db.guide.shown ~= false end,
+    function(id) I.db.guide.shown = id; if I.Guide and I.Guide.ApplyShown then I.Guide:ApplyShown() end end)
   form.dropdown("Stairs on the maps", ONOFF, function() return I.db.stairs ~= false end,
     function(id) I.db.stairs = id; if I.FloorPins then I.FloorPins:Refresh() end end)
   form.dropdown("Offer to time respawns", ONOFF, function() return I.db.calib ~= false end, function(id) I.db.calib = id end)

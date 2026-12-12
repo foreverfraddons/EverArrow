@@ -7,6 +7,8 @@ local T, D = I.T, I.Data
 local TK, TR = I.Track, I.Travel
 local G = {}
 I.Guide = G
+-- (the step card can be turned off in the settings: "Show the step card")
+local function cardOn() return not (I.db and I.db.guide and I.db.guide.shown == false) end
 
 local card, hsBtn
 local cur                       -- { c = candidate, label, route, idx }
@@ -190,7 +192,9 @@ local function paintSub()
   elseif s.type == "fly" then
     txt = (s.secs and ("About " .. I.Time(s.secs) .. " in the air. ") or "") .. (s.sub or "")
   elseif s.type == "hearth" then
-    txt = (hsBtn and hsBtn:IsShown()) and "Click the icon on the left" or (s.spell and "Cast it from your spellbook" or "Use your Hearthstone (bags)")
+    -- (nothing: the hint over the card says it - user: "remove the white text at the bottom, the faded text at the
+    -- top is more than enough")
+    txt = (hsBtn and hsBtn:IsShown()) and "" or (s.spell and "Cast it from your spellbook" or "Use your Hearthstone (bags)")
   else
     txt = s.sub or ""
   end
@@ -270,7 +274,7 @@ function G:Arrived()
     card.count:SetText("")
     card.skip:Hide(); card.redo:Hide()
     if hsBtn and not I.InCombat() then hsBtn:Hide() end
-    card:Show()
+    if cardOn() then card:Show() end
     local mine = card
     I.After(3, function() if not cur and mine then mine:Hide() end end)
   end
@@ -300,9 +304,16 @@ function G:Start(c)
   cur = { c = c, route = route, idx = 1 }
   wasOnTaxi = I.OnTaxi()
   aimStep()
-  card:Show()
+  if cardOn() then card:Show() end
   paint(); paintSub()
   return true
+end
+-- the setting changed: the card goes / comes back
+function G:ApplyShown()
+  if not card then return end
+  if cardOn() and cur then card:Show(); paint(); paintSub()
+  elseif not G.preview then card:Hide() end
+  if not I.InCombat() and hsBtn and not card:IsShown() then hsBtn:Hide() end
 end
 function G:Active() return cur ~= nil end
 

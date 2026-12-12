@@ -103,10 +103,10 @@ local function buildArrow()
   f.lift:SetVertexColor(T.c.teal[1], T.c.teal[2], T.c.teal[3])
   f.lift:Hide()
   f.chev = {}
-  for n = 1, 2 do
+  for n = 1, 3 do
     local c = f:CreateTexture(nil, "OVERLAY")
     c:SetTexture(I.MEDIA .. "liftchev")
-    c:SetSize(20, 20)
+    c:SetSize(30, 30)
     c:SetPoint("CENTER", 22, 0)
     c:SetVertexColor(T.c.gold[1], T.c.gold[2], T.c.gold[3])
     c:SetAlpha(0)
@@ -115,13 +115,13 @@ local function buildArrow()
     g:SetLooping("REPEAT")
     local fadeIn = g:CreateAnimation("Alpha")
     fadeIn:SetFromAlpha(0); fadeIn:SetToAlpha(1); fadeIn:SetDuration(0.35); fadeIn:SetOrder(1)
-    fadeIn:SetStartDelay((n - 1) * 0.45)
+    fadeIn:SetStartDelay((n - 1) * 0.3)
     local move = g:CreateAnimation("Translation")
     move:SetDuration(0.9); move:SetOrder(1)
-    move:SetStartDelay((n - 1) * 0.45)
+    move:SetStartDelay((n - 1) * 0.3)
     local fadeOut = g:CreateAnimation("Alpha")
     fadeOut:SetFromAlpha(1); fadeOut:SetToAlpha(0); fadeOut:SetDuration(0.55); fadeOut:SetOrder(1)
-    fadeOut:SetStartDelay(0.35 + (n - 1) * 0.45)
+    fadeOut:SetStartDelay(0.35 + (n - 1) * 0.3)
     c.g, c.move = g, move
     f.chev[n] = c
   end
@@ -174,8 +174,9 @@ local function showLift(down)
       c.down = down
       c.g:Stop()
       c:SetRotation(down and math.pi or 0)
-      c:ClearAllPoints(); c:SetPoint("CENTER", 22, down and 9 or -9)
-      c.move:SetOffset(0, down and -18 or 18)
+      -- (big gold chevrons running the way the car goes, beside it: which way is plain at a glance)
+      c:ClearAllPoints(); c:SetPoint("CENTER", 26, down and 16 or -16)
+      c.move:SetOffset(0, down and -32 or 32)
       c:Show()
       c.g:Play()
     end
@@ -285,11 +286,17 @@ local function updateArrowCore(here)
   -- in sight was pointed at straight)
   local meshed = rawget(_G, "ForeverDBNav") and ForeverDBNav[here.i] ~= nil
   local p = (d > 80 or walled or meshed) and TK:Path(here)
+  -- (the way not found yet: no direction till it is - a straight line to the target would point through walls)
+  if p and p.pending then
+    arrow.tex:Hide(); arrow.here:Hide()
+    arrow.dist:SetText("Finding the way...")
+    return
+  end
   local wp = (p and p[1]) or aim.pt
   local ls = liftState(here, p and p[1])
   if ls == "on" then
     showLift(TK.lift.down)
-    arrow.dist:SetText("On lift")
+    arrow.dist:SetText(TK.lift.down and "On lift - going DOWN" or "On lift - going UP")
     return
   end
   local facing = GetPlayerFacing and GetPlayerFacing()
@@ -402,7 +409,9 @@ function TK:RefreshMap()
   local n = 0
   if I.db.line and here and here.i == aim.pt.i and not I.OnTaxi() then
     local px, py = mapXY(here, mapID, true)
-    for _, p in ipairs(TK:Path(here) or {}) do
+    local way = TK:Path(here)
+    if way and way.pending then way = nil end          -- (no line till the way is found)
+    for _, p in ipairs(way or {}) do
       local x, y = mapXY(p, mapID, true)
       if px and x then
         n = n + 1
@@ -487,7 +496,9 @@ local function updateMinimap(here)
   -- (a lift on the way: the line ends at it, with the pin there - the way on is on the other level, and drawn
   -- over this one it ran back past you and on through the walls; user: "look at the line")
   local stopAt
-  for _, p in ipairs(TK:Path(here) or {}) do
+  local way = TK:Path(here)
+  if way and way.pending then way = nil end            -- (no line till the way is found)
+  for _, p in ipairs(way or {}) do
     local x, y = px(p)
     local a1, b1, a2, b2 = clip(lx, ly, x, y, half)
     if a1 then

@@ -934,7 +934,9 @@ if CreateFrame then
       bgJob = nil
       if not ok and Q.Debug then pcall(Q.Debug, Q, res) end
       if j.e and cache[j.key] == j.e then
-        j.e.path = (ok and res) or j.e.path or { j.to }
+        local np = ok and res
+        if not np then np = (j.e.path and not j.e.path.pending) and j.e.path or { j.to } end
+        j.e.path = np
         j.e.from = j.from
       end
     end
@@ -1157,7 +1159,9 @@ function N:Route(here, to)
     if (near or meshed) and N.bgFrame then
       -- walls about: worked out in the background (a few ms a frame); the old way, or straight, till then
       N.Background(key, e, { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top, z = myZ }, to)
-      e.path = e.path or { to }
+      -- (nothing found yet for this target: marked, so nothing is shown as the way till the search is done -
+      -- user: "make sure everything is fully loaded and pointing where it should before showing any routes")
+      e.path = e.path or { to, pending = true }
     else
       local t0 = debugprofilestop and debugprofilestop()
       local ok, res = pcall(N.Path, N, myZ and { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top, z = myZ } or here, to)
@@ -1184,6 +1188,19 @@ function N:Route(here, to)
   local Mh = Q.Mesh
   local meshed = Mh and Mh.Clear and here.i == to.i and Mh.Has(here.i)
   local function onLevel(n) return n.lift or not (myZ and n.z) or math.abs(n.z - myZ) < 4 end   -- (a lift stop: by its level, below)
+  -- off a lift at its other level: its stop (and anything before it) is behind you at once - it waited for the
+  -- straight-walk check, which looked for the floor the ride began on, and the arrow pointed back at the lift
+  -- (user: "took way too long to redirect the route forward after exiting the lift")
+  if p and #p > 1 then
+    for k = 1, math.min(#p - 1, 4) do
+      local n = p[k]
+      if n.lift and not atLift(n) and D.Dist(here, n) < 20 then
+        for _ = 1, k do table.remove(p, 1) end
+        if e then e.chk = nil end
+        break
+      end
+    end
+  end
   while p and #p > 1 and D.Dist(here, p[1]) < (meshed and 2.5 or reach) and onLevel(p[1]) and not atLift(p[1]) and not hitsWall(here.i, here.x, here.y, p[2].x, p[2].y) do
     table.remove(p, 1)
   end
