@@ -197,19 +197,23 @@ TK.ShowLift, TK.HideLift = showLift, hideLift
 -- lift, when off lift resume route normally")
 local function liftState(here, wp)
   local L = TK.lift
-  local low = here.fz ~= nil
+  -- (your level: the floor followed as you walk (Nav.Low), else the game's map; the map also changes on the ride
+  -- itself - at some lifts before the car stops, at others (the Undercity's tops are still "Undercity") not at all)
+  local low
+  if I.Nav and I.Nav.Low then low = I.Nav.Low(here) else low = here.fz ~= nil end
+  local mapLow = here.fz ~= nil
   if wp and wp.lift and here.i == wp.i then
     local leaving = (wp.liftDown and not low) or (not wp.liftDown and low)
     local fl = I.Nav and I.Nav.Floor and I.Nav.Floor()
     local onIt = not (fl and wp.z and math.abs(fl - wp.z) > 4)      -- (not passing under / over it)
     if leaving and onIt and D.Dist(here, wp) < 3.5 and not (L and L.site == wp.lift) then
-      L = { site = wp.lift, down = wp.liftDown, i = here.i, x = wp.x, y = wp.y, low = low }
+      L = { site = wp.lift, down = wp.liftDown, i = here.i, x = wp.x, y = wp.y, low = low, mapLow = mapLow }
     end
   end
   local now = GetTime and GetTime() or 0
   if L then
     local d = here.i == L.i and D.Dist(here, L) or 1e9
-    local there = low ~= L.low
+    local there = (low ~= L.low) or (mapLow ~= L.mapLow)
     if there and not L.flip then L.flip = now end
     -- (the game changes the map before the car stops: "On lift" a moment longer - the time it took last time from
     -- the change to you stepping off, kept per lift (2 s to start))
@@ -228,7 +232,7 @@ local function liftState(here, wp)
   TK.lift = L
   if not L then return nil end
   local state = "on"
-  if low ~= L.low then
+  if (low ~= L.low) or (mapLow ~= L.mapLow) then
     local hold = (I.db.liftHold and I.db.liftHold[L.site]) or 2
     if L.stepped or now - (L.flip or now) >= hold then state = "off" end
   end
@@ -316,6 +320,8 @@ local function updateArrowCore(here)
   end
   local wp = (p and p[1]) or aim.pt
   local ls = liftState(here, p and p[1])
+  -- (at the other level: the way on from the lift - its stop is where you stand)
+  if ls == "off" and wp and wp.lift and p[2] then wp = p[2] end
   if ls == "on" then
     showLift(TK.lift.down)
     arrow.dist:SetText(TK.lift.down and "On lift - going DOWN" or "On lift - going UP")

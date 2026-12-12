@@ -625,7 +625,7 @@ local function meshPath(from, to, roads)
   local Mh = Q.Mesh
   if not (Mh and Mh.Has and Mh.Has(from.i)) then return nil end
   local inst = from.i
-  local fk = inst .. ":" .. math.floor(to.x / 10) .. ":" .. math.floor(to.y / 10) .. ":" .. tostring(roads) .. ":" .. tostring(from.fz) .. ":" .. tostring(to.fz)
+  local fk = inst .. ":" .. math.floor(to.x / 10) .. ":" .. math.floor(to.y / 10) .. ":" .. tostring(roads) .. ":" .. tostring(from.fz) .. ":" .. tostring(to.fz) .. ":" .. tostring(from.z and math.floor(from.z / 10))
   local now = GetTime and GetTime() or 0
   local fl = meshFails[fk]
   if fl and now - fl.t < 60 and D.Dist(from, fl.from) < 300 then N.last = { t = now, src = "mesh failed a moment ago" } return nil end
@@ -652,8 +652,6 @@ local function meshPath(from, to, roads)
   -- no lift, no "up on the ground" - that sent a loop through the lifts for a trainer 31 yd away)
   if not az and bz and bz < LOW and not from.top and under(from) then az, aLoose = bz, true end
   -- (what the last search was given - /everarrow route shows it)
-  N.last = { t = now, from = { x = from.x, y = from.y, fz = from.fz }, to = { x = to.x, y = to.y, fz = to.fz, z = to.z },
-    az = az, bz = bz, aLoose = aLoose, bLoose = bLoose, Ac = Ac, src = "mesh" }
   local aLow, bLow = az and az < LOW, bz and bz < LOW
   -- (up top over the city - off a lift, its shaft under you - the way starts on the ground up there, never on the
   -- floors below: a search from the lift's stop went back down through the city - "pointing backwards")
@@ -661,7 +659,10 @@ local function meshPath(from, to, roads)
   -- (standing on a lift's car up top - just off the ride: the way starts on its top landing - the floors over the
   -- shaft, a roof, are nearer than the landing and a way from there went round and on to another lift)
   local Ac
-  if from.top and not from.z and Mh.Lifts and Mh.Landing then
+  if from.Ac and #from.Ac > 0 then
+    -- (your floor followed as you walked: the way starts on exactly the polygons you are on)
+    Ac, topAbove = from.Ac, nil
+  elseif from.top and not from.z and Mh.Lifts and Mh.Landing then
     for _, l in ipairs(Mh.Lifts()) do
       if l.i == inst and ((l.top.x - from.x) ^ 2 + (l.top.y - from.y) ^ 2) < 16 then
         Ac = Mh.Landing(inst, l.top.x, l.top.y, l.top.z, 15, 8)
@@ -670,6 +671,9 @@ local function meshPath(from, to, roads)
       end
     end
   end
+  -- (what the last search was given - /everarrow route shows it)
+  N.last = { t = now, from = { x = from.x, y = from.y, fz = from.fz, z = from.z }, to = { x = to.x, y = to.y, fz = to.fz, z = to.z },
+    az = az, bz = bz, aLoose = aLoose, bLoose = bLoose, followed = from.Ac and #from.Ac or nil, src = "mesh" }
   local p, len, share = Mh.Path(inst, from.x, from.y, to.x, to.y, {
     az = az, bz = bz, aLoose = aLoose, bLoose = bLoose, Ac = Ac,
     -- (one end below, the other not: that one is on the ground above, not on the level below)
@@ -1075,47 +1079,174 @@ end
 -- walk - each step the floor under you nearest the last one (a drop: the highest one below it); started from the
 -- floor a route search put you on. Under or over a walkway you are not on it - user: "it should not think I'm there
 -- when I pass under or above it, only when I'm truly there on the same level"
-local floorAt
-local function trackFloor(here, p, from)
-  local Mh = Q.Mesh
-  if not (Mh and Mh.Candidates and Mh.Has and Mh.Has(here.i)) then floorAt = nil; return nil end
-  -- (followed where floors lie over each other and the game says which level you're on: down in the Undercity)
-  if not here.fz then floorAt = nil; return nil end
-  local f = floorAt
-  if f and f.i == here.i and f.fz == here.fz and f.top == here.top and D.Dist(f, here) < 0.3 then return f.z end
-  local list = Mh.Candidates(here.i, here.x, here.y, nil, 2)
-  if not list then return f and f.i == here.i and f.z or nil end
-  local zs, onMesh = {}, false
-  for _, c in ipairs(list) do
+-- the floor you are on, followed as you walk (the game gives no height): the walking map's polygons you may be
+-- standing on, carried from step to step along the polygons that join them (NavMesh M.Follow) - walking under or
+-- over a walkway or a lift doesn't put you on it; only its stairs (or a ride) do. Riding a lift: at its stop both of
+-- its landings are kept, and stepping off onto one says which level you came out on. Started from every floor under
+-- you (up top - the game says so - only those up there); where several remain the floor isn't known (nil) till
+-- walking tells them apart.
+-- (in and over the Undercity - floors over floors; elsewhere the game's ground is the one floor and nothing changes)
+-- (user: "it should not think I'm there when I pass under or above it, only when I'm truly there on the same level";
+-- at the top of a lift the game still says "Undercity", so its map can't tell the levels apart there)
+local fol
+local function setZ(set)
+  local lo, hi
+  for _, c in ipairs(set) do
     local z = c[2].cz[c[3]]
-    if (not here.fz or z < here.fz + 25) and (not here.top or z > -20) then
-      zs[#zs + 1] = z
-      if not c[4] then onMesh = true end            -- (inside a polygon, not just near one)
+    if not lo or z < lo then lo = z end
+    if not hi or z > hi then hi = z end
+  end
+  if lo and hi - lo <= 8 then return (lo + hi) / 2 end
+end
+local function followFloor(here)
+  local Mh = Q.Mesh
+  if not (Mh and Mh.Follow and Mh.Has and Mh.Has(here.i)) then fol = nil; return nil end
+  if not (here.fz or here.top or (Mh.UnderArea and Mh.UnderArea(here.i, here.x, here.y))) then fol = nil; return nil end
+  if fol and fol.i ~= here.i then fol = nil end
+  local moved = fol and D.Dist(fol, here) or 0
+  local lost = 0
+  local now = GetTime and GetTime() or 0
+  -- (on a lift's car: the time you stand still on it counts toward a ride - walking across it doesn't)
+  local car0 = fol and fol.car
+  if car0 then
+    local dt = now - (car0.tLast or now)
+    -- (still: under 1.5 yd a second - walking is 7)
+    if dt > 0 and dt < 1 and D.Dist(car0.at or here, here) < 1.5 * dt + 0.05 then car0.still = (car0.still or 0) + dt end
+    car0.tLast, car0.at = now, { i = here.i, x = here.x, y = here.y }
+  end
+  if fol and moved < 0.4 then return fol end
+  if fol and moved > 40 then fol = nil end                -- (a hearth, a portal, a fall far down: start again)
+  -- a lift: on its car (within 6 yd of its stop, on a floor at one of its stops) the ride may take you to the other
+  -- stop. The game says nothing while the car goes (at the Undercity's west and south tops its map still says
+  -- "Undercity"), so: stepping off after standing still on the car at least as long as a ride takes (ForeverDB's
+  -- timetable), or with the game's map changed meanwhile, you rode - you are on the other stop's landing; else on
+  -- the floor you had when you got on. (On the car itself nothing is followed: the car isn't on the map.)
+  local car = fol and fol.car
+  local onCar
+  if fol and Mh.Lifts and Mh.Landing then
+    local lz = (car and car.z) or setZ(fol.set) or fol.lastZ
+    for _, l in ipairs(Mh.Lifts()) do
+      if l.i == here.i and (l.top.x - here.x) ^ 2 + (l.top.y - here.y) ^ 2 < 36
+        and (not lz or math.abs(lz - l.bot.z) <= 8 or math.abs(lz - l.top.z) <= 8) then onCar = l; break end
     end
   end
-  if #zs == 0 then return f and f.i == here.i and f.z or nil end
-  local ref, cont
-  if f and f.i == here.i and f.fz == here.fz and f.top == here.top and D.Dist(f, here) < 15 then ref, cont = f.z, true
-  elseif p and p.z0 and from and D.Dist(from, here) < 3 then ref = p.z0
-  elseif #zs == 1 and onMesh then ref = zs[1] end      -- (one floor here: that's yours)
-  if not ref then floorAt = nil; return nil end
-  local best, bd
-  for _, z in ipairs(zs) do
-    local d = math.abs(z - ref)
-    if not bd or d < bd then best, bd = z, d end
+  local set
+  if onCar then
+    if not (car and car.l == onCar) then
+      local lz = setZ(fol.set) or fol.lastZ
+      local carLow
+      if lz ~= nil then carLow = lz < (onCar.top.z + onCar.bot.z) / 2 else carLow = here.fz ~= nil end
+      car = { l = onCar, low = carLow, z = lz, fz = here.fz ~= nil, still = 0, tLast = now, at = { i = here.i, x = here.x, y = here.y },
+        pre = fol.set, px = fol.x, py = fol.y }
+    end
+    set = car.pre
+  elseif car then
+    local l = car.l
+    local rode = (car.still or 0) >= (Mh.LiftRide and Mh.LiftRide(l.site) or 4) or ((here.fz ~= nil) ~= car.fz)
+    local st
+    if rode then st = car.low and l.top or l.bot else st = car.low and l.bot or l.top end
+    if not rode then
+      -- (not ridden: on from the floor you had when you got on)
+      local f2 = Mh.Follow(here.i, car.pre, car.px, car.py, here.x, here.y)
+      if #f2 > 0 then set = f2 end
+    end
+    if not set then
+      -- (ridden - or the floor you had doesn't reach here: from that stop's landing on to where you are now)
+      local landing = Mh.Landing(here.i, st.x, st.y, st.z, 15, 8)
+      if landing and #landing > 0 then
+        local f2 = Mh.Follow(here.i, landing, st.x, st.y, here.x, here.y)
+        set = (#f2 > 0) and f2 or landing
+      end
+    end
+    car = nil
+  elseif fol then
+    set = Mh.Follow(here.i, fol.set, fol.x, fol.y, here.x, here.y)
+    -- (nothing joined under you: off the map a moment - a ledge, a jump - the floors you were on stay;
+    -- but walking on over the map for more than a few yards with none of them joined, they were wrong: start again)
+    if #set == 0 then
+      local onMap = false
+      for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 0.5) or {}) do if not c[4] then onMap = true; break end end
+      lost = (fol.lost or 0) + (onMap and moved or 0)
+      set = (moved < 8 and lost < 6) and fol.set or nil
+    end
   end
-  if cont and bd > 3 then
-    -- (no floor within a step: you dropped - the highest one below; else the nearest)
-    local low
-    for _, z in ipairs(zs) do if z < ref and (not low or z > low) then low = z end end
-    if low then best = low end
+  -- (the game's map up top - Tirisfal over the city - is sure: no floor down below)
+  if set and here.top then
+    local keep = {}
+    for _, c in ipairs(set) do if c[2].cz[c[3]] > -20 then keep[#keep + 1] = c end end
+    set = (#keep > 0) and keep or nil
   end
-  floorAt = { i = here.i, x = here.x, y = here.y, z = best, fz = here.fz, top = here.top }
-  return best
+  if not set then
+    -- (started from the floors under you of the level the game's map says - Undercity's: below; but at a lift's top
+    -- it still says Undercity: the ride, below, puts you up there)
+    set, lost = {}, 0
+    -- (after a /reload: the floor you were on when it went, if you're still standing there)
+    local saved = Q.char and Q.char.floorAt
+    if Q.char then Q.char.floorAt = nil end            -- (used once)
+    local now2 = time and time() or nil
+    local useSaved = type(saved) == "table" and saved.i == here.i and type(saved.z) == "number"
+      and type(saved.x) == "number" and type(saved.y) == "number" and type(saved.t) == "number" and now2
+      and ((saved.x - here.x) ^ 2 + (saved.y - here.y) ^ 2) < 9 and now2 - saved.t < 900
+    if useSaved and here.top and saved.z <= -20 then useSaved = false end
+    for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2) or {}) do
+      local z = c[2].cz[c[3]]
+      if useSaved then
+        if math.abs(z - saved.z) <= 4 then set[#set + 1] = { c[1], c[2], c[3] } end
+      elseif (not here.top or z > -20) and (not here.fz or z < -20) then
+        set[#set + 1] = { c[1], c[2], c[3] }
+      end
+    end
+    if useSaved and #set == 0 then
+      for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2) or {}) do
+        local z = c[2].cz[c[3]]
+        if (not here.top or z > -20) and (not here.fz or z < -20) then set[#set + 1] = { c[1], c[2], c[3] } end
+      end
+    end
+
+  end
+  local z = setZ(set)
+  if onCar then z = nil end                               -- (on the car: which level isn't known till you step off)
+  fol = { i = here.i, x = here.x, y = here.y, set = set, z = z, lastZ = z or (fol and fol.lastZ), car = car, lost = lost }
+  return fol
 end
-N.Floor = function() return floorAt and floorAt.z end
-N.ForgetFloor = function() floorAt = nil end
-N.SetFloor = function(here, z) floorAt = { i = here.i, x = here.x, y = here.y, z = z, fz = here.fz, top = here.top } end   -- (tests)
+N.Follow = followFloor
+-- (kept over a /reload: the floor you are on, where you stand)
+Q:On("PLAYER_LOGOUT", function()
+  local z = fol and (fol.z or fol.lastZ)
+  if Q.char then Q.char.floorAt = (z and time) and { i = fol.i, x = fol.x, y = fol.y, z = z, t = time() } or nil end
+end)
+-- (followed all the time, not only while a way is asked for: with no target during a ride, or between two far
+-- apart asks, it started again from the game's map - which says "Undercity" at the lifts' tops)
+if CreateFrame then
+  local tf, acc = CreateFrame("Frame"), 0
+  tf:SetScript("OnUpdate", function(_, el)
+    acc = acc + (el or 0)
+    if acc < 0.1 then return end
+    acc = 0
+    local here = D.PlayerPos and D:PlayerPos()
+    if here and not airborne() then pcall(followFloor, here) end
+  end)
+end
+-- your floor's height when it is known (nil: not known, or not followed here)
+N.Floor = function() return fol and fol.z end
+local function folHere(here) return fol and fol.i == here.i and D.Dist(fol, here) < 40 end
+-- your level for lifts: "low" / "high" (under the ground / up top) - the floor followed, else the game's map
+function N.Low(here)
+  if here.top then return false end                     -- (the game's map up top is sure; "Undercity" isn't)
+  local z = folHere(here) and (fol.z or fol.lastZ)
+  if z then return z < -20 end
+  return here.fz ~= nil
+end
+N.ForgetFloor = function() fol = nil end
+N.SetFloor = function(here, z)   -- (tests: you are on the floor nearest z here)
+  local Mh = Q.Mesh
+  local best, bd
+  for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2) or {}) do
+    local d = math.abs(c[2].cz[c[3]] - z)
+    if not bd or d < bd then best, bd = c, d end
+  end
+  fol = best and { i = here.i, x = here.x, y = here.y, set = { { best[1], best[2], best[3] } }, z = best[2].cz[best[3]], lastZ = best[2].cz[best[3]] } or nil
+end
 
 function N:Route(here, to)
   if not here or not to then return nil end
@@ -1137,7 +1268,10 @@ function N:Route(here, to)
   local now = GetTime and GetTime() or 0
   local e = cache[key]
   local p = e and e.path
-  local myZ = here.i == to.i and trackFloor(here, p, e and e.from) or nil
+  local fl = here.i == to.i and followFloor(here) or nil
+  local myZ = fl and fl.z
+  -- (the floors you may be on: a way is searched from them - all of them while which one isn't known yet)
+  local myAc = myZ and fl.set or nil
   local stale = not p or now - e.at > 8
   -- (left the path: moved far from where it was worked out - the first corner itself can be 260+ yards
   -- away, which made the old check search again on every call)
@@ -1164,7 +1298,7 @@ function N:Route(here, to)
     end
     -- (searched from your own floor once it is followed: with only "down below" every floor under you was a
     -- start, and the shortest way began on the walkway over your head - "reroutes as if I'm at the lift")
-    e.at, e.from = now, { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top, z = myZ }
+    e.at, e.from = now, { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top, z = myZ, Ac = myAc }
     local pad = 200
     local near = N.WallsNear and here.i == to.i and N.WallsNear(here.i, math.min(here.x, to.x) - pad, math.max(here.x, to.x) + pad,
       math.min(here.y, to.y) - pad, math.max(here.y, to.y) + pad)
@@ -1173,13 +1307,13 @@ function N:Route(here, to)
     local meshed = here.i == to.i and Q.Mesh and Q.Mesh.Has and Q.Mesh.Has(here.i)
     if (near or meshed) and N.bgFrame then
       -- walls about: worked out in the background (a few ms a frame); the old way, or straight, till then
-      N.Background(key, e, { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top, z = myZ }, to)
+      N.Background(key, e, { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top, z = myZ, Ac = myAc }, to)
       -- (nothing found yet for this target: marked, so nothing is shown as the way till the search is done -
       -- user: "make sure everything is fully loaded and pointing where it should before showing any routes")
       e.path = e.path or { to, pending = true }
     else
       local t0 = debugprofilestop and debugprofilestop()
-      local ok, res = pcall(N.Path, N, myZ and { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top, z = myZ } or here, to)
+      local ok, res = pcall(N.Path, N, myZ and { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top, z = myZ, Ac = myAc } or here, to)
       -- (a slow search - a long way - is kept longer before it's worked out again)
       local took = t0 and (debugprofilestop() - t0) or 0
       if took > 15 then e.at = now + math.min(30, took / 2) end
@@ -1197,7 +1331,8 @@ function N:Route(here, to)
   -- (and only once the way on to the next one is clear: never cut a corner round a wall's end)
   -- (a lift on the way - Undercity's: kept till you are on its other level, so the arrow waits at it and
   -- doesn't send you on over the ground above the way down)
-  local function atLift(n) return n.lift and ((n.liftDown and not here.fz) or (not n.liftDown and here.fz)) end
+  local low = N.Low(here)
+  local function atLift(n) return n.lift and ((n.liftDown and not low) or (not n.liftDown and low)) end
   -- (on the walking map the straight-walk check below decides; this is for the old walk map, and for a corner
   -- you are standing on)
   local Mh = Q.Mesh

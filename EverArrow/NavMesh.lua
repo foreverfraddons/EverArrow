@@ -619,6 +619,38 @@ function M.NearZ(inst, x, y, z, r, dz)
   return res
 end
 
+-- following you over the walking map (the game gives no height): the polygons you may be standing on, carried along
+-- as you move - from the ones you were on (prev: list of { id, tile, polygon }) to the ones under you now that join
+-- them by the polygons on the way (within the distance moved + 3 yd of where you are). Under or over a walkway you
+-- can't get onto it without its stairs, so you stay on your own floor. -> list (may be empty: off the map a moment)
+function M.Follow(inst, prev, ox, oy, x, y)
+  local R = sqrt((x - ox) ^ 2 + (y - oy) ^ 2) + 3
+  local seen, q, h = {}, {}, 1
+  local inside, near = {}, {}
+  for _, c in ipairs(prev) do if not seen[c[1]] then seen[c[1]] = true; q[#q + 1] = c end end
+  while q[h] and #q < 400 do
+    local c = q[h]; h = h + 1
+    local d = edgeDist(c[2], c[3], x, y)
+    if d == 0 then inside[#inside + 1] = c elseif d <= 2 then near[#near + 1] = c end
+    for _, e in ipairs(neighbours(c[2], c[3])) do
+      if not seen[e[1]] and edgeDist(e[2], e[3], x, y) <= R then
+        seen[e[1]] = true; q[#q + 1] = { e[1], e[2], e[3] }
+      end
+    end
+  end
+  -- (a floor you may be on that has no polygon right here - you're just off its edge: a lift's car, a doorway the
+  -- map leaves out - stays, so long as no polygon of that floor is under you)
+  local out = {}
+  for _, c in ipairs(inside) do out[#out + 1] = { c[1], c[2], c[3] } end
+  for _, c in ipairs(near) do
+    local z, other = c[2].cz[c[3]], false
+    for _, o in ipairs(inside) do if math.abs(o[2].cz[o[3]] - z) <= 8 then other = true; break end end
+    if not other then out[#out + 1] = { c[1], c[2], c[3] } end
+  end
+  table.sort(out, function(a, b) return a[1] < b[1] end)
+  return out
+end
+
 -- a lift's landing: the floors near its stop that join the one nearest it - not any floor within reach (a walkway
 -- on the far side of the shaft's wall counted as "at the lift", and the way went straight through the wall -
 -- user: "trying to get me to go through the wall infront of me rather then taking me down the path on the left")
@@ -665,6 +697,27 @@ local function liftList()
   return lifts
 end
 M.Lifts = liftList
+-- how long a lift's ride takes (seconds; ForeverDB spf.Routes, kind lift: from leaving one stop to reaching the
+-- other) - the shortest of its rides, 4 s when not known
+local rides
+function M.LiftRide(site)
+  if not rides then
+    local db = _G.ForeverDB
+    if not (db and db.spf and db.spf.Routes) then return 4 end    -- (not loaded yet: asked again later)
+    rides = {}
+    for _, rt in pairs(db.spf.Routes) do
+      if type(rt) == "table" and rt.kind == "lift" and type(rt.site) == "string" and type(rt.stops) == "table"
+        and #rt.stops == 2 and (rt.period or 0) > 0 then
+        for k = 1, 2 do
+          local a, b = rt.stops[k], rt.stops[3 - k]
+          local t = (((b.arrive or 0) - (a.depart or 0)) % rt.period) / 1000
+          if t > 0 and (not rides[rt.site] or t < rides[rt.site]) then rides[rt.site] = t end
+        end
+      end
+    end
+  end
+  return rides[site] or 4
+end
 
 -- the way through a lift between the two ends' levels (az / bz: their heights, nil = not known) -> path, len, road share
 local function viaLift(inst, ax, ay, bx, by, opts)
