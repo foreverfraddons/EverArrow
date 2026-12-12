@@ -323,7 +323,7 @@ local function tick()
   if not co or isMain or not debugprofilestop then return end
   local now = debugprofilestop()
   if not sliceT0 then sliceT0 = now; return end
-  if now - sliceT0 > 3 then coroutine.yield(); sliceT0 = debugprofilestop() end
+  if now - sliceT0 > (N.sliceMs or 3) then coroutine.yield(); sliceT0 = debugprofilestop() end
 end
 N.tick = tick
 function N.SliceStart() sliceT0 = debugprofilestop and debugprofilestop() end
@@ -906,7 +906,7 @@ function N.ForgetRoutes() wipe(cache); cacheN = 0 end
 local bgQueue, bgJob = {}, nil
 function N.Background(key, e, from, to)
   if bgJob and bgJob.key == key then return end
-  bgQueue[key] = { key = key, e = e, from = from, to = to }
+  bgQueue[key] = { key = key, e = e, from = from, to = to, lead = (N.lead == to) or nil }
 end
 -- any other long piece of work (the roads question's two searches): fn runs in the background too
 function N.BackgroundDo(key, fn)
@@ -917,13 +917,17 @@ if CreateFrame then
   N.bgFrame = CreateFrame("Frame")
   N.bgFrame:SetScript("OnUpdate", function()
     if not bgJob then
+      -- (the target the arrow leads to first: with the map's and the minimap's other legs all asking, it waited
+      -- behind them - a straight line to the target for many seconds - user: "it's doing the weird thing")
       local k, j = next(bgQueue)
       if not k then return end
+      for k2, j2 in pairs(bgQueue) do if j2.lead then k, j = k2, j2; break end end
       bgQueue[k] = nil
       j.co = coroutine.create(j.fn or function() return N:Path(j.from, j.to) end)
       bgJob = j
     end
     N.SliceStart()
+    N.sliceMs = bgJob.lead and 8 or 3          -- (the arrow's own way: more of each frame, found sooner)
     local ok, res = coroutine.resume(bgJob.co)
     if not ok or coroutine.status(bgJob.co) == "dead" then
       local j = bgJob

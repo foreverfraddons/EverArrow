@@ -32,9 +32,10 @@ local pathAt, pathFor, pathList = 0, nil, nil
 function TK:Path(here)
   if not (aim and here) or here.i ~= aim.pt.i then return nil end
   local now = GetTime and GetTime() or 0
-  if pathList and pathFor == aim.pt and now - pathAt < 0.4 then return pathList end
+  if pathList and pathFor == aim.pt and now - pathAt < 0.1 then return pathList end
   local list
   if I.Nav and not I.OnTaxi() then
+    I.Nav.lead = aim.pt                  -- (searched before every other way: see Nav.Background)
     local ok, p = pcall(I.Nav.Route, I.Nav, here, aim.pt)
     if ok and type(p) == "table" and #p > 0 then list = p elseif not ok then I:Debug(p) end
   end
