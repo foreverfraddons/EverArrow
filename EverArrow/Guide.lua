@@ -190,10 +190,7 @@ local function paintSub()
   elseif s.type == "fly" then
     txt = (s.secs and ("About " .. I.Time(s.secs) .. " in the air. ") or "") .. (s.sub or "")
   elseif s.type == "hearth" then
-    txt = (hsBtn and hsBtn:IsShown()) and "Click the icon" or (s.spell and "Cast it from your spellbook" or "Use your Hearthstone (bags)")
-    -- (the arrow leads the walk all the while - say so: you don't have to use it; user: "should say or follow the
-    -- arrow")
-    txt = txt .. "  -  or follow the arrow"
+    txt = (hsBtn and hsBtn:IsShown()) and "Click the icon on the left" or (s.spell and "Cast it from your spellbook" or "Use your Hearthstone (bags)")
   else
     txt = s.sub or ""
   end

@@ -326,7 +326,61 @@ local function borderLinks(t, k)
   return c
 end
 
--- every neighbour of node -> list of { id, tile, poly, p1x, p1y, p2x, p2y }
+-- hand-made links (ForeverDBNav[map].links: { { x, y, z, x, y, z, ... }, ... } - a way the world's geometry has
+-- but the walking map lost: narrow spiral stairs, tower stairs, bridge ends; walked through the world's own floors
+-- by tools/navmesh/links) - either way along. Each end joins the polygon it stands on.
+-- -> per tile: [polygon] = list of { link, reversed }
+local linkEnds = {}     -- [inst] = { [tileKey] = { { L, rev, x, y, z } } }
+local function endsOf(inst)
+  local e = linkEnds[inst]
+  if e then return e end
+  e = {}
+  linkEnds[inst] = e
+  local d = data(inst)
+  if not (d and d.links) then return e end
+  for _, L in ipairs(d.links) do
+    local n = #L
+    if n >= 6 then
+      for rev = 0, 1 do
+        local x, y, z
+        if rev == 0 then x, y, z = L[1], L[2], L[3] else x, y, z = L[n - 2], L[n - 1], L[n] end
+        local tx, ty = floor((d.o - y) / d.tile), floor((d.o - x) / d.tile)
+        local key = tileKey(tx, ty)
+        local list = e[key]; if not list then list = {}; e[key] = list end
+        list[#list + 1] = { L, rev == 1, x, y, z }
+      end
+    end
+  end
+  return e
+end
+M.LinkCount = function(inst) local d = data(inst); return d and d.links and #d.links or 0 end
+-- the polygon of a tile a spot stands on (the floor nearest its height, within 4 yd)
+local function polyAt(t, x, y, z)
+  local BS = t.T / 16
+  local r, q = floor((t.X1 - x) / BS), floor((t.Y1 - y) / BS)
+  local best, bz
+  for _, k in ipairs(t.bucket[r * 16 + q] or {}) do
+    if inside(t, k, x, y) and math.abs(t.cz[k] - z) < 4 and (not bz or math.abs(t.cz[k] - z) < bz) then
+      best, bz = k, math.abs(t.cz[k] - z)
+    end
+  end
+  return best
+end
+local function linksOf(t, k)
+  local lk = t.lk
+  if not lk then
+    lk = {}
+    t.lk = lk
+    for _, en in ipairs(endsOf(t.inst)[tileKey(t.tx, t.ty)] or {}) do
+      local p = polyAt(t, en[3], en[4], en[5])
+      if p then local l = lk[p]; if not l then l = {}; lk[p] = l end; l[#l + 1] = en end
+    end
+  end
+  return lk[k]
+end
+
+-- every neighbour of node -> list of { id, tile, poly, p1x, p1y, p2x, p2y [, link] }
+-- (a link: the crossing is its near end, a point; link = { points, reversed, length })
 local function neighbours(t, k)
   local out = {}
   local base = tileKey(t.tx, t.ty) * 4096
@@ -341,6 +395,28 @@ local function neighbours(t, k)
   for _, e in ipairs(borderLinks(t, k)) do
     local u = getTile(t.inst, e[2], e[3])
     if u then out[#out + 1] = { e[1], u, e[4], e[5], e[6], e[7], e[8] } end
+  end
+  local ls = linksOf(t, k)
+  if ls then
+    local d = data(t.inst)
+    for _, en in ipairs(ls) do
+      local L, rev = en[1], en[2]
+      local n = #L
+      local fx, fy, fz
+      if rev then fx, fy, fz = L[1], L[2], L[3] else fx, fy, fz = L[n - 2], L[n - 1], L[n] end
+      local ftx, fty = floor((d.o - fy) / d.tile), floor((d.o - fx) / d.tile)
+      local u = getTile(t.inst, ftx, fty)
+      local k2 = u and polyAt(u, fx, fy, fz)
+      if k2 then
+        local len = L.len
+        if not len then
+          len = 0
+          for j = 4, n, 3 do len = len + sqrt((L[j] - L[j - 3]) ^ 2 + (L[j + 1] - L[j - 2]) ^ 2 + (L[j + 2] - L[j - 1]) ^ 2) end
+          L.len = len
+        end
+        out[#out + 1] = { tileKey(ftx, fty) * 4096 + k2, u, k2, en[3], en[4], en[3], en[4], { L, rev, len, fx, fy } }
+      end
+    end
   end
   return out
 end
@@ -367,6 +443,7 @@ function M.Clear(inst, ax, ay, bx, by, keep, bz)
         -- the crossing the line leaves this polygon by (the furthest on, past where it came in)
         local best, bt, bk
         for _, e in ipairs(neighbours(t, k)) do
+          if e[8] then break end                           -- (links come last: not a straight walk)
           local ex, ey = e[6] - e[4], e[7] - e[5]
           local den = dx * ey - dy * ex
           if den > 1e-9 or den < -1e-9 then
@@ -741,9 +818,12 @@ path = function(inst, ax, ay, bx, by, opts)
         local id, u, k2 = e[1], e[2], e[3]
         if not closed[id] then
           local fromx, fromy = ex[cur], ey[cur]
+          local lk = e[8]
           local mx, my = crossAt(fromx, fromy, e[4], e[5], e[6], e[7])
-          if not (opts.wall and (opts.wall(fromx, fromy, mx, my) or opts.wall(mx, my, u.cx[k2], u.cy[k2]))) then
+          if lk or not (opts.wall and (opts.wall(fromx, fromy, mx, my) or opts.wall(mx, my, u.cx[k2], u.cy[k2]))) then
             local ng = g[cur] + sqrt((mx - fromx) ^ 2 + (my - fromy) ^ 2) * cost[t.pa[k]]
+            -- (through a link: its length; you come out at its far end)
+            if lk then ng = ng + lk[3] * cmin; mx, my = lk[4], lk[5] end
             if not g[id] or ng < g[id] then
               g[id], came[id], via[id], nodeT[id], nodeP[id] = ng, cur, e, u, k2
               ex[id], ey[id] = mx, my
@@ -761,8 +841,17 @@ path = function(inst, ax, ay, bx, by, opts)
   local id = found
   while not start[id] do chain[#chain + 1] = id; id = came[id] end
   local portals = {}
+  -- (a link on the way: the walk up to its near end is pulled straight on its own, then the link's points, then
+  -- the rest from its far end)
+  local segs, sx, sy = {}, ax, ay
   for k = #chain, 1, -1 do
     local e = via[chain[k]]
+    if e[8] then
+      segs[#segs + 1] = { sx, sy, e[4], e[5], portals, from = came[chain[k]] }
+      segs[#segs + 1] = { link = e[8], to = chain[k] }
+      portals = {}
+      sx, sy = e[8][4], e[8][5]
+    else
     local prev = came[chain[k]]
     local t0, p0 = nodeT[prev], nodeP[prev]
     local t1, p1 = nodeT[chain[k]], nodeP[chain[k]]
@@ -775,8 +864,27 @@ path = function(inst, ax, ay, bx, by, opts)
     else
       portals[#portals + 1] = { { p2x, p2y }, { p1x, p1y } }
     end
+    end
   end
-  local pts = funnel(ax, ay, bx, by, portals)
+  local pts
+  if #segs == 0 then
+    pts = funnel(ax, ay, bx, by, portals)
+  else
+    segs[#segs + 1] = { sx, sy, bx, by, portals }
+    pts = { { ax, ay } }
+    for _, sg in ipairs(segs) do
+      if sg.link then
+        local L, rev = sg.link[1], sg.link[2]
+        local n = #L
+        local a, b, st = 4, n - 2, 3
+        if rev then a, b, st = n - 5, 1, -3 end
+        for j = a, b, st do pts[#pts + 1] = { L[j], L[j + 1], L[j + 2], link = true } end
+      else
+        local fp = funnel(sg[1], sg[2], sg[3], sg[4], sg[5])
+        for j = 2, #fp do pts[#pts + 1] = fp[j] end
+      end
+    end
+  end
   local out, len, roadLen = {}, 0, 0
   local px, py = ax, ay
   -- (each corner's floor height: the polygon of the chain it lies on, in order - so a straight-walk check can
@@ -788,12 +896,14 @@ path = function(inst, ax, ay, bx, by, opts)
     local x, y = pts[k][1], pts[k][2]
     local l = sqrt((x - px) ^ 2 + (y - py) ^ 2)
     len = len + l
-    local z
-    for j = pi, #polys do
-      local nt, np = nodeT[polys[j]], nodeP[polys[j]]
-      if nt and edgeDist(nt, np, x, y) < 0.6 then z = nt.cz[np]; pi = j; break end
+    local z = pts[k][3]
+    if not z then
+      for j = pi, #polys do
+        local nt, np = nodeT[polys[j]], nodeP[polys[j]]
+        if nt and edgeDist(nt, np, x, y) < 0.6 then z = nt.cz[np]; pi = j; break end
+      end
     end
-    out[#out + 1] = { i = inst, x = x, y = y, z = z }
+    out[#out + 1] = { i = inst, x = x, y = y, z = z, link = pts[k].link }
     px, py = x, y
   end
   -- road share: polygons on the way that are road, by their share of the chain

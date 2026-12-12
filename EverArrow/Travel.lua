@@ -726,10 +726,10 @@ function TR:Route(here, to, label, opts)
           sub = ("Leaves about every %s; the crossing takes about %s"):format(I.Time(l.period or 0), I.Time(l.ride)) }
       end
     elseif e.how == "hearth" then
-      steps[#steps + 1] = { type = "hearth", to = b.pt, text = "Use your Hearthstone" .. (b.pt.name and (" to " .. b.pt.name) or "") }
+      steps[#steps + 1] = { type = "hearth", to = b.pt, text = "Use your Hearthstone" .. (b.pt.name and (" to " .. b.pt.name) or "") .. " or follow the arrow" }
     elseif e.how == "spell" then
       steps[#steps + 1] = { type = "hearth", to = b.pt, spell = b.spell.spell,
-        text = "Cast " .. (b.spell.name or "your teleport") }
+        text = "Cast " .. (b.spell.name or "your teleport") .. " or follow the arrow" }
     end
     k = k + 1
   end
