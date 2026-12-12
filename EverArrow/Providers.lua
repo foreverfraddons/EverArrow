@@ -284,7 +284,8 @@ end
 local function otherLeads()
   -- EyeKneed / Questicus (until they hand their arrows over to EverArrow) put pins of their own
   local E = rawget(_G, "EyeKneed")
-  if E and E.Track and E.Track.Current and E.Track:Current() then return true end
+  -- (an EyeKneed that hands everything to EverArrow - 1.6.33 on, EverArrow ships with it - puts no pin of its own)
+  if E and E.Track and E.Track.Current and E.Track:Current() and not (E.Track.Handed and E.Track:Handed()) then return true end
   local Q = rawget(_G, "Questicus")
   local QW = Q and Q.Waypoint
   if QW and QW.IsOurs then

@@ -5,7 +5,7 @@
 ## Version: 0.6.18
 ## SavedVariables: EverArrowDB, EverArrowCollect
 ## SavedVariablesPerCharacter: EverArrowChar
-## OptionalDeps: ForeverDB, ForeverDB_Collector, CommandCenter, Questicus, EyeKneed, TomTom, EllesmereUI
+## OptionalDeps: ForeverDB, ForeverDB_Collector, CommandCenter, Questicus, TomTom, EllesmereUI
 ## IconTexture: Interface\AddOns\EverArrow\Media\icon
 ## X-Requires: ForeverDB (loaded on demand)
 ## X-License: All rights Fatedfr. Data: ForeverDB (GPL-3.0, its own addon)
