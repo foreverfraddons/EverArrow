@@ -433,8 +433,16 @@ local function liveNeeded(u, need)
   return k
 end
 -- within about 28 yd (true / false), nil when the game won't say (Questicus' within())
+-- Never for a unit you can attack, and never in a fight: CheckInteractDistance is restricted in combat for
+-- units outside your group - calling it there is a blocked action ("Interface action failed because of an
+-- AddOn", "EverArrow tried to call UNKNOWN()" - T-0015), pcall or not. Questicus' within() has the same rule.
 local function close(u)
   if not CheckInteractDistance then return nil end
+  if I.InCombat() then return nil end
+  if UnitCanAttack then
+    local okA, hostile = pcall(UnitCanAttack, "player", u)
+    if not okA or I.Secret(hostile) or hostile then return nil end
+  end
   local ok, r = pcall(CheckInteractDistance, u, 4)
   if not ok or r == nil or I.Secret(r) then return nil end
   return r and true or false
@@ -511,7 +519,7 @@ function O.Sight()
   end
   if not u then showMarker(nil) return nil end
   local c = close(u)
-  sight.unit, sight.name, sight.close = u, s.names[k], c == true or (u == "softenemy") or (u == "target" and c ~= false)
+  sight.unit, sight.name, sight.close = u, s.names[k], c == true or (u == "softenemy")
   -- (Questicus' own marks already put a skull / X on its quest mobs: no second one)
   local QQ = rawget(_G, "Questicus")
   local theirs = QQ and QQ.Marks and QQ.db
