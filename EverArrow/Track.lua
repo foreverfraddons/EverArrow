@@ -50,21 +50,58 @@ local function unpin() I.Waypoint:Clear() end
 -- ------------------------------------------------------------------ the arrow
 local arrow
 -- the arrow's look: one of five (settings) - Media\\arrow, arrow2 ... arrow5, all pointing up
-TK.ARROWS = { "Classic", "Chevrons", "Needle", "Dart", "Broad" }
+-- (and a 3D one, Media\arrow3d: an atlas of a round arrow seen from behind and above, turned and tilted - it
+-- points up and down as well, from the height the walking map gives)
+TK.ARROWS = { "Classic", "Chevrons", "Needle", "Dart", "Broad", "3D" }
+TK.STYLE3D = 6
 function TK.ArrowArt(n)
   n = n or (I.db and I.db.arrow and I.db.arrow.style) or 1
+  if n == TK.STYLE3D then return I.MEDIA .. "arrow3d" end
   if type(n) ~= "number" or n < 2 or n > #TK.ARROWS then return I.MEDIA .. "arrow" end
   return I.MEDIA .. "arrow" .. n
+end
+function TK.Is3D(n)
+  n = n or (I.db and I.db.arrow and I.db.arrow.style)
+  return n == TK.STYLE3D
+end
+-- the 3D atlas: 64 px frames, 32 a row; 33 turns from straight ahead to behind (target on the left - the right is
+-- the same frame mirrored), 13 tilts from 60 deg down to 60 deg up in 10s (Media\arrow3d.tga, 2048 x 1024)
+local A3 = { FR = 64, W = 2048, H = 1024, COLS = 32, NY = 33, P0 = -60, PS = 10, NP = 13 }
+-- point an arrow texture: rel = the way to go against where you face (radians, left positive - as SetRotation),
+-- pitch = up (+) or down (-) in radians; the flat looks turn and can't tilt
+function TK.Point(tex, rel, pitch, n)
+  if not (rel and rel == rel and rel ~= math.huge and rel ~= -math.huge) then rel = 0 end
+  if not (pitch and pitch == pitch and pitch ~= math.huge and pitch ~= -math.huge) then pitch = 0 end
+  if TK.Is3D(n) then
+    tex:SetRotation(0)
+    local a = ((rel + math.pi) % (2 * math.pi)) - math.pi
+    local k = math.floor(math.abs(a) / math.pi * (A3.NY - 1) + 0.5)
+    local j = math.floor((math.deg(pitch or 0) - A3.P0) / A3.PS + 0.5)
+    if j < 0 then j = 0 elseif j > A3.NP - 1 then j = A3.NP - 1 end
+    local idx = j * A3.NY + k
+    local c, r = idx % A3.COLS, math.floor(idx / A3.COLS)
+    -- (half a pixel in from the cell's edges: nothing of the next frame filters in)
+    local l, rr = (c * A3.FR + 0.5) / A3.W, ((c + 1) * A3.FR - 0.5) / A3.W
+    -- (on the right: the left one mirrored - not straight ahead or behind, which would flicker as you turn)
+    if a < 0 and k > 0 and k < A3.NY - 1 then l, rr = rr, l end
+    tex:SetTexCoord(l, rr, (r * A3.FR + 0.5) / A3.H, ((r + 1) * A3.FR - 0.5) / A3.H)
+  else
+    tex:SetTexCoord(0, 1, 0, 1)
+    tex:SetRotation(rel)
+  end
 end
 -- settings changed: the art, the size, where it sits
 function TK:ApplyArrowLook()
   if not arrow then return end
   arrow.tex:SetTexture(TK.ArrowArt())
+  TK.Point(arrow.tex, 0, 0)
   arrow:SetScale(I.db.arrow.scale or 1)
   TK:PlaceArrow()
 end
 local function buildArrow()
   local cfg = I.db.arrow
+  -- (once: the 3D arrow - it points up and down too; the old looks stay in the settings)
+  if not cfg.got3d then cfg.got3d = true; cfg.style = TK.STYLE3D end
   local f = CreateFrame("Button", "EverArrowArrow", UIParent)
   arrow = f
   f:SetSize(56, 56)
@@ -89,6 +126,7 @@ local function buildArrow()
   f.glow:SetVertexColor(T.c.teal[1], T.c.teal[2], T.c.teal[3], 0.4)
   f.tex = f:CreateTexture(nil, "ARTWORK")
   f.tex:SetTexture(TK.ArrowArt())
+  TK.Point(f.tex, 0, 0)
   f.tex:SetAllPoints()
   f.here = f:CreateTexture(nil, "ARTWORK")
   f.here:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
@@ -165,6 +203,72 @@ function TK:PlaceArrow()
 end
 
 local function hudOn() return I.HeadsUp and I.HeadsUp.On() end
+
+-- how far up or down the way goes: your height (the walking map's, Nav.Z) against the height of the way a few yards
+-- on (a corner right at your feet would tip the arrow about) - eased, so it tilts smoothly. -> pitch (radians, up +)
+-- and a few words for under the arrow about the target's height ("" when it's about level or not known)
+local TILT_ON, TILT_MAX, TILT_FLAT, WORDS_DZ = 7, math.rad(34), 1.5, 6
+local tiltNow, tiltAt = 0, nil
+local function finite(v) return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge end
+function TK.Tilt(here, p, wp)
+  local want, words = 0, ""
+  local z, zsrc
+  if I.Nav and I.Nav.Z then z, zsrc = I.Nav.Z(here) end
+  -- (in the air - a jump has no arc in the height - the arrow keeps its tilt)
+  if zsrc == "falling" then return tiltNow, "" end
+  if finite(z) then
+    -- (the way from the point you're led to on: the spot TILT_ON yards along it, its height between the corners)
+    local list, from = p, 1
+    if p then
+      for k = 1, #p do if p[k] == wp then from = k; break end end
+    else list = { wp } end
+    local px, py, pz = here.x, here.y, z
+    local left = TILT_ON
+    local tx, ty, tz
+    for k = from, #list do
+      local q = list[k]
+      if not (q and q.z) then break end
+      local seg = math.sqrt((q.x - px) ^ 2 + (q.y - py) ^ 2)
+      if seg >= left and seg > 0 then
+        local f = left / seg
+        tx, ty, tz = px + (q.x - px) * f, py + (q.y - py) * f, pz + (q.z - pz) * f
+        break
+      end
+      tx, ty, tz = q.x, q.y, q.z
+      left = left - seg
+      px, py, pz = q.x, q.y, q.z
+    end
+    -- (the ground's own height at that spot - a long stretch to a far corner isn't one even slope; the floor
+    -- nearest the stretch's height there)
+    if tz and I.Mesh and I.Mesh.Candidates and I.Mesh.HeightAt then
+      local c = I.Mesh.Candidates(here.i, tx, ty, tz)
+      if c and #c == 1 then
+        local hz, inside = I.Mesh.HeightAt(c[1][2], c[1][3], tx, ty)
+        if inside and finite(hz) and math.abs(hz - tz) < 8 then tz = hz end
+      end
+    end
+    if tz and math.abs(tz - z) >= TILT_FLAT then
+      local hd = math.max(1, math.sqrt((tx - here.x) ^ 2 + (ty - here.y) ^ 2))
+      want = math.max(-TILT_MAX, math.min(TILT_MAX, atan2(tz - z, hd)))
+    end
+    -- (the target itself: how far above or below you it is)
+    local goal = aim and aim.pt
+    local gz = goal and goal.i == here.i and (goal.z or (I.Mesh and I.Mesh.SpawnZ and I.Mesh.SpawnZ(goal.i, goal.x, goal.y)))
+    if finite(gz) then
+      local dz = gz - z
+      if dz >= WORDS_DZ then words = " - " .. math.floor(dz + 0.5) .. " yd up"
+      elseif dz <= -WORDS_DZ then words = " - " .. math.floor(-dz + 0.5) .. " yd down" end
+    end
+  end
+  if not finite(want) then want = 0 end
+  if not TK.Is3D() then return 0, words end
+  local now = GetTime()
+  local dt = tiltAt and math.min(0.5, now - tiltAt) or 0.5
+  tiltAt = now
+  tiltNow = tiltNow + (want - tiltNow) * math.min(1, dt * 4)
+  if not finite(tiltNow) then tiltNow = 0 end
+  return tiltNow, words
+end
 -- the lift car in place of the arrow (down = the chevrons run down)
 local function showLift(down)
   arrow.tex:Hide(); arrow.here:Hide()
@@ -341,13 +445,14 @@ local function updateArrowCore(here)
     return
   end
   local facing = GetPlayerFacing and GetPlayerFacing()
+  local pitch, updown = TK.Tilt(here, p, wp)
   if not facing or I.Secret(facing) then
-    arrow.tex:SetRotation(0)
-    arrow.dist:SetText(ls == "off" and "Exit lift" or I.Yards(d))
+    TK.Point(arrow.tex, 0, pitch)
+    arrow.dist:SetText(ls == "off" and "Exit lift" or (I.Yards(d) .. updown))
     return
   end
   local rel = atan2(wp.y - here.y, wp.x - here.x) - facing
-  arrow.tex:SetRotation(rel)
+  TK.Point(arrow.tex, rel, pitch)
   -- green straight ahead, gold to the side, red behind
   local a = math.abs(((rel + math.pi) % (2 * math.pi)) - math.pi)
   local k = a / math.pi
@@ -355,7 +460,7 @@ local function updateArrowCore(here)
   else arrow.tex:SetVertexColor(1, 1 - (k - 0.5) * 1.4, 0.2) end
   if ls == "off" then arrow.dist:SetText("Exit lift"); return end
   local hint = I.Floors and I.Floors.Hint()
-  arrow.dist:SetText(hint and (I.Yards(d) .. "\n" .. hint) or I.Yards(d))
+  arrow.dist:SetText(hint and (I.Yards(d) .. "\n" .. hint) or (I.Yards(d) .. updown))
 end
 
 -- the heads up (HeadsUp.lua) says what the arrow says, after every update
@@ -914,7 +1019,7 @@ function TK:Preview(on)
     arrow.here:Hide()
     arrow.tex:Show()
     if not aim then
-      arrow.tex:SetRotation(0)
+      TK.Point(arrow.tex, 0, 0)
       arrow.tex:SetVertexColor(0.3, 1, 0.45)
       arrow.dist:SetText("128 yd")
       arrow.label:SetText("Example target")

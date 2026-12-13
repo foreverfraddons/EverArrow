@@ -1057,7 +1057,7 @@ path = function(inst, ax, ay, bx, by, opts)
     if not z then
       for j = pi, #polys do
         local nt, np = nodeT[polys[j]], nodeP[polys[j]]
-        if nt and edgeDist(nt, np, x, y) < 0.6 then z = nt.cz[np]; pi = j; break end
+        if nt and edgeDist(nt, np, x, y) < 0.6 then z = (M.HeightAt(nt, np, x, y)); pi = j; break end
       end
     end
     out[#out + 1] = { i = inst, x = x, y = y, z = z, link = pts[k].link }

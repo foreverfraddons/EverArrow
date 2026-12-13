@@ -192,13 +192,14 @@ local function buildArrowOpts()
   f.styles = {}
   for i = 1, #TK.ARROWS do
     local b = CreateFrame("Button", nil, f)
-    b:SetSize(46, 46)
-    b:SetPoint("TOPLEFT", 14 + (i - 1) * 55, form.y)
+    b:SetSize(42, 42)
+    b:SetPoint("TOPLEFT", 14 + (i - 1) * 46, form.y)
     b.bg = T.RFill(b, "bg2S")
     T.Border(b, T.c.line)
     b.tex = b:CreateTexture(nil, "ARTWORK")
     b.tex:SetTexture(TK.ArrowArt(i))
-    b.tex:SetSize(34, 34)
+    TK.Point(b.tex, 0, 0, i)
+    b.tex:SetSize(32, 32)
     b.tex:SetPoint("CENTER")
     b.tex:SetVertexColor(0.45, 1, 0.4)
     b:SetScript("OnClick", function() I.db.arrow.style = i; M:ApplyLook(); form.refresh() end)
@@ -229,7 +230,7 @@ local function buildArrowOpts()
   reset:SetPoint("TOPLEFT", 14, form.y)
   reset:SetScript("OnClick", function()
     local a = I.db.arrow
-    a.style, a.side, a.dock, a.scale, a.at, a.shown = 1, "left", nil, 1, nil, true
+    a.style, a.side, a.dock, a.scale, a.at, a.shown = 6, "left", nil, 1, nil, true
     I.db.line, I.db.glow = true, true
     M:ApplyLook(); form.refresh()
     if I.Layout and I.Layout.Replace then I.Layout:Replace() end
