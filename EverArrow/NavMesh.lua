@@ -73,7 +73,7 @@ local function decode(inst, tx, ty)
     p = p + 7
   end
   local pa, ps, pn, pi = {}, {}, {}, {}
-  local cx, cy, cz = {}, {}, {}
+  local cx, cy, cz, pr = {}, {}, {}, {}
   local edge = {}
   local ne = {}                  -- [ps[k] + j - 1] = the polygon across corner j's edge (0 = none): flat, no tables
   local bucket = {}
@@ -93,6 +93,14 @@ local function decode(inst, tx, ty)
       if vy[v] < y0 then y0 = vy[v] end; if vy[v] > y1 then y1 = vy[v] end
     end
     cx[k], cy[k], cz[k] = sx / n, sy / n, sz / n
+    -- (how far its corners reach from its middle: a cheap "too far" before measuring to its edges)
+    local rr2 = 0
+    for j = ps[k], ps[k] + n - 1 do
+      local v = pi[j]
+      local d2 = (vx[v] - cx[k]) ^ 2 + (vy[v] - cy[k]) ^ 2
+      if d2 > rr2 then rr2 = d2 end
+    end
+    pr[k] = sqrt(rr2)
     -- neighbours inside the tile: the same edge (two vertices)
     for j = 1, n do
       local slot = ps[k] + j - 1
@@ -120,9 +128,11 @@ local function decode(inst, tx, ty)
     end
   end
   return { inst = inst, tx = tx, ty = ty, X1 = X1, Y1 = Y1, T = T, vx = vx, vy = vy, vz = vz, pa = pa, ps = ps, pn = pn,
-           pi = pi, cx = cx, cy = cy, cz = cz, ne = ne, bucket = bucket, np = np, cross = {} }
+           pi = pi, cx = cx, cy = cy, cz = cz, pr = pr, ne = ne, bucket = bucket, np = np, cross = {} }
 end
 
+-- tiles unpacked ahead of need (M.Ahead), waiting for getTile: [inst][key] = tile
+local early, nEarly, earlyOrder = {}, 0, {}
 -- (at most MAX_TILES unpacked - ~0.3 MB each - the least recently used go first)
 M.MAX_TILES = 40
 local used, nUsed, clock = {}, 0, 0
@@ -131,7 +141,16 @@ local function getTile(inst, tx, ty)
   local k = tileKey(tx, ty)
   local v = t[k]
   if v == nil then
-    v = decode(inst, tx, ty)
+    -- (unpacked ahead already - M.Ahead, a little each frame - else now)
+    local e = early[inst]
+    if e and e[k] ~= nil then v = e[k]; e[k] = nil; nEarly = nEarly - 1
+    elseif M.noSync then
+      -- (asked from the arrow's every-frame work - its checks, following your floor: not unpacked here, a hitch;
+      -- asked ahead instead, and taken as not there for now)
+      M.missed = true
+      if M.AheadTile then M.AheadTile(inst, tx, ty) end
+      return nil
+    else v = decode(inst, tx, ty) end
     t[k] = v
     if v then
       nUsed = nUsed + 1
@@ -150,7 +169,102 @@ local function getTile(inst, tx, ty)
   return v or nil
 end
 M.Tile = getTile
-M._forgetUsed = function() wipe(used); nUsed = 0 end
+M._forgetUsed = function() wipe(used); nUsed = 0; wipe(early); nEarly = 0; wipe(earlyOrder) end
+
+-- ---------------------------------------------------------------- unpacking ahead, a little each frame
+-- Unpacking a tile takes 10-25 ms: done when you first step onto it, a hitch every 500 yd or so of new ground. Asked
+-- ahead (M.Ahead: the tile you're on and the ones within a margin of its edges), they're unpacked in the background
+-- (M.AheadStep: a couple of ms a frame) and are ready when you get there.
+local aheadQ, aheadJob = {}, nil
+local function isReady(inst, tx, ty)
+  local t = tiles[inst]
+  local k = tileKey(tx, ty)
+  return (t and t[k] ~= nil) or (early[inst] and early[inst][k] ~= nil)
+end
+-- the tile under a spot unpacked (or ready to be)?
+function M.Ready(inst, x, y)
+  local d = data(inst)
+  if not d then return true end
+  local tx, ty = floor((d.o - y) / d.tile), floor((d.o - x) / d.tile)
+  if not d.tiles[tx .. "_" .. ty] then return true end            -- (no tile there: nothing to unpack)
+  return isReady(inst, tx, ty)
+end
+function M.Ahead(inst, x, y, margin)
+  local d = data(inst)
+  if not d then return end
+  margin = margin or 80
+  local T = d.tile
+  local seen = {}
+  for _, o in ipairs({ { 0, 0 }, { margin, 0 }, { -margin, 0 }, { 0, margin }, { 0, -margin },
+      { margin, margin }, { margin, -margin }, { -margin, margin }, { -margin, -margin } }) do
+    local px, py = x + o[1], y + o[2]
+    local tx, ty = floor((d.o - py) / T), floor((d.o - px) / T)
+    local key = tx .. "_" .. ty
+    if not seen[key] and d.tiles[key] and not isReady(inst, tx, ty) then
+      seen[key] = true
+      local dup = aheadJob and aheadJob.inst == inst and aheadJob.tx == tx and aheadJob.ty == ty
+      for _, q in ipairs(aheadQ) do if q.inst == inst and q.tx == tx and q.ty == ty then dup = true; break end end
+      if not dup then aheadQ[#aheadQ + 1] = { inst = inst, tx = tx, ty = ty, first = (o[1] == 0 and o[2] == 0) } end
+    end
+  end
+  -- (the one under you first)
+  table.sort(aheadQ, function(a, b) return (a.first and 1 or 0) > (b.first and 1 or 0) end)
+end
+function M.AheadBusy() return aheadJob ~= nil or #aheadQ > 0 end
+-- the tile under a spot, asked first (put away since it was asked ahead, or never asked)
+function M.AheadAt(inst, x, y)
+  local d = data(inst)
+  if not d then return end
+  local tx, ty = floor((d.o - y) / d.tile), floor((d.o - x) / d.tile)
+  if d.tiles[tx .. "_" .. ty] then M.AheadTile(inst, tx, ty) end
+end
+function M.AheadTile(inst, tx, ty)
+  if isReady(inst, tx, ty) then return end
+  if aheadJob and aheadJob.inst == inst and aheadJob.tx == tx and aheadJob.ty == ty then return end
+  for _, q in ipairs(aheadQ) do if q.inst == inst and q.tx == tx and q.ty == ty then return end end
+  table.insert(aheadQ, 1, { inst = inst, tx = tx, ty = ty, first = true })
+end
+-- work on the queue for about ms milliseconds
+function M.AheadStep(ms)
+  ms = ms or 2
+  local clockF = debugprofilestop or function() return os.clock() * 1000 end
+  local t0 = clockF()
+  while true do
+    if not aheadJob then
+      local q = table.remove(aheadQ, 1)
+      if not q then return end
+      if not isReady(q.inst, q.tx, q.ty) then
+        q.co = coroutine.create(function() return decode(q.inst, q.tx, q.ty) end)
+        aheadJob = q
+      end
+    end
+    if aheadJob then
+      local saved = liveTick
+      liveTick = function() if clockF() - t0 > ms then coroutine.yield() end end
+      local ok, res = coroutine.resume(aheadJob.co)
+      liveTick = saved
+      if not ok or coroutine.status(aheadJob.co) == "dead" then
+        local j = aheadJob
+        aheadJob = nil
+        local t = tiles[j.inst]
+        local k = tileKey(j.tx, j.ty)
+        -- (kept unless meanwhile unpacked the other way; a handful at most waiting - the oldest goes)
+        if ok and not (t and t[k] ~= nil) then
+          early[j.inst] = early[j.inst] or {}
+          if early[j.inst][k] == nil then
+            early[j.inst][k] = res or false; nEarly = nEarly + 1
+            earlyOrder[#earlyOrder + 1] = { j.inst, k }
+            while nEarly > 8 and #earlyOrder > 0 do
+              local o = table.remove(earlyOrder, 1)
+              if early[o[1]] and early[o[1]][o[2]] ~= nil then early[o[1]][o[2]] = nil; nEarly = nEarly - 1 end
+            end
+          end
+        end
+      end
+    end
+    if clockF() - t0 > ms then return end
+  end
+end
 
 local function tileOf(inst, x, y)
   local d = data(inst)
@@ -230,9 +344,13 @@ function M.Candidates(inst, x, y, z, snap)
   for dr = -1, 1 do for dq = -1, 1 do
     local rr, qq = r + dr, q + dq
     if rr >= 0 and rr < 16 and qq >= 0 and qq < 16 then
+      local lim0 = snap or 12
       for _, k in ipairs(t.bucket[rr * 16 + qq] or {}) do
-        local d = edgeDist(t, k, x, y)
-        if d <= (snap or 12) then near[#near + 1] = { tileKey(tx, ty) * 4096 + k, t, k, d } end
+        local dx, dy, lim = t.cx[k] - x, t.cy[k] - y, lim0 + t.pr[k]
+        if dx * dx + dy * dy <= lim * lim then
+          local d = edgeDist(t, k, x, y)
+          if d <= lim0 then near[#near + 1] = { tileKey(tx, ty) * 4096 + k, t, k, d } end
+        end
       end
     end
   end end
@@ -476,28 +594,37 @@ function M.Clear(inst, ax, ay, bx, by, keep, bz)
   return false
 end
 
--- min-heap
+-- min-heap (two arrays: node, key - no table per entry: a long search pushed hundreds of thousands)
 local function push(h, n, f)
-  h[#h + 1] = { n, f }
-  local i = #h
+  local hn, hf = h.n, h.f
+  local i = (h.size or 0) + 1
+  h.size = i
   while i > 1 do
     local pp = floor(i / 2)
-    if h[pp][2] <= h[i][2] then break end
-    h[pp], h[i] = h[i], h[pp]; i = pp
+    if hf[pp] <= f then break end
+    hn[i], hf[i] = hn[pp], hf[pp]; i = pp
   end
+  hn[i], hf[i] = n, f
 end
 local function pop(h)
-  local top, last = h[1], table.remove(h)
-  if #h > 0 then
-    h[1] = last
+  local hn, hf = h.n, h.f
+  local size = h.size or 0
+  if size == 0 then return nil end
+  local top = hn[1]
+  local ln, lf = hn[size], hf[size]
+  hn[size], hf[size] = nil, nil
+  size = size - 1; h.size = size
+  if size > 0 then
     local i = 1
     while true do
-      local l, r, m = i * 2, i * 2 + 1, i
-      if h[l] and h[l][2] < h[m][2] then m = l end
-      if h[r] and h[r][2] < h[m][2] then m = r end
-      if m == i then break end
-      h[m], h[i] = h[i], h[m]; i = m
+      local l = i * 2
+      if l > size then break end
+      local r = l + 1
+      local m = (r <= size and hf[r] < hf[l]) and r or l
+      if hf[m] >= lf then break end
+      hn[i], hf[i] = hn[m], hf[m]; i = m
     end
+    hn[i], hf[i] = ln, lf
   end
   return top
 end
@@ -601,7 +728,7 @@ end
 
 -- polygons within r yd of a spot whose height is within dz of z, nearest first (the floor round a lift's shaft:
 -- the lift itself moves, so the mesh has a hole where it stands)
-function M.NearZ(inst, x, y, z, r, dz)
+function M.NearZ(inst, x, y, z, r, dz, cap)
   local tx, ty = tileOf(inst, x, y)
   if not tx then return nil end
   local t = getTile(inst, tx, ty)
@@ -623,7 +750,7 @@ function M.NearZ(inst, x, y, z, r, dz)
   if #near == 0 then return nil end
   table.sort(near, function(a, b) return a[4] < b[4] end)
   local res = {}
-  for k = 1, math.min(6, #near) do res[k] = near[k] end
+  for k = 1, math.min(cap or 6, #near) do res[k] = near[k] end
   return res
 end
 
@@ -662,11 +789,38 @@ end
 -- a lift's landing: the floors near its stop that join the one nearest it - not any floor within reach (a walkway
 -- on the far side of the shaft's wall counted as "at the lift", and the way went straight through the wall -
 -- user: "trying to get me to go through the wall infront of me rather then taking me down the path on the left")
+-- (a polygon's whole piece of the walking map ends within cap polygons: a cut-off bit - the top of a lift's base, a
+-- pillar - nobody stands on. Links join.)
+local islandMemo = setmetatable({}, { __mode = "k" })
+local function smallPiece(c, cap)
+  local memo = islandMemo[c[2]]
+  if memo and memo[c[3]] ~= nil then return memo[c[3]] end
+  local seen = { [c[1]] = true }
+  local q, h = { c }, 1
+  local small = true
+  while q[h] do
+    if #q >= cap then small = false; break end
+    local d = q[h]; h = h + 1
+    for _, e in ipairs(neighbours(d[2], d[3])) do
+      if not seen[e[1]] then seen[e[1]] = true; q[#q + 1] = { e[1], e[2], e[3] } end
+    end
+  end
+  if not memo then memo = {}; islandMemo[c[2]] = memo end
+  memo[c[3]] = small
+  return small
+end
+M.SmallPiece = smallPiece
 function M.Landing(inst, x, y, z, r, dz)
-  local near = M.NearZ(inst, x, y, z, r, dz)
+  local near = M.NearZ(inst, x, y, z, r, dz, 40)
   if not near then return nil end
-  local seen = { [near[1][1]] = true }
-  local q, h = { near[1] }, 1
+  -- (the landing: the floor round the stop, joined - from the nearest polygon that isn't a cut-off bit: at Thunder
+  -- Bluff's lifts the nearest is the top of the base between the cars; only those bits there: the nearest, as before)
+  local seed = near[1]
+  for _, c in ipairs(near) do
+    if not smallPiece(c, 100) then seed = c; break end
+  end
+  local seen = { [seed[1]] = true }
+  local q, h = { seed }, 1
   while q[h] and #q < 80 do
     local c = q[h]; h = h + 1
     for _, e in ipairs(neighbours(c[2], c[3])) do
@@ -675,8 +829,11 @@ function M.Landing(inst, x, y, z, r, dz)
       end
     end
   end
+  -- (only the polygons by the stop - within 8 yd, or 3 more than the nearest when it lies further off: a route's leg
+  -- from the lift starts at any of them for free, and one 12 yd off began the way with a line over the canal's edge)
+  local lim = math.max(8, (seed[4] or 0) + 3)
   local out = {}
-  for _, c in ipairs(near) do if seen[c[1]] then out[#out + 1] = c end end
+  for _, c in ipairs(near) do if seen[c[1]] and (c[4] or 0) <= lim then out[#out + 1] = c end end
   return out
 end
 
@@ -719,8 +876,19 @@ local function liftList()
         if lo and hi and hi[7] - lo[7] > 5 and g.map then
           local list = cars[rt.site]
           if not list then list = {}; cars[rt.site] = list end
+          -- (the heights it stops at: more than two - the Searing Gorge scaffolds stop on the way)
+          local lv = {}
+          for _, f in ipairs(g.fr) do
+            if f[2] > f[1] then
+              local same = false
+              for _, z in ipairs(lv) do if math.abs(z - f[7]) < 2.5 then same = true; break end end
+              if not same then lv[#lv + 1] = f[7] end
+            end
+          end
+          table.sort(lv)
           list[#list + 1] = { i = g.map, site = rt.site, rk = rk, groups = #groups, fr = g.fr, period = rt.period,
-            top = { x = hi[4], y = hi[5], z = hi[7] }, bot = { x = lo[4], y = lo[5], z = lo[7] } }
+            top = { x = hi[4], y = hi[5], z = hi[7] }, bot = { x = lo[4], y = lo[5], z = lo[7] },
+            levels = (#lv > 2) and lv or nil }
         end
       end
     end
@@ -854,6 +1022,20 @@ function M.LiftRide(site)
     local dn = ((tt.Bottom.a - tt.Top.d) % tt.P) / 1000
     local r = math.min(up, dn)
     if r > 0 then return r end
+  end
+  -- (a lift that stops on the way: its shortest hop, from its own frames - from one stand to the next)
+  for _, l in ipairs(liftList()) do
+    if (l.key == site or l.site == site) and l.levels and l.fr then
+      local st = {}
+      for _, f in ipairs(l.fr) do if f[2] > f[1] then st[#st + 1] = f end end
+      table.sort(st, function(a, b) return a[1] < b[1] end)
+      local best
+      for k = 2, #st do
+        local hop = (st[k][1] - st[k - 1][2]) / 1000
+        if hop > 0.5 and math.abs(st[k][7] - st[k - 1][7]) > 3 and (not best or hop < best) then best = hop end
+      end
+      if best then return best * 0.9 end              -- (a little less: stood from just as it left)
+    end
   end
   if type(site) == "string" then site = site:gsub("#%d+$", "") end       -- (a car of a lift: the lift's)
   if not rides then
@@ -1009,8 +1191,9 @@ path = function(inst, ax, ay, bx, by, opts)
   for k, v in pairs(M.COST) do cost[k] = v end
   if opts.roads then cost[1] = cost[1] / M.ROAD_BIAS; cost[2] = cost[2] / M.ROAD_BIAS end
   local cmin = math.min(cost[1], cost[2], cost[3])
-  local g, came, via, nodeT, nodeP = {}, {}, {}, {}, {}
-  local h = {}
+  local g, came, nodeT, nodeP = {}, {}, {}, {}
+  local vx1, vy1, vx2, vy2, vlk = {}, {}, {}, {}, {}
+  local h = { n = {}, f = {}, size = 0 }
   -- (costs run from where you come into a polygon to where you cross into the next - not centre to centre:
   -- long, narrow polygons - bridges, walkways - made a centre-to-centre search pick the long way round)
   local ex, ey = {}, {}
@@ -1034,33 +1217,54 @@ path = function(inst, ax, ay, bx, by, opts)
   end
   local seen, closed = 0, {}
   local maxN = opts.maxNodes or M.MAX_NODES
+  -- (one way on from the polygon being looked at - set below for each: no function made per polygon)
+  local rCur, fromx, fromy, gc, ck
+  local function relax(id, u, k2, x1, y1, x2, y2, lk)
+    if closed[id] then return end
+    local mx, my = crossAt(fromx, fromy, x1, y1, x2, y2)
+    if lk or not (opts.wall and (opts.wall(fromx, fromy, mx, my) or opts.wall(mx, my, u.cx[k2], u.cy[k2]))) then
+      local ng = gc + sqrt((mx - fromx) ^ 2 + (my - fromy) ^ 2) * ck
+      -- (through a link: its length; you come out at its far end)
+      if lk then ng = ng + lk[3] * cmin; mx, my = lk[4], lk[5] end
+      if not g[id] or ng < g[id] then
+        g[id], came[id], nodeT[id], nodeP[id] = ng, rCur, u, k2
+        vx1[id], vy1[id], vx2[id], vy2[id], vlk[id] = x1, y1, x2, y2, lk or false
+        ex[id], ey[id] = mx, my
+        -- (the target's own polygon: the rest of the way to it, exactly)
+        push(h, id, ng + (goal[id] and sqrt((mx - bx) ^ 2 + (my - by) ^ 2) * cost[u.pa[k2]] or est(mx, my)))
+      end
+    end
+  end
   local found
-  while #h > 0 and not found do
-    local cur = pop(h)[1]
+  while h.size > 0 and not found do
+    local cur = pop(h)
     if not closed[cur] then
       closed[cur] = true
       if goal[cur] then found = cur; break end
       seen = seen + 1
       if seen > maxN then return nil end
-      if opts.tick and seen % 50 == 0 then opts.tick() end
+      if opts.tick and seen % 8 == 0 then opts.tick() end      -- (its own time check: often - a slice ends on time)
       local t, k = nodeT[cur], nodeP[cur]
-      for _, e in ipairs(neighbours(t, k)) do
-        local id, u, k2 = e[1], e[2], e[3]
-        if not closed[id] then
-          local fromx, fromy = ex[cur], ey[cur]
-          local lk = e[8]
-          local mx, my = crossAt(fromx, fromy, e[4], e[5], e[6], e[7])
-          if lk or not (opts.wall and (opts.wall(fromx, fromy, mx, my) or opts.wall(mx, my, u.cx[k2], u.cy[k2]))) then
-            local ng = g[cur] + sqrt((mx - fromx) ^ 2 + (my - fromy) ^ 2) * cost[t.pa[k]]
-            -- (through a link: its length; you come out at its far end)
-            if lk then ng = ng + lk[3] * cmin; mx, my = lk[4], lk[5] end
-            if not g[id] or ng < g[id] then
-              g[id], came[id], via[id], nodeT[id], nodeP[id] = ng, cur, e, u, k2
-              ex[id], ey[id] = mx, my
-              -- (the target's own polygon: the rest of the way to it, exactly)
-              push(h, id, ng + (goal[id] and sqrt((mx - bx) ^ 2 + (my - by) ^ 2) * cost[u.pa[k2]] or est(mx, my)))
-            end
-          end
+      -- (each way on: no table made for it - in-tile edges straight from the tile, the tile edges' and links' lists
+      -- kept with the tile)
+      rCur, fromx, fromy, gc, ck = cur, ex[cur], ey[cur], g[cur], cost[t.pa[k]]
+      local n, s0 = t.pn[k], t.ps[k]
+      local base = tileKey(t.tx, t.ty) * 4096
+      local ne, pi, vx, vy = t.ne, t.pi, t.vx, t.vy
+      for j = 1, n do
+        local o = ne[s0 + j - 1]
+        if o and o > 0 then
+          local a, b = pi[s0 + j - 1], pi[s0 + (j % n)]
+          relax(base + o, t, o, vx[a], vy[a], vx[b], vy[b], nil)
+        end
+      end
+      for _, e in ipairs(borderLinks(t, k)) do
+        local u = getTile(t.inst, e[2], e[3])
+        if u then relax(e[1], u, e[4], e[5], e[6], e[7], e[8], nil) end
+      end
+      if linksOf(t, k) then
+        for _, e in ipairs(neighbours(t, k)) do
+          if e[8] then relax(e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8]) end
         end
       end
     end
@@ -1075,7 +1279,8 @@ path = function(inst, ax, ay, bx, by, opts)
   -- the rest from its far end)
   local segs, sx, sy = {}, ax, ay
   for k = #chain, 1, -1 do
-    local e = via[chain[k]]
+    local cid = chain[k]
+    local e = { nil, nil, nil, vx1[cid], vy1[cid], vx2[cid], vy2[cid], vlk[cid] or nil }
     if e[8] then
       segs[#segs + 1] = { sx, sy, e[4], e[5], portals, from = came[chain[k]] }
       segs[#segs + 1] = { link = e[8], to = chain[k] }

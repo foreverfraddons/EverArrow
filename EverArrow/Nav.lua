@@ -189,6 +189,8 @@ local function avoidCost(k) return (Q.Paths and curInst) and Q.Paths.Avoid(curIn
 -- crosses one goes round its nearer end.
 local wallSegs, wallVer = {}, 0          -- [continent] = { buckets [bx..":"..by] = { {ax, ay, bx, by}, ... } }
 local WB = 200
+-- (a wall-grid cell's key: a number - a "x:y" string made on every look-up was the biggest heap of garbage on a walk)
+local function wk(bx, by) return (bx + 10000) * 100000 + (by + 10000) end
 function N.WallsChanged() wallVer = wallVer + 1; wipe(wallSegs); N:Forget() end
 -- Floors (Floors.lua): a wall with no floor is a bottom-floor wall - it counts unless you are on an upper
 -- floor of the place it stands in; wl.f = "<area>:<floor>" puts it on one floor of a place; wl.f = "*" is
@@ -266,7 +268,7 @@ local function segsOf(i)
       local y0, y1 = math.floor(math.min(seg[2], seg[4]) / WB), math.floor(math.max(seg[2], seg[4]) / WB)
       for bx = x0, x1 do
         for by = y0, y1 do
-          local k = bx .. ":" .. by
+          local k = wk(bx, by)
           s[k] = s[k] or {}
           table.insert(s[k], seg)
         end
@@ -295,8 +297,11 @@ local function hitsWall(i, ax, ay, bx, by)
   end
   for bxx = x0, x1 do
     for byy = y0, y1 do
-      for _, g in ipairs(s[bxx .. ":" .. byy] or {}) do
-        if cross(ax, ay, bx, by, g[1], g[2], g[3], g[4]) then return g end
+      local cell = s[wk(bxx, byy)]
+      if cell then
+        for _, g in ipairs(cell) do
+          if cross(ax, ay, bx, by, g[1], g[2], g[3], g[4]) then return g end
+        end
       end
     end
   end
@@ -333,7 +338,7 @@ function N.WallsNear(i, x0, x1, y0, y1)
   if not next(segs) then return false end
   for bxx = math.floor(x0 / WB), math.floor(x1 / WB) do
     for byy = math.floor(y0 / WB), math.floor(y1 / WB) do
-      if segs[bxx .. ":" .. byy] then return true end
+      if segs[wk(bxx, byy)] then return true end
     end
   end
   return false
@@ -347,7 +352,7 @@ function N.WallGrid(from, to)
   local segs, any = segsOf(i), false
   for bxx = math.floor(x0 / WB), math.floor(x1 / WB) do
     for byy = math.floor(y0 / WB), math.floor(y1 / WB) do
-      if segs[bxx .. ":" .. byy] then any = true; break end
+      if segs[wk(bxx, byy)] then any = true; break end
     end
     if any then break end
   end
@@ -946,7 +951,8 @@ if CreateFrame then
       bgJob = j
     end
     N.SliceStart()
-    N.sliceMs = bgJob.lead and 8 or 3          -- (the arrow's own way: more of each frame, found sooner)
+    if Q.Mesh then Q.Mesh.noSync = false end    -- (a search unpacks what it needs, in its slices)
+    N.sliceMs = bgJob.lead and 5 or 3          -- (the arrow's own way: more of each frame, found sooner - not so much that frames drop)
     local ok, res = coroutine.resume(bgJob.co)
     if not ok or coroutine.status(bgJob.co) == "dead" then
       local j = bgJob
@@ -1191,9 +1197,87 @@ local function surf(set, x, y, prev)
   return near, near ~= nil
 end
 N.Surf = surf
-local function followFloor(here)
+-- where floors lie over floors (a road under a bridge, a cave under a cliff path, a canal under a street), which one
+-- you're on isn't known from where you stand alone - after a hearth, a login, a portal it can stay unknown for a long
+-- walk. What you saw there yourself tells them apart: at such a spot, with the height known, the subzone's name and
+-- indoors / outdoors are kept with the height (EverArrowDB.floorHints, a 4 yd grid); found there again with the same
+-- name and the same indoors, that floor is the one. Only from your own visits; a spot where one name was seen on two
+-- floors tells nothing.
+local function hintCtx()
+  local sz = GetSubZoneText and GetSubZoneText()
+  if type(sz) ~= "string" or (Q.Secret and Q.Secret(sz)) then return nil end
+  local zt = GetRealZoneText and GetRealZoneText()
+  if type(zt) ~= "string" or (Q.Secret and Q.Secret(zt)) then zt = "" end
+  return zt .. "/" .. sz .. ((IsIndoors and IsIndoors()) and "|in" or "|out")
+end
+local function hintKey(i, x, y) return i .. ":" .. math.floor(x / 4) .. ":" .. math.floor(y / 4) end
+local hintLast
+local function hintLearn(here, z)
+  local db = Q.db
+  if not (db and z) then return end
+  local key = hintKey(here.i, here.x, here.y)
+  if key == hintLast then return end
+  hintLast = key
+  local Mh = Q.Mesh
+  -- (only spots with more than one floor: elsewhere there's nothing to tell apart)
+  local floors = 0
+  for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 0) or {}) do
+    local _, ins = Mh.HeightAt(c[2], c[3], here.x, here.y)
+    if ins then floors = floors + 1 end
+  end
+  if floors < 2 then return end
+  local ctx = hintCtx()
+  if not ctx then return end
+  db.floorHints = db.floorHints or {}
+  local h = db.floorHints[key]
+  if not h then
+    db.floorHintsN = (db.floorHintsN or 0) + 1
+    if db.floorHintsN > 40000 then return end
+    h = {}; db.floorHints[key] = h
+  end
+  local old = h[ctx]
+  if old == nil then h[ctx] = math.floor(z * 2 + 0.5) / 2
+  elseif old ~= false and math.abs(old - z) > 3 then h[ctx] = false end      -- (one name, two floors: no help)
+end
+-- the height the hints say for here, now (nil: nothing seen here like this)
+local function hintZ(here)
+  local db = Q.db
+  local h = db and db.floorHints and db.floorHints[hintKey(here.i, here.x, here.y)]
+  if not h then return nil end
+  local ctx = hintCtx()
+  local z = ctx and h[ctx]
+  if type(z) ~= "number" then return nil end
+  -- (only where you've also seen the other floor - under another name, or indoors instead of out: then the name
+  -- tells them apart. Seen on one floor only, the other floor may well have the same name: no help)
+  for c2, z2 in pairs(h) do
+    if c2 ~= ctx and type(z2) == "number" and math.abs(z2 - z) > 3 then return z end
+  end
+  return nil
+end
+N.HintZ = hintZ
+local aheadAt, waitSince
+local function followFloor(here, ticker)
   local Mh = Q.Mesh
   if not (Mh and Mh.Follow and Mh.Has and Mh.Has(here.i)) then fol = nil; return nil end
+  -- (the walking map's tiles round you unpacked ahead, a little each frame; from the ticker, a tile not ready yet
+  -- is waited for - a moment - rather than unpacked all at once: that was a hitch every 500 yd of new ground)
+  if Mh.Ahead and not (aheadAt and aheadAt.i == here.i and (aheadAt.x - here.x) ^ 2 + (aheadAt.y - here.y) ^ 2 < 100) then
+    Mh.Ahead(here.i, here.x, here.y, 80)
+    aheadAt = { i = here.i, x = here.x, y = here.y }
+  end
+  if ticker and Mh.Ready and not Mh.Ready(here.i, here.x, here.y) then
+    -- (asked again - it may have been put away since - and the wait doesn't count as a gap in following; waited
+    -- over a second: unpacked now after all)
+    local now1 = GetTime and GetTime() or 0
+    if Mh.AheadAt then Mh.AheadAt(here.i, here.x, here.y) end
+    waitSince = waitSince or now1
+    if now1 - waitSince < 1 then
+      if fol then fol.seen = now1 end
+      return fol
+    end
+  end
+  if waitSince and Mh.noSync then Mh.noSync = false end           -- (gave up waiting: unpacked now)
+  waitSince = nil
   -- (on a taxi or a flight: off the walking map - nothing followed; the floor is found again after)
   if airborne() then fol = nil; return nil end
   if fol and fol.i ~= here.i then fol = nil end
@@ -1287,7 +1371,7 @@ local function followFloor(here)
   local car = fol and fol.car
   local carPrev
   local gapHad0 = gapHad; gapHad = nil
-  local restore
+  local restore, mset
   local left = fol and fol.left                         -- (the lift you just stepped off: not on it again till 6 yd away)
   local onCar
   if fol and Mh.Lifts and Mh.Landing then
@@ -1376,11 +1460,37 @@ local function followFloor(here)
     end
     local st
     if rode then st = car.low and l.top or l.bot else st = car.low and l.bot or l.top end
-    carPrev = st.z                                 -- (your height stepping off: the stop's - here, or where it took you)
+    -- (a lift that stops on the way too - the Searing Gorge scaffolds: ridden, the level is the one whose floor is
+    -- where you stepped off to, when only one of them has floor there)
+    -- (a lift that stops on the way too - the Searing Gorge scaffolds: ridden, which stop you got off at isn't known
+    -- at the first step - its decks lie round the shaft at different heights, the one at your feet may be the ground
+    -- below. Every stop but the one you got on at is followed on till walking tells them apart.)
+    local multi
+    if rode and l.levels then
+      local from, fd
+      for _, lz in ipairs(l.levels) do
+        local d = math.abs(lz - (car.z or (car.low and l.bot.z or l.top.z)))
+        if not fd or d < fd then from, fd = lz, d end
+      end
+      multi = {}
+      for _, lz in ipairs(l.levels) do
+        if lz ~= from then
+          local land = Mh.Landing(here.i, l.bot.x, l.bot.y, lz, 15, 3)
+          if not (land and #land > 0) then land = Mh.Landing(here.i, l.bot.x, l.bot.y, lz, 30, 3) end
+          for _, c in ipairs(land or {}) do multi[#multi + 1] = { c[1], c[2], c[3] } end
+        end
+      end
+      if #multi == 0 then multi = nil end
+    end
+    carPrev = (not multi) and st.z or nil          -- (your height stepping off: the stop's - here, or where it took you)
     if not rode then
       -- (not ridden: on from the floor you had when you got on)
       local f2 = Mh.Follow(here.i, car.pre, car.px, car.py, here.x, here.y)
       if #f2 > 0 then set = f2 end
+    end
+    if multi then
+      -- (kept whole till you're clear of the shaft: under it only the ground below is on the map)
+      set, mset = multi, { set = multi, x = l.bot.x, y = l.bot.y }
     end
     if not set then
       -- (ridden - or the floor you had doesn't reach here: from that stop's landing on to where you are now)
@@ -1393,6 +1503,12 @@ local function followFloor(here)
       end
     end
     car = nil
+  elseif fol and fol.mset and (here.x - fol.mset.x) ^ 2 + (here.y - fol.mset.y) ^ 2 < 7 * 7 then
+    set, mset = fol.mset.set, fol.mset                 -- (off a stopping-on-the-way lift, still by its shaft)
+  elseif fol and fol.mset then
+    -- (clear of the shaft: on from the stops' decks to where you are)
+    set = Mh.Follow(here.i, fol.mset.set, fol.mset.x, fol.mset.y, here.x, here.y)
+    if #set == 0 then set = nil end
   elseif fol then
     set = Mh.Follow(here.i, fol.set, fol.x, fol.y, here.x, here.y)
     -- (nothing joined under you: off the map a moment - a ledge, a jump - the floors you were on stay;
@@ -1479,6 +1595,18 @@ local function followFloor(here)
       end
       set = near
     end
+    -- (floors over floors here and nothing else to go by: what you saw at this spot before)
+    if not useSaved and not here.fz and not here.top and #set > 1 and not had then
+      local hz0 = hintZ(here)
+      if hz0 then
+        local pick = {}
+        for _, c in ipairs(set) do
+          local h2 = Mh.HeightAt(c[2], c[3], here.x, here.y) or c[2].cz[c[3]]
+          if math.abs(h2 - hz0) <= 2 then pick[#pick + 1] = c end
+        end
+        if #pick > 0 then set = pick end
+      end
+    end
 
   end
   -- (your height: the floor's own surface where you stand, carried on from a moment ago; where that isn't sure, the
@@ -1488,9 +1616,10 @@ local function followFloor(here)
   local sz = surf(set, here.x, here.y, prevSz)
   local z = sz or setZ(set)
   if onCar and not stepOff then z, sz = nil, nil end                      -- (on the car: which level isn't known till you step off)
+  if sz and not onCar and ticker then pcall(hintLearn, here, sz) end
   fol = { i = here.i, x = here.x, y = here.y, set = set, z = z, sz = sz, lastZ = z or (fol and fol.lastZ), car = car, lost = lost,
     left = left, t = now, seen = now, zx = z and here.x or (fol and fol.zx), zy = z and here.y or (fol and fol.zy),
-    cr = (not car) and (restore or (fol and fol.cr)) or nil }
+    cr = (not car) and (restore or (fol and fol.cr)) or nil, mset = mset }
   return fol
 end
 N.Follow = followFloor
@@ -1581,6 +1710,16 @@ Q:Command("z", "your height as EverArrow follows it (where the game gives none);
   Q:Print(z and string.format("Height: %.1f (%s). Floors here: %s", z, src, table.concat(fl, ", "))
     or ("Height not known: " .. tostring(src) .. ". Floors here: " .. table.concat(fl, ", ")))
 end)
+-- (the walking map's data for where you are, loaded as you log in - its file is big; loaded the first time a way is
+-- asked, mid-play, the game would stop for a moment then)
+Q:On("PLAYER_ENTERING_WORLD", function()
+  local function load()
+    local here = D.PlayerPos and D:PlayerPos()
+    local Mh = Q.Mesh
+    if here and Mh and Mh.Has and not (InCombatLockdown and InCombatLockdown()) then pcall(Mh.Has, here.i) end
+  end
+  if C_Timer and C_Timer.After then C_Timer.After(1, load) else load() end
+end)
 -- (kept over a /reload: the floor you are on, where you stand)
 Q:On("PLAYER_LOGOUT", function()
   local z = fol and (fol.z or fol.lastZ)
@@ -1597,6 +1736,9 @@ end)
 if CreateFrame then
   local tf, acc = CreateFrame("Frame"), 0
   tf:SetScript("OnUpdate", function(_, el)
+    -- (tiles asked ahead: unpacked a couple of ms a frame)
+    local Mh0 = Q.Mesh
+    if Mh0 and Mh0.AheadBusy and Mh0.AheadBusy() then Mh0.AheadStep(2) end
     acc = acc + (el or 0)
     if acc < 0.1 then return end
     acc = 0
@@ -1614,7 +1756,11 @@ if CreateFrame then
       end
     end
     if not (under or (Q.GetTarget and Q:GetTarget()) or (Q.db and Q.db.showZ)) then return end
-    if here and not airborne() then pcall(followFloor, here) end
+    if here and not airborne() then
+      if Mh0 then Mh0.noSync = true end
+      pcall(followFloor, here, true)
+      if Mh0 then Mh0.noSync = false end
+    end
   end)
 end
 -- your floor's height when it is known (nil: not known, or not followed here)
@@ -1651,6 +1797,7 @@ N.SetFloor = function(here, z)   -- (tests: you are on the floor nearest z here)
 end
 
 function N:Route(here, to)
+  if Q.Mesh then Q.Mesh.noSync = false end              -- (in case an error left it set)
   if not here or not to then return nil end
   -- in the air (flight path, flying mount) the ground's walls don't matter: straight at the target, no
   -- search (moving that fast made a new search every half second: the stutters while flying)
@@ -1670,11 +1817,22 @@ function N:Route(here, to)
   local now = GetTime and GetTime() or 0
   local e = cache[key]
   local p = e and e.path
-  local fl = here.i == to.i and followFloor(here) or nil
+  -- (followed as the ticker does: a tile not unpacked yet is waited for, not unpacked on this frame)
+  local fl
+  if here.i == to.i then
+    if Q.Mesh then Q.Mesh.noSync = true end
+    local okF, r = pcall(followFloor, here, true)
+    if Q.Mesh then Q.Mesh.noSync = false end
+    fl = okF and r or nil
+  end
   local myZ = fl and fl.z
   -- (the floors you may be on: a way is searched from them - all of them while which one isn't known yet)
   local myAc = myZ and fl.set or nil
-  local stale = not p or now - e.at > 8
+  -- (on the walking map the way is checked as you go - off it, or its next corner out of a straight walk, and it's
+  -- searched again at once: so only every 30 s otherwise, not every 8 - a long way's search made a heap of garbage
+  -- and a hitch each time)
+  local meshedR = here.i == to.i and Q.Mesh and Q.Mesh.Has and Q.Mesh.Has(here.i)
+  local stale = not p or now - e.at > (meshedR and 30 or 8)
   -- (left the path: moved far from where it was worked out - the first corner itself can be 260+ yards
   -- away, which made the old check search again on every call)
   -- (indoors / down in the Undercity: much sooner - a few yards can put you on another walkway)
@@ -1724,6 +1882,9 @@ function N:Route(here, to)
     p = e.path
   end
   if p and #p > 0 then p[#p] = to end            -- (exactly the target, not the one 10 yards off)
+  -- (from here on, checks on the way - every frame: a tile not unpacked yet isn't unpacked here, but ahead)
+  local MhQ = Q.Mesh
+  if MhQ then MhQ.noSync, MhQ.missed = true, false end
   -- drop waypoints you reached (walking to a person / object / place: only once you're really at the
   -- corner, so the arrow doesn't turn early; mobs wander, so those keep the looser radius)
   -- (indoors and down in the Undercity - turns, stairs and bridges close together - the same: a corner
@@ -1806,10 +1967,11 @@ function N:Route(here, to)
     for _ = 1, far do table.remove(p, 1) end
     local first = p[1]
     if e and first and D.Dist(here, first) > 6 and now - e.at > 1.5 and not atLift(first)
-      and not Mh.Clear(here.i, here.x, here.y, first.x, first.y, keep, first.z) then
+      and not Mh.Clear(here.i, here.x, here.y, first.x, first.y, keep, first.z) and not Mh.missed then
       e.at = -1e9                     -- (stale: searched again on the next call)
     end
   end
+  if MhQ then MhQ.noSync = false end
   return p
 end
 
