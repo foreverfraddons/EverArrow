@@ -317,7 +317,8 @@ local function liftState(here, wp)
   -- (your level: the floor followed as you walk (Nav.Low), else the game's map; the map also changes on the ride
   -- itself - at some lifts before the car stops, at others (the Undercity's tops are still "Undercity") not at all)
   local low
-  if I.Nav and I.Nav.Low then low = I.Nav.Low(here) else low = here.fz ~= nil end
+  local site = (wp and wp.lift) or (L and L.site)
+  if I.Nav and I.Nav.Low then low = I.Nav.Low(here, site) else low = here.fz ~= nil end
   local mapLow = here.fz ~= nil
   if wp and wp.lift and here.i == wp.i then
     local leaving = (wp.liftDown and not low) or (not wp.liftDown and low)
@@ -352,9 +353,19 @@ local function liftState(here, wp)
   -- (the lift's timetable, once a ride has shown it: the car is at the other stop now - "Exit lift" as it stops)
   local where
   if I.Nav and I.Nav.CarWhere and I.Mesh and I.Mesh.Lifts then
-    for _, l in ipairs(I.Mesh.Lifts()) do
-      if l.site == L.site and l.i == L.i then where = I.Nav.CarWhere(l, L.low); break end
+    -- (the car you're on - a lift may have two: the one followed, else the one nearest where you got on)
+    local car = I.Nav.Car and I.Nav.Car()
+    if not (car and car.site == L.site and car.i == L.i) then
+      car = nil
+      local bd
+      for _, l in ipairs(I.Mesh.Lifts()) do
+        if l.site == L.site and l.i == L.i then
+          local d = (l.bot.x - L.x) ^ 2 + (l.bot.y - L.y) ^ 2
+          if not bd or d < bd then car, bd = l, d end
+        end
+      end
     end
+    if car then where = I.Nav.CarWhere(car, L.low) end
   end
   L.where = where
   if where == "arr" then

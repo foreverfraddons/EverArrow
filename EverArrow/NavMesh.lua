@@ -214,7 +214,12 @@ function M.Candidates(inst, x, y, z, snap)
   for _, k in ipairs(t.bucket[r * 16 + q] or {}) do
     if inside(t, k, x, y) then
       out[#out + 1] = { tileKey(tx, ty) * 4096 + k, t, k }
-      if z and (not bz or math.abs(t.cz[k] - z) < bz) then best, bz = #out, math.abs(t.cz[k] - z) end
+      -- (the floor nearest z at this very spot - its own height here, not its middle's: out in the open a polygon
+      -- can be 30 yd across on a slope)
+      if z then
+        local hz = M.HeightAt(t, k, x, y) or t.cz[k]
+        if not bz or math.abs(hz - z) < bz then best, bz = #out, math.abs(hz - z) end
+      end
     end
   end
   if best then return { out[best] } end
@@ -254,7 +259,8 @@ function M.Locate(inst, x, y, z)
   local best, bz
   for _, k in ipairs(t.bucket[r * 16 + q] or {}) do
     if inside(t, k, x, y) then
-      local dz = z and math.abs(t.cz[k] - z) or t.cz[k]
+      local hz = M.HeightAt(t, k, x, y) or t.cz[k]               -- (its own height at the spot)
+      local dz = z and math.abs(hz - z) or hz
       if not best or dz < bz then best, bz = k, dz end
     end
   end
@@ -360,8 +366,9 @@ local function polyAt(t, x, y, z)
   local r, q = floor((t.X1 - x) / BS), floor((t.Y1 - y) / BS)
   local best, bz
   for _, k in ipairs(t.bucket[r * 16 + q] or {}) do
-    if inside(t, k, x, y) and math.abs(t.cz[k] - z) < 4 and (not bz or math.abs(t.cz[k] - z) < bz) then
-      best, bz = k, math.abs(t.cz[k] - z)
+    if inside(t, k, x, y) then
+      local d = math.abs((M.HeightAt(t, k, x, y) or t.cz[k]) - z)      -- (its own height at the spot)
+      if d < 4 and (not bz or d < bz) then best, bz = k, d end
     end
   end
   return best
@@ -433,11 +440,12 @@ function M.Clear(inst, ax, ay, bx, by, keep, bz)
   local dx, dy = bx - ax, by - ay
   for _, c in ipairs(starts) do
     local t, k = c[2], c[3]
-    if not keep or keep(t.cz[k]) then
+    -- (the floors A may stand on, by their height at A - not their middle's, which on a slope is yards off)
+    if not keep or keep((M.HeightAt(t, k, ax, ay))) then
       local s, steps = 0, 0
       while true do
         -- (B on this polygon, or within half a yard of it: corners of a route lie on the mesh's edges)
-        if (inside(t, k, bx, by) or edgeDist(t, k, bx, by) < 0.5) and (not bz or math.abs(t.cz[k] - bz) < 4) then return true end
+        if (inside(t, k, bx, by) or edgeDist(t, k, bx, by) < 0.5) and (not bz or math.abs(M.HeightAt(t, k, bx, by) - bz) < 4) then return true end
         steps = steps + 1
         if steps > 400 then break end
         -- the crossing the line leaves this polygon by (the furthest on, past where it came in)
@@ -458,7 +466,7 @@ function M.Clear(inst, ax, ay, bx, by, keep, bz)
         if not best or best > 1.0001 then
           -- (B just off the mesh - a person behind a counter, a target inside a doorway: the line got to within
           -- 3 yd of it)
-          if edgeDist(t, k, bx, by) < 3 and (1 - s) * math.sqrt(dx * dx + dy * dy) < 4 and (not bz or math.abs(t.cz[k] - bz) < 4) then return true end
+          if edgeDist(t, k, bx, by) < 3 and (1 - s) * math.sqrt(dx * dx + dy * dy) < 4 and (not bz or math.abs(M.HeightAt(t, k, bx, by) - bz) < 4) then return true end
           break
         end
         s, t, k = best, bt, bk
@@ -677,19 +685,61 @@ end
 -- is two walks joined at the lift
 M.LIFT_RIDE = 25                         -- a ride, in yards of walking
 local lifts
+-- the lifts: one entry per car - ForeverDB's lift routes (spf.Routes, kind lift) carry each car's way, so its stops
+-- are where the car really stands (Thunder Bluff's and the Great Lift's two cars each; their docks are halfway
+-- between the cars). key: what its timing is kept under - the site's name when it has one car, else name#n.
+-- Lifts with docks but no route: from the docks, as before.
 local function liftList()
   if lifts then return lifts end
   local db = _G.ForeverDB
-  local docks = db and db.spf and db.spf.Docks
+  local spf = db and db.spf
+  local docks = spf and spf.Docks
   if not docks then return {} end
   lifts = {}
+  local cars, has = {}, {}
+  for rk, rt in pairs(spf.Routes or {}) do
+    if type(rt) == "table" and rt.kind == "lift" and type(rt.site) == "string" and type(rt.frames) == "table" then
+      -- (a route can carry two cars - the Great Lift's, Freewind Post's: their frames, one car's after the other's,
+      -- each standing in its own spot)
+      local groups = {}
+      for _, f in ipairs(rt.frames) do
+        if type(f) == "table" and f[1] and f[2] and f[4] and f[5] and f[7] then
+          local g
+          for _, h in ipairs(groups) do if (h.x - f[4]) ^ 2 + (h.y - f[5]) ^ 2 < 1 then g = h; break end end
+          if not g then g = { x = f[4], y = f[5], map = f[3], fr = {} }; groups[#groups + 1] = g end
+          g.fr[#g.fr + 1] = f
+        end
+      end
+      for _, g in ipairs(groups) do
+        local lo, hi
+        for _, f in ipairs(g.fr) do
+          if not lo or f[7] < lo[7] then lo = f end
+          if not hi or f[7] > hi[7] then hi = f end
+        end
+        if lo and hi and hi[7] - lo[7] > 5 and g.map then
+          local list = cars[rt.site]
+          if not list then list = {}; cars[rt.site] = list end
+          list[#list + 1] = { i = g.map, site = rt.site, rk = rk, groups = #groups, fr = g.fr, period = rt.period,
+            top = { x = hi[4], y = hi[5], z = hi[7] }, bot = { x = lo[4], y = lo[5], z = lo[7] } }
+        end
+      end
+    end
+  end
+  for site, list in pairs(cars) do
+    table.sort(list, function(u, v) if u.bot.x ~= v.bot.x then return u.bot.x < v.bot.x end return u.bot.y < v.bot.y end)
+    for n, l in ipairs(list) do
+      l.key = (#list == 1) and site or (site .. "#" .. n)
+      lifts[#lifts + 1] = l
+    end
+    has[site] = true
+  end
   local by = {}
   for _, d in pairs(docks) do
     if type(d) == "table" and type(d.site) == "string" and d.site:lower():find("lift", 1, true) and d.z
-      and (d.name == "Top" or d.name == "Bottom") then
+      and (d.name == "Top" or d.name == "Bottom") and not has[d.site] then
       local key = (d.map or -1) .. "|" .. d.site
       local l = by[key]
-      if not l then l = { i = d.map, site = d.site }; by[key] = l; lifts[#lifts + 1] = l end
+      if not l then l = { i = d.map, site = d.site, key = d.site }; by[key] = l; lifts[#lifts + 1] = l end
       l[d.name == "Top" and "top" or "bot"] = { x = d.x, y = d.y, z = d.z }
     end
   end
@@ -706,29 +756,43 @@ function M.LiftTimes(site)
     local docks = db and db.spf and db.spf.Docks
     if not (docks and db.spf.Routes) then return nil end
     timetables = {}
-    local count = {}
-    for _, rt in pairs(db.spf.Routes) do
-      if type(rt) == "table" and rt.kind == "lift" and type(rt.site) == "string" then count[rt.site] = (count[rt.site] or 0) + 1 end
-    end
-    for _, rt in pairs(db.spf.Routes) do
-      if type(rt) == "table" and rt.kind == "lift" and count[rt.site] == 1 and type(rt.stops) == "table" and #rt.stops == 2
-        and (rt.period or 0) > 0 then
-        local t = { P = rt.period }
-        for _, st in ipairs(rt.stops) do
-          local d = docks[st.dock]
-          if d and (d.name == "Top" or d.name == "Bottom") and st.arrive and st.depart then
-            local dep = st.depart
-            if dep < st.arrive then dep = dep + rt.period end
-            t[d.name] = { a = st.arrive, d = dep }
+    for _, l in ipairs(liftList()) do
+      local rt = l.rk ~= nil and db.spf.Routes[l.rk]
+      local P = l.period or (rt and rt.period) or 0
+      if rt and P > 0 and l.fr then
+        local t = { P = P }
+        if l.groups == 1 and type(rt.stops) == "table" and #rt.stops == 2 then
+          -- (one car, two stops: the stops say when it's at each)
+          for _, st in ipairs(rt.stops) do
+            local d = docks[st.dock]
+            if d and (d.name == "Top" or d.name == "Bottom") and st.arrive and st.depart then
+              local dep = st.depart
+              if dep < st.arrive then dep = dep + P end
+              t[d.name] = { a = st.arrive, d = dep }
+            end
           end
+        elseif l.groups > 1 then
+          -- (two cars on one route: from this car's own frames - it stands still at its top and its bottom; a stand
+          -- over the round's end is one: from its start this round to its end in the next)
+          local function still(z)
+            local a, d, wrapA, wrapD
+            for _, f in ipairs(l.fr) do
+              if f[2] > f[1] and math.abs(f[7] - z) < 1 then
+                if f[1] <= 0 then wrapD = f[2] elseif f[2] >= P then wrapA = f[1] else a, d = f[1], f[2] end
+              end
+            end
+            if wrapA and wrapD then return { a = wrapA, d = P + wrapD } end
+            if wrapD then return { a = 0, d = wrapD } end
+            if wrapA then return { a = wrapA, d = P } end
+            if a then return { a = a, d = d } end
+          end
+          t.Top, t.Bottom = still(l.top.z), still(l.bot.z)
         end
         -- (the car's height through its round: frames { from ms, to ms, height } - still from..to, moving between)
         t.frames = {}
-        for _, f in ipairs(rt.frames or {}) do
-          if type(f) == "table" and f[1] and f[2] and f[7] then t.frames[#t.frames + 1] = { a = f[1], b = f[2], z = f[7] } end
-        end
+        for _, f in ipairs(l.fr) do t.frames[#t.frames + 1] = { a = f[1], b = f[2], z = f[7] } end
         table.sort(t.frames, function(x, y) return x.a < y.a end)
-        if t.Top and t.Bottom then timetables[rt.site] = t end
+        if t.Top and t.Bottom then timetables[l.key] = t end
       end
     end
   end
@@ -783,6 +847,15 @@ end
 -- other) - the shortest of its rides, 4 s when not known
 local rides
 function M.LiftRide(site)
+  -- (a car with its own timetable: from its stops - it leaves one, gets to the other)
+  local tt = M.LiftTimes(site)
+  if tt then
+    local up = ((tt.Top.a - tt.Bottom.d) % tt.P) / 1000
+    local dn = ((tt.Bottom.a - tt.Top.d) % tt.P) / 1000
+    local r = math.min(up, dn)
+    if r > 0 then return r end
+  end
+  if type(site) == "string" then site = site:gsub("#%d+$", "") end       -- (a car of a lift: the lift's)
   if not rides then
     local db = _G.ForeverDB
     if not (db and db.spf and db.spf.Routes) then return 4 end    -- (not loaded yet: asked again later)
@@ -836,7 +909,7 @@ local function viaLift(inst, ax, ay, bx, by, opts)
         if not best or len < best[2] then
           local out = {}
           for _, q in ipairs(p1) do out[#out + 1] = q end
-          out[#out].lift, out[#out].liftDown = c.l.site, c.down
+          out[#out].lift, out[#out].liftDown, out[#out].liftKey = c.l.site, c.down, c.l.key
           out[#out].z = out[#out].z or f.z           -- (the level you get on at)
           for k, q in ipairs(p2) do if k > 1 or (q.x - out[#out].x) ^ 2 + (q.y - out[#out].y) ^ 2 > 1 then out[#out + 1] = q end end
           out.z0 = p1.z0
