@@ -63,7 +63,13 @@ local function samePlace(a, b)
 end
 
 -- ------------------------------------------------------------------ choosing and leading
-local function prio(t) return t.priority or registered[t.source] or PRIORITY[t.source] or 40 end
+-- (a quest you picked yourself - clicked in the quest log, the tracker, on the map: it leads, over a guide's step
+-- (Questicus 60) and your /ways (90); only your own map pin and your corpse come first)
+local FOCUS = 92
+local function prio(t)
+  if t.source == "quest" and P.focusQid and t.data == P.focusQid then return FOCUS end
+  return t.priority or registered[t.source] or PRIORITY[t.source] or 40
+end
 local function pick()
   local best
   for _, t in pairs(targets) do
@@ -179,6 +185,24 @@ function I:GetTarget() return current end
 function I:TargetInfo()
   local t = current
   if not (t and TK:Current()) then return nil end
+  -- (the quest you track in the game: its own objectives, from the game - the heads up shows them, not the
+  -- details of a guide's step left from before)
+  if t.source == "quest" and type(t.data) == "number" then
+    local objs
+    if C_QuestLog and C_QuestLog.GetQuestObjectives then
+      local ok, list = pcall(C_QuestLog.GetQuestObjectives, t.data)
+      if ok and type(list) == "table" then
+        objs = {}
+        for _, o in ipairs(list) do
+          if type(o) == "table" and type(o.text) == "string" and not I.Secret(o.text) and o.text ~= "" then
+            objs[#objs + 1] = (o.finished and "|cff7fdc5a" or "") .. o.text .. (o.finished and "|r" or "")
+          end
+        end
+        if #objs == 0 then objs = nil end
+      end
+    end
+    return { title = t.title, objectives = objs, from = "quest", icon = t.icon }
+  end
   local d = type(t.data) == "table" and t.data or nil
   if not d then return nil end
   return { step = tonumber(d.step), kind = d.type, title = d.title or t.title, text = d.text,
@@ -366,10 +390,13 @@ function P:ReadGame()
   elseif targets.pin and not m then
     I:ClearTarget("pin")
   end
-  -- 2. the quest you are tracking
+  -- 2. the quest you are tracking - the one you picked yourself first (EverArrow's own pin takes the game's focus to
+  -- the pin, so what the game says now may be 0 while your pick still stands)
   local qid = C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID()
   if type(qid) ~= "number" or I.Secret(qid) then qid = 0 end
-  if qid > 0 and not questicusGuides() then
+  if P.focusQid and qid > 0 and qid ~= P.focusQid then P.focusQid = nil end   -- (another quest focused since)
+  if P.focusQid then qid = P.focusQid end
+  if qid > 0 and (P.focusQid or not questicusGuides()) then
     -- its kill / collect spots, one after the other (Objectives.lua); when it has none left - or none at
     -- all - the spot the game itself gives (the hand-in)
     if not (I.Objectives and I.Objectives:Follow(qid)) then
@@ -384,6 +411,32 @@ function P:ReadGame()
   end
 end
 local function readSoon() I.Throttle("eagame", 0.2, function() P:ReadGame() end) end
+-- a quest focused by you, not by the game picking one for you (QuestSuperTracking_*: after accepting / finishing a
+-- quest) or by an addon handing EverArrow its steps: you clicked it - it leads now, and the arrow's words are its
+local function pickedByYou()
+  local st = debugstack and debugstack(3, 12, 0) or ""
+  if type(st) ~= "string" then return true end
+  if st:find("QuestSuperTracking_", 1, true) or st:find("SuperTrackManager", 1, true) then return false end
+  if st:find("AddOns/EverArrow", 1, true) or st:find("AddOns\\EverArrow", 1, true) then return false end
+  if st:find("AddOns/Questicus", 1, true) or st:find("AddOns\\Questicus", 1, true) then return false end
+  return true
+end
+if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID and hooksecurefunc then
+  hooksecurefunc(C_SuperTrack, "SetSuperTrackedQuestID", function(qid)
+    if type(qid) ~= "number" or (I.Secret and I.Secret(qid)) then return end
+    if not pickedByYou() then return end
+    if qid > 0 then
+      P.focusQid = qid
+      -- (the step card / words under the arrow follow at once)
+      if targets.quest and targets.quest.data ~= qid then I:ClearTarget("quest") end
+      if I.Objectives then I.Objectives:Drop() end
+    elseif P.focusQid then
+      P.focusQid = nil                                    -- (you took the focus off it)
+    end
+    readSoon()
+  end)
+end
+I:On("QUEST_REMOVED", function(qid) if P.focusQid and qid == P.focusQid then P.focusQid = nil end end)
 I:On("USER_WAYPOINT_UPDATED", readSoon)
 I:On("SUPER_TRACKING_CHANGED", readSoon)
 I:On("QUEST_POI_UPDATE", function() if targets.quest then I.Throttle("eaquest", 1.5, function() P:ReadGame() end) end end)
