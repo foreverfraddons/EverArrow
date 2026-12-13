@@ -286,17 +286,22 @@ local function otherLeads()
   local E = rawget(_G, "EyeKneed")
   -- (an EyeKneed that hands everything to EverArrow - 1.6.33 on, EverArrow ships with it - puts no pin of its own)
   if E and E.Track and E.Track.Current and E.Track:Current() and not (E.Track.Handed and E.Track:Handed()) then return true end
-  local Q = rawget(_G, "Questicus")
-  local QW = Q and Q.Waypoint
-  if QW and QW.IsOurs then
-    local ok, ours = pcall(QW.IsOurs, QW)
-    if ok and ours then return true end
-  end
   return false
 end
+-- (Questicus has no arrow or navigation of its own since its #271 - it hands EverArrow its steps, your corpse and
+-- your /ways. With nothing handed - no route, a collection-only mode - EverArrow follows the quest you track in the
+-- game. User: yes, follow the tracked quest whenever Questicus isn't giving a step. Only an old Questicus with its
+-- own arrow, not handed over, would still lead by itself.)
 local function questicusGuides()
   local Q = rawget(_G, "Questicus")
-  return Q and Q.Nav ~= nil and Q.Arrow ~= nil      -- a Questicus that still has its own arrow
+  local A = Q and Q.Arrow
+  if not (A and Q.Nav and not Q.Nav.ea) then return false end
+  if A.ceded then return false end
+  if A.EverArrow then
+    local ok, handed = pcall(A.EverArrow)
+    if ok and handed then return false end
+  end
+  return true
 end
 local function userPin()
   local wp = C_Map and C_Map.GetUserWaypoint and C_Map.GetUserWaypoint()

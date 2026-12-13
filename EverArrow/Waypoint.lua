@@ -2,8 +2,8 @@
 -- to, so it shows on the world map, the minimap and in the world (Beacon.lua).
 -- Your own pins win, the way they do in Questicus: a pin you put on the map (or a map link in chat)
 -- while EverArrow is leading you somewhere is left alone; when it's gone, EverArrow's pin comes back.
--- With Questicus installed the pin is handed to it as "one of your own pins", so its route doesn't put
--- its step's pin over EverArrow's, and goes back to its route when EverArrow is done.
+-- (Questicus used to keep its own pin and EverArrow handed it over; since Questicus #271 it has none: EverArrow
+-- puts the pin for its steps like for anything else.)
 local I = EverArrow
 local D = I.Data
 local W = {}
@@ -37,12 +37,6 @@ end
 local function same(m, x, y, m2, x2, y2)
   return m and m == m2 and math.abs(x - x2) < 0.0005 and math.abs(y - y2) < 0.0005
 end
--- Questicus' own pin keeper, when it is running
-local function theirs()
-  local Q = _G.Questicus
-  local QW = Q and Q.Waypoint
-  return (QW and QW.PinUser and QW.Dismiss) and QW or nil
-end
 
 -- is the waypoint on the map the one EverArrow put there?
 function W:IsOurs()
@@ -62,20 +56,9 @@ local function put(pt, label)
   local m0, x0, y0 = current()
   local yours = m0 and same(m0, x0, y0, map, mx, my)
   setAt = { m = map, x = mx, y = my, t = GetTime and GetTime() or 0 }
-  local QW = theirs()
-  local done
-  -- (while Questicus hands its route to EverArrow, the pin is EverArrow's own - not "one of your pins"
-  -- in Questicus, or Questicus' marker would call it "Map pin")
-  local Qq = rawget(_G, "Questicus")
-  local ceded = Qq and Qq.Arrow and Qq.Arrow.EverArrow and select(2, pcall(Qq.Arrow.EverArrow))
-  if QW and not ceded then
-    local ok, res = pcall(QW.PinUser, QW, map, mx, my, label, true)
-    done = ok and res
-  end
-  if not done then
-    done = pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(map, mx, my))
-    if done then track() end
-  end
+  -- (Questicus has no pin keeper of its own any more - #271: EverArrow puts the game's pin itself)
+  local done = pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(map, mx, my))
+  if done then track() end
   -- the game may round the spot or put it on another map: what it shows now is EverArrow's pin
   if done then
     local m2, x2, y2 = current()
@@ -101,15 +84,11 @@ function W:Pin(pt, label)
   return put(pt, label)
 end
 
--- EverArrow is done with it: its own pin goes (yours, or Questicus' route pin, stays)
+-- EverArrow is done with it: its own pin goes (yours stays)
 function W:Clear()
   want = nil
   W.foreign = nil
-  if W:IsOurs() then
-    local QW = theirs()
-    if QW and QW.manual then pcall(QW.Dismiss, QW)            -- back to Questicus' route
-    elseif C_Map and C_Map.ClearUserWaypoint then pcall(C_Map.ClearUserWaypoint) end
-  end
+  if W:IsOurs() and C_Map and C_Map.ClearUserWaypoint then pcall(C_Map.ClearUserWaypoint) end
   setAt = nil
   remember(nil)
 end
