@@ -401,6 +401,9 @@ local function plateRange()
   return rangeVal
 end
 O.PlateRange = plateRange
+O.PlatesOn = function() return platesOn() end
+O.Present = function(src) return present(src) end
+O.KeyOf = keyOf
 -- picking something up / opening it: not the moment to call the spot empty
 local function busy()
   if UnitCastingInfo and UnitCastingInfo("player") then return true end
@@ -474,11 +477,14 @@ local function showMarker(plate)
   end
 end
 O.HideMarker = function() showMarker(nil) end
+O.Busy = function() return busy() end
 -- unit, name, close of the needed creature you are looking at (soft target / target / mouseover first,
 -- else one with its plate up)
 local FIRST = { "softenemy", "target", "mouseover" }
 function O.Sight()
-  if not st or not st.need then return nil end
+  -- (a quest's spots, or a set of spots another addon handed over - Spots.lua, EverArrow:FollowSpots)
+  local sp = I.Spots and I.Spots.State and I.Spots.State()
+  if not ((st and st.need) or (sp and sp.need)) then return nil end
   local t = GetTime and GetTime() or 0
   if t - sight.at < 0.25 then
     if sight.unit then return sight.unit, sight.name, sight.close end
@@ -486,8 +492,11 @@ function O.Sight()
   end
   sight.at, sight.unit, sight.name, sight.close = t, nil, nil, nil
   local tg = I.GetTarget and I:GetTarget()
-  if not (tg and tg.source == "quest" and tg.data == st.qid) then showMarker(nil) return nil end
-  local need = st.need
+  local s
+  if st and st.need and tg and tg.source == "quest" and tg.data == st.qid then s = st
+  elseif sp and sp.need and tg and tg.source == sp.source and tg.data == sp.data then s = sp end
+  if not s then showMarker(nil) return nil end
+  local need = s.need
   local k, u
   for _, fu in ipairs(FIRST) do
     k = liveNeeded(fu, need)
@@ -502,7 +511,7 @@ function O.Sight()
   end
   if not u then showMarker(nil) return nil end
   local c = close(u)
-  sight.unit, sight.name, sight.close = u, st.names[k], c == true or (u == "softenemy") or (u == "target" and c ~= false)
+  sight.unit, sight.name, sight.close = u, s.names[k], c == true or (u == "softenemy") or (u == "target" and c ~= false)
   -- (Questicus' own marks already put a skull / X on its quest mobs: no second one)
   local QQ = rawget(_G, "Questicus")
   local theirs = QQ and QQ.Marks and QQ.db

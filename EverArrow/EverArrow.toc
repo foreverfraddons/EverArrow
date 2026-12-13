@@ -32,4 +32,5 @@ Seed.lua
 Share.lua
 Providers.lua
 Objectives.lua
+Spots.lua
 Host.lua
