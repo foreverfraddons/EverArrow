@@ -188,35 +188,43 @@ local elemOpen
 local function buildArrowOpts()
   local f = window("EverArrowArrowOptions", "Arrow", 300)
   local form = newForm(f, 300)
-  form.head("Shape")
-  f.styles = {}
-  for i = 1, #TK.ARROWS do
-    local b = CreateFrame("Button", nil, f)
-    b:SetSize(42, 42)
-    b:SetPoint("TOPLEFT", 14 + (i - 1) * 46, form.y)
-    b.bg = T.RFill(b, "bg2S")
-    T.Border(b, T.c.line)
-    b.tex = b:CreateTexture(nil, "ARTWORK")
-    b.tex:SetTexture(TK.ArrowArt(i))
-    TK.Point(b.tex, 0, 0, i)
-    b.tex:SetSize(32, 32)
-    b.tex:SetPoint("CENTER")
-    b.tex:SetVertexColor(0.45, 1, 0.4)
-    b:SetScript("OnClick", function() I.db.arrow.style = i; M:ApplyLook(); form.refresh() end)
-    b:SetScript("OnEnter", function(s)
-      GameTooltip:SetOwner(s, "ANCHOR_TOP")
-      GameTooltip:SetText(TK.ARROWS[i], 1, 1, 1)
-      GameTooltip:Show()
-    end)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    f.styles[i] = b
-  end
-  form.updaters[#form.updaters + 1] = function()
-    for i, b in ipairs(f.styles) do
-      T.SetBorderColor(b, T.rgba(((I.db.arrow.style or 1) == i) and T.c.accent or T.c.line))
+  -- (a row of shape buttons: d3 = the 3D looks, else the flat ones; key = the setting it sets)
+  local function shapes(names, d3, key)
+    local row = {}
+    for i = 1, #names do
+      local b = CreateFrame("Button", nil, f)
+      b:SetSize(42, 42)
+      b:SetPoint("TOPLEFT", 14 + (i - 1) * 46, form.y)
+      b.bg = T.RFill(b, "bg2S")
+      T.Border(b, T.c.line)
+      b.tex = b:CreateTexture(nil, "ARTWORK")
+      TK.Point(b.tex, 0, 0, d3, i)
+      b.tex:SetSize(d3 and 38 or 32, d3 and 38 or 32)
+      b.tex:SetPoint("CENTER")
+      b.tex:SetVertexColor(0.45, 1, 0.4)
+      b:SetScript("OnClick", function() I.db.arrow[key] = i; M:ApplyLook(); form.refresh() end)
+      b:SetScript("OnEnter", function(s)
+        GameTooltip:SetOwner(s, "ANCHOR_TOP")
+        GameTooltip:SetText(names[i], 1, 1, 1)
+        GameTooltip:Show()
+      end)
+      b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+      row[i] = b
     end
+    form.updaters[#form.updaters + 1] = function()
+      for i, b in ipairs(row) do
+        T.SetBorderColor(b, T.rgba(((I.db.arrow[key] or 1) == i) and T.c.accent or T.c.line))
+      end
+    end
+    form.y = form.y - 54
+    return row
   end
-  form.y = form.y - 54
+  form.head("3D shape")
+  f.styles3d = shapes(TK.ARROWS3D, true, "style3d")
+  form.dropdown("3D arrow (points up and down)", ONOFF, function() return I.db.arrow.use3d ~= false end, function(id) I.db.arrow.use3d = id; M:ApplyLook() end)
+  form.y = form.y - 4
+  form.head("Flat shape (no height known)")
+  f.styles = shapes(TK.ARROWS, false, "style")
   form.slider("Size", 0.6, 2.5, 0.05, function() return I.db.arrow.scale or 1 end, function(v) I.db.arrow.scale = v end, pct)
   form.dropdown("Show the arrow", ONOFF, function() return I.db.arrow.shown ~= false end, function(id) I.db.arrow.shown = id end)
   form.dropdown("Lock it in place", ONOFF, function() return I.db.arrow.locked == true end, function(id) I.db.arrow.locked = id end)
@@ -230,7 +238,7 @@ local function buildArrowOpts()
   reset:SetPoint("TOPLEFT", 14, form.y)
   reset:SetScript("OnClick", function()
     local a = I.db.arrow
-    a.style, a.side, a.dock, a.scale, a.at, a.shown = 6, "left", nil, 1, nil, true
+    a.style, a.style3d, a.use3d, a.side, a.dock, a.scale, a.at, a.shown = 1, 1, true, "left", nil, 1, nil, true
     I.db.line, I.db.glow = true, true
     M:ApplyLook(); form.refresh()
     if I.Layout and I.Layout.Replace then I.Layout:Replace() end
