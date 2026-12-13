@@ -7,8 +7,8 @@ local ADDON = ...
 local I = {}
 _G.EverArrow = I
 I.name = ADDON or "EverArrow"
-I.version = "0.6.37"
-I.REV = 57
+I.version = "0.6.38"
+I.REV = 58
 I.MEDIA = "Interface\\AddOns\\EverArrow\\Media\\"
 
 -- WoW 12 "secret" values (GUIDs / names in some situations): never touch them as strings
@@ -137,7 +137,7 @@ local DEFAULT_GLOBAL = {
   },
   line = true,             -- the way drawn on the world map and the minimap
   glow = true,             -- light the target up when you're close
-  plates = true,           -- ... by showing friendly name plates while you're close to it (put back after)
+  plates = true,           -- ... by showing its name plate (friendly NPCs only; others' plates hidden; put back after)
   sound = true,
   -- learned in game (this account): who repairs, who sells food / drink, what trainers charge
   -- how it looks (the settings panel, Menu.lua): theme, panel transparency, borders, corners, the

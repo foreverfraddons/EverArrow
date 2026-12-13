@@ -232,6 +232,7 @@ local function buildArrowOpts()
   form.head("With it")
   form.dropdown("Line on the maps", ONOFF, function() return I.db.line ~= false end, function(id) I.db.line = id end)
   form.dropdown("Light the target up", ONOFF, function() return I.db.glow ~= false end, function(id) I.db.glow = id end)
+  form.dropdown("Show the NPC's name plate", ONOFF, function() return I.db.plates ~= false end, function(id) I.db.plates = id; if id == false and TK.PlatesOff then TK.PlatesOff() end end)
   form.dropdown("Skull on quest mobs in view", ONOFF, function() return I.db.mark ~= false end, function(id) I.db.mark = id; if id == false and I.Objectives and I.Objectives.HideMarker then I.Objectives.HideMarker() end end)
   form.y = form.y - 4
   local reset = T.Button(f, "Reset the arrow", 150, 24, true)

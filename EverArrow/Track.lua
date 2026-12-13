@@ -709,12 +709,20 @@ local function updateMinimap(here)
 end
 
 -- ------------------------------------------------------------------ the light on the target
--- Friendly NPCs normally have no name plate. While you're close to the one you're looking for, EverArrow
--- turns friendly name plates on (and puts your setting back when you leave or arrive), finds its plate
--- and puts a pulsing light and an arrow over it.
+-- Friendly NPCs normally have no name plate. The game can't show just one, so while you're close to a
+-- FRIENDLY NPC you're led to (a quest giver, a vendor, a flight master - never a quest mob's spot, never
+-- in an instance) and friendly plates are off, EverArrow turns them on, hides every plate that only
+-- showed because of that (all but the target's), and puts a pulsing light and an arrow over the target's.
+-- If friendly plates are on already (your setting, or your name plate addon's - EllesmereUI's), nothing
+-- is changed or hidden. Your setting is put back when you leave or arrive - only if it is still the
+-- value EverArrow wrote (a name plate addon that set it since keeps its own; user: with EllesmereUI "all
+-- the friendly nameplates will forcefully show randomly").
 local lights = {}               -- plate -> light frame
 local PLATE_CVARS = { "nameplateShowFriends", "nameplateShowFriendlyNPCs" }
 local platesOn, wantPlates
+local changed = {}              -- CVar -> true: turned on by us right now (what shows only because of us)
+local hidden = {}               -- plate -> { [child] = alpha before }: plates hidden by us
+local unhide
 local function setPlates(on)
   wantPlates = on
   if I.InCombat() then return end           -- (these settings can't be changed in a fight: done after it)
@@ -722,21 +730,27 @@ local function setPlates(on)
     local prev = {}
     for _, cv in ipairs(PLATE_CVARS) do
       local v = getc(cv)
-      if v ~= nil then
+      if v ~= nil and v ~= "1" then
         prev[cv] = v
-        if v ~= "1" then setc(cv, "1") end
+        setc(cv, "1")
+        changed[cv] = true
       end
     end
-    I.db.cvarPrev = prev
+    I.db.cvarPrev = next(prev) and prev or nil
     platesOn = true
   elseif not on and (platesOn or I.db.cvarPrev) then
     for cv, v in pairs(I.db.cvarPrev or {}) do
-      if getc(cv) ~= v then setc(cv, v) end
+      -- (still ours: put yours back. Changed by someone else since: theirs stands)
+      if getc(cv) == "1" then setc(cv, v) end
     end
     I.db.cvarPrev = nil
     platesOn = nil
+    for k in pairs(changed) do changed[k] = nil end
+    unhide()
   end
 end
+TK._plates = function() return platesOn, changed, hidden end     -- (tests)
+function TK.PlatesOff() if wantPlates or platesOn then setPlates(false) end end
 local function newLight(plate)
   local f = CreateFrame("Frame", nil, plate)
   f:SetSize(110, 110)
@@ -792,10 +806,61 @@ local function plateFor(unit)
   if not plate or (plate.IsForbidden and plate:IsForbidden()) then return end
   return plate
 end
+-- a plate that shows only because we turned friendly plates on (and isn't the target's): hide it
+local function isFriend(unit)
+  if not UnitCanAttack then return false end
+  local ok, can = pcall(UnitCanAttack, "player", unit)
+  return ok and can == false
+end
+local function canAttack(unit)
+  if not UnitCanAttack then return false end
+  local ok, can = pcall(UnitCanAttack, "player", unit)
+  return ok and can == true
+end
+local function onlyOurs(unit)
+  if not next(changed) then return false end
+  if changed.nameplateShowFriends then return true end          -- (players and NPCs alike were off)
+  if not changed.nameplateShowFriendlyNPCs then return false end
+  local ok, pl = pcall(UnitIsPlayer, unit)
+  return ok and pl == false
+end
+local function hidePlate(plate)
+  local h = hidden[plate]
+  if not h then h = {}; hidden[plate] = h end
+  for _, ch in ipairs({ plate:GetChildren() }) do
+    if ch ~= lights[plate] then
+      if h[ch] == nil then h[ch] = ch:GetAlpha() end
+      if ch:GetAlpha() ~= 0 then ch:SetAlpha(0) end
+    end
+  end
+end
+local function showPlate(plate)
+  local h = hidden[plate]
+  if not h then return end
+  hidden[plate] = nil
+  for ch, a in pairs(h) do pcall(ch.SetAlpha, ch, a) end
+end
+unhide = function() for plate in pairs(hidden) do showPlate(plate) end end
 local function lightUnit(unit)
   local plate = plateFor(unit)
   if not plate then return end
+  -- (the target turns out to be one you can attack - a neutral beast is "friendly to both" in the data:
+  -- no friendly plates for it)
+  if platesOn and aim and not aim.noPlates and aim.key and canAttack(unit) and I.UnitKey(unit) == aim.key then
+    aim.noPlates = true
+    setPlates(false)
+  end
   local on = I.db.glow and unitIsAim(unit)
+  if not on and platesOn and isFriend(unit) and onlyOurs(unit) then pcall(hidePlate, plate)
+  else showPlate(plate) end
+  if on and next(hidden) then
+    -- (name plate addons pool their frames: one we hid under another plate may be on this one now)
+    for _, ch in ipairs({ plate:GetChildren() }) do
+      for p2, h in pairs(hidden) do
+        if p2 ~= plate and h[ch] ~= nil then pcall(ch.SetAlpha, ch, h[ch]); h[ch] = nil end
+      end
+    end
+  end
   local l = lights[plate]
   if not on then if l then l:Hide() end return end
   if not l then l = newLight(plate); lights[plate] = l end
@@ -808,23 +873,46 @@ local function lightUnit(unit)
 end
 local function relight()
   for plate, l in pairs(lights) do l:Hide() end
-  if not (aim and C_NamePlate and C_NamePlate.GetNamePlates) then return end
+  if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
+  if not aim and not next(hidden) then return end
   for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
     local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
     if unit then lightUnit(unit) end
   end
 end
-I:On("NAME_PLATE_UNIT_ADDED", function(unit) if aim then lightUnit(unit) end end)
+-- (a name plate addon may show its frames again: kept hidden)
+local function keepHidden()
+  for plate in pairs(hidden) do pcall(hidePlate, plate) end
+end
+-- the NPC you're led to is one to light up: a creature friendly to you, outside instances
+local function friendlyAim(a)
+  if not (a and a.key and a.key:sub(1, 1) == "c") or a.noPlates then return false end
+  if IsInInstance then
+    local ok, inside = pcall(IsInInstance)
+    if ok and inside then return false end             -- (friendly plates are locked away in instances)
+  end
+  local id = tonumber(a.key:sub(2))
+  local f = id and D.Faction and D:Faction(id)
+  local me = I.player and I.player.faction
+  return type(f) == "string" and me ~= nil and f:find(me, 1, true) ~= nil
+end
+I:On("NAME_PLATE_UNIT_ADDED", function(unit)
+  if not (aim or platesOn) then return end
+  lightUnit(unit)
+  -- (a name plate addon shows its frames in its own hook for this, maybe after ours: again next frame)
+  if platesOn then I.After(0, function() if platesOn then lightUnit(unit) end end) end
+end)
 I:On("NAME_PLATE_UNIT_REMOVED", function(unit)
   local plate = plateFor(unit)
   if plate and lights[plate] then lights[plate]:Hide() end
+  if plate then showPlate(plate) end
 end)
 I:On("IN_TARGET_INFO", function() if arrow and aim then pcall(updateArrow, D:PlayerPos()) end end)
 I:On("PLAYER_REGEN_ENABLED", function() if wantPlates ~= nil and wantPlates ~= (platesOn or false) then setPlates(wantPlates) end end)
 -- (left on by a crash or a log out while close to a target: put back)
 I:On("IN_READY", function() if I.db.cvarPrev then platesOn = true; setPlates(false) end end)
 I:On("PLAYER_LOGOUT", function()
-  for cv, v in pairs(I.db and I.db.cvarPrev or {}) do setc(cv, v) end
+  for cv, v in pairs(I.db and I.db.cvarPrev or {}) do if getc(cv) == "1" then setc(cv, v) end end
   if I.db then I.db.cvarPrev = nil end
 end)
 
@@ -971,17 +1059,20 @@ driver:SetScript("OnUpdate", function(_, el)
   local here = D:PlayerPos()
   updateArrow(here)
   updateSpark(here)
+  if next(hidden) then keepHidden() end
   if slow < 0.1 then return end
   slow = 0
   updateMinimap(here)
   if WorldMapFrame and WorldMapFrame:IsShown() then I.Throttle("wmtick", 0.75, function() TK:RefreshMap() end) end
-  if not here or here.i ~= aim.pt.i then return end
+  -- (off its map - a hearth, a portal, a dungeon: friendly plates go back off)
+  if not here or here.i ~= aim.pt.i then if wantPlates then setPlates(false) end return end
   local d = D.Dist(here, aim.pt)
   -- close: friendly name plates on so the target's can be lit
-  if aim.key and aim.key:sub(1, 1) == "c" and I.db.glow and I.db.plates then
+  if I.db.glow and I.db.plates ~= false and friendlyAim(aim) then
     if d < 45 and not wantPlates then setPlates(true); I.After(0.5, relight)
     elseif d > 70 and wantPlates then setPlates(false) end
-  end
+  elseif wantPlates then setPlates(false) end
+
   -- (right above or below it on another floor isn't there yet: Floors.lua)
   if d <= (aim.radius or ARRIVE) and not I.OnTaxi() and not (I.Floors and I.Floors.Elsewhere(here, aim.pt)) then reached("near") end
 end)
