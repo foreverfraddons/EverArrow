@@ -195,7 +195,9 @@ end
 
 -- ------------------------------------------------------------------ leading there and back
 local function startTo(s, why)
-  going = { id = s.id, name = s.name, kind = s.kind, pt = { i = s.i, x = s.x, y = s.y }, key = spotKey(s.i, s.x, s.y), at = now(), why = why }
+  -- (its height when you gathered there before: the node's floor - Heights.lua)
+  local fz = I.Heights and I.Heights.At("o" .. s.id, s, 6) or nil
+  going = { id = s.id, name = s.name, kind = s.kind, pt = { i = s.i, x = s.x, y = s.y, z = fz, fz = fz }, key = spotKey(s.i, s.x, s.y), at = now(), why = why }
   I:SetTarget({ source = SRC, priority = PRIO, pt = going.pt, title = s.name, key = "o" .. s.id, mode = "waypoint", quiet = true, stay = true,
     data = { gather = true, id = s.id, kind = s.kind }, icon = s.kind == "ore" and 136248 or 136246 })
   I:Fire("IN_GATHER", "going", going)

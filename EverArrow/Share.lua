@@ -1,7 +1,8 @@
 -- EverArrow data: everything drawn and learned for the pathing lives in EverArrowCollect (account):
 --   walls, fpath (hand-drawn ways), zbord (zone outlines redrawn), zcross / zcrossDel (zone crossings),
 --   avoid, pathk, trail (learned from your walks), ftime (flight times you flew),
---   floors / links (places with several levels and the stairs between them: Floors.lua).
+--   floors / links (places with several levels and the stairs between them: Floors.lua),
+--   hz (where you stood and how high, interacting with an NPC / object: Heights.lua).
 -- 1. Brought over once and kept topped up from where it was drawn before: Questicus (QuesticusCollect),
 --    EyeKneed (EyeKneedCollect, IneedCollect) and the seed shipped with EverArrow. Nothing is lost: the
 --    newest copy of a wall wins, everything else is added.
@@ -10,7 +11,7 @@ local I = EverArrow
 local S = {}
 I.Share = S
 
-local KEYS = { "walls", "fpath", "zbord", "zcross", "zcrossDel", "avoid", "pathk", "trail", "ftime", "floors", "links", "resp" }
+local KEYS = { "walls", "fpath", "zbord", "zcross", "zcrossDel", "avoid", "pathk", "trail", "ftime", "floors", "links", "resp", "hz" }
 S.KEYS = KEYS
 
 local function copy(v)

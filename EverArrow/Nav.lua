@@ -1675,6 +1675,32 @@ function N.Z(here)
   if z then return z, "floor" end
   return nil, "which floor isn't known yet (walk a few yards)"
 end
+-- your height right now, for a record (Heights.lua): N.Z, and when the floor isn't being followed just now
+-- (no target, away from lifts), one follow on the spot first. Only a height the walking map is sure of.
+-- (a floor followed a while ago is not taken as yours: walked up and down the stairs meanwhile with nothing
+-- following, it would still say the other floor - so it's found again from scratch, which answers only when it's
+-- sure: one floor there, or the floors told apart.)
+function N.HeightNow(here)
+  here = here or (D.PlayerPos and D:PlayerPos())
+  if not here then return nil, "no position" end
+  if Q.Mesh and Q.Mesh.Has and not Q.Mesh.Has(here.i) then return nil, "no walking map here" end
+  local now = GetTime and GetTime() or 0
+  if fol and (fol.i ~= here.i or now - (fol.seen or 0) > 1.5) and not fol.car then
+    fol = nil
+    gapHad = nil
+  end
+  local z, why = N.Z(here)
+  if z then return z, why end
+  if why == "not followed right now" or why == "no walking map here" or (type(why) == "string" and why:find("which floor", 1, true)) then
+    -- (in a fight no tile is unpacked for it on this frame - a looting hitch: no height then)
+    local fight = Q.InCombat and Q.InCombat()
+    if Q.Mesh and fight then Q.Mesh.noSync = true end
+    pcall(followFloor, here)
+    if Q.Mesh then Q.Mesh.noSync = false end
+    return N.Z(here)
+  end
+  return nil, why
+end
 -- which way your height is going: "up", "down" or "level" (over the last half second or so)
 local zHist = {}
 function N.ZTrend(here)
@@ -1793,7 +1819,7 @@ N.SetFloor = function(here, z)   -- (tests: you are on the floor nearest z here)
     if not bd or d < bd then best, bd = c, d end
   end
   local hz = best and (Mh.HeightAt(best[2], best[3], here.x, here.y))
-  fol = best and { i = here.i, x = here.x, y = here.y, set = { { best[1], best[2], best[3] } }, z = hz, sz = hz, lastZ = hz } or nil
+  fol = best and { i = here.i, x = here.x, y = here.y, set = { { best[1], best[2], best[3] } }, z = hz, sz = hz, lastZ = hz, seen = GetTime and GetTime() or 0 } or nil
 end
 
 function N:Route(here, to)

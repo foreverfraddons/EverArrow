@@ -43,18 +43,33 @@ end
 local function pointOf(t)
   if type(t) ~= "table" then return nil end
   if type(t.pt) == "table" and t.pt.i and t.pt.x and t.pt.y then
+    -- (written into the caller's own point, as always: an addon that routes with it afterwards (EverArrow:Route)
+    -- gets the floor too)
     local p = t.pt
     -- (fz: the height of the floor it is on, when known - a caller's z, or a map under the ground)
+    -- (the height you stood at reaching this NPC / object before, recorded where you interacted with it -
+    -- Heights.lua: exact, so its floor is searched for straight away, ahead of the spawn's and a map's guess)
+    if p.z == nil and t.z == nil and I.Heights and t.key then p.z = I.Heights.At(t.key, p) end
     if p.fz == nil then p.fz = tonumber(p.z or t.z) or hintOf(p.m) end
     return p
   end
-  if t.i and t.wx and t.wy then return { i = t.i, x = t.wx, y = t.wy, fz = tonumber(t.wz or t.z) } end
+  local function heard(pt) return I.Heights and t.key and I.Heights.At(t.key, pt) or nil end
+  if t.i and t.wx and t.wy then
+    local p = { i = t.i, x = t.wx, y = t.wy }
+    local hz = not (t.wz or t.z) and heard(p) or nil
+    p.z = hz
+    p.fz = tonumber(t.wz or t.z) or hz
+    return p
+  end
   local map, x, y = t.map or t.mapID or t.m, t.x, t.y
   if type(map) ~= "number" or type(x) ~= "number" or type(y) ~= "number" then return nil end
   if x > 1 or y > 1 then x, y = x / 100, y / 100 end
   local inst, wx, wy = D:WorldPos(map, x, y)
   if not inst then return nil end
-  return { i = inst, x = wx, y = wy, m = map, mx = x, my = y, fz = hintOf(map) }
+  local p = { i = inst, x = wx, y = wy, m = map, mx = x, my = y }
+  p.z = heard(p)
+  p.fz = p.z or hintOf(map)
+  return p
 end
 P.PointOf = pointOf
 
