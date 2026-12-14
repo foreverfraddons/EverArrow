@@ -461,7 +461,44 @@ if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID and hooksecurefunc then
     readSoon()
   end)
 end
-I:On("QUEST_REMOVED", function(qid) if P.focusQid and qid == P.focusQid then P.focusQid = nil end end)
+I:On("QUEST_REMOVED", function(qid)
+  -- (the focused quest handed in / dropped: the focus goes, and who leads is decided again at once)
+  if P.focusQid and qid == P.focusQid then
+    P.focusQid = nil
+    if targets.quest and targets.quest.data == qid then I:ClearTarget("quest") else P:Refresh() end
+  end
+end)
+
+-- a quest you focused through another addon - clicking its pin on the minimap or the map (Questicus; user: "make
+-- it so I can get set focus on a quest by clicking it on the minimap ... and map"): the same as picking it in the
+-- quest log - it leads, over a guide's step (FOCUS 92), with its own name and objectives. The same quest again:
+-- the focus comes off. Only quests in your log (-> true); for one you can pick up, lead to its giver instead.
+function I:FocusQuest(qid)
+  qid = tonumber(qid)
+  if not qid or qid <= 0 then return false end
+  if P.focusQid == qid then
+    P.focusQid = nil
+    -- (the game's own focus comes off too, or the tracked-quest reader leads to it again)
+    if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then pcall(C_SuperTrack.SetSuperTrackedQuestID, 0) end
+    if targets.quest and targets.quest.data == qid then I:ClearTarget("quest") end
+    readSoon()
+    return true
+  end
+  local inLog = true
+  if C_QuestLog and C_QuestLog.GetLogIndexForQuestID then
+    local ok, idx = pcall(C_QuestLog.GetLogIndexForQuestID, qid)
+    inLog = ok and idx ~= nil and idx ~= 0
+  end
+  if not inLog then return false end
+  P.focusQid = qid
+  -- (the game's own focus too: its quest tracker and map show it - EverArrow's own call isn't taken as a new pick)
+  if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then pcall(C_SuperTrack.SetSuperTrackedQuestID, qid) end
+  if targets.quest and targets.quest.data ~= qid then I:ClearTarget("quest") end
+  if I.Objectives then I.Objectives:Drop() end
+  readSoon()
+  return true
+end
+function I:FocusedQuest() return P.focusQid end
 I:On("USER_WAYPOINT_UPDATED", readSoon)
 I:On("SUPER_TRACKING_CHANGED", readSoon)
 I:On("QUEST_POI_UPDATE", function() if targets.quest then I.Throttle("eaquest", 1.5, function() P:ReadGame() end) end end)
