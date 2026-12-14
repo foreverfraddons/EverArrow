@@ -819,6 +819,11 @@ local function canAttack(unit)
 end
 local function onlyOurs(unit)
   if not next(changed) then return false end
+  -- (an object - a herb, a vein the highlights light: its plate is the game's soft target, not ours to hide)
+  if UnitIsGameObject then
+    local okO, obj = pcall(UnitIsGameObject, unit)
+    if okO and obj == true then return false end
+  end
   if changed.nameplateShowFriends then return true end          -- (players and NPCs alike were off)
   if not changed.nameplateShowFriendlyNPCs then return false end
   local ok, pl = pcall(UnitIsPlayer, unit)

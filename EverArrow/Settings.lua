@@ -409,6 +409,14 @@ local function buildSettings()
   stop:SetPoint("LEFT", again, "RIGHT", 12, 0)
   stop:SetScript("OnClick", function() if I.StopLeading then I:StopLeading() end end)
   form.y = form.y - 32
+  -- (taken over from Questicus - request R-4: its Options > Highlights page)
+  form.head("Highlights")
+  form.dropdown("Highlights on", ONOFF, function() return I.Glow.cfg().on end, function(id) I.Glow.SetOn(id) end)
+  local hl = T.Button(f, "Highlight settings", 272, 24, true)
+  hl:SetPoint("TOPLEFT", 14, form.y)
+  hl.tip = "Effects, colours, what lights up and when (also /everarrow glow)."
+  hl:SetScript("OnClick", function() f:Hide(); I.Glow.ShowSettings(true) end)
+  form.y = form.y - 32
   form.head("Heads up")
   hudForm(form, function() I.HeadsUp:Refresh() end)
   local move = T.Button(f, "Move it (layout)", 130, 24, true)

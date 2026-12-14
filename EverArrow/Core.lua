@@ -7,8 +7,8 @@ local ADDON = ...
 local I = {}
 _G.EverArrow = I
 I.name = ADDON or "EverArrow"
-I.version = "0.6.40"
-I.REV = 60
+I.version = "0.6.41"
+I.REV = 61
 I.MEDIA = "Interface\\AddOns\\EverArrow\\Media\\"
 
 -- WoW 12 "secret" values (GUIDs / names in some situations): never touch them as strings
@@ -103,9 +103,12 @@ end
 
 -- text: English as written. I.L["phrase"] / I.L("format %s", ...) - the shape Questicus' code expects,
 -- so a language pack can slot in later.
+-- (translations: I.AddPhrases(t) with ["English"] = "translation" - Highlights' phrases, HighlightsLocale.lua)
+local PHRASES = {}
+function I.AddPhrases(t) for k, v in pairs(t) do if type(v) == "string" and v ~= "" then PHRASES[k] = v end end end
 I.L = setmetatable({}, {
-  __index = function(_, k) return k end,
-  __call = function(_, fmt, ...) return select("#", ...) > 0 and fmt:format(...) or fmt end,
+  __index = function(_, k) return PHRASES[k] or k end,
+  __call = function(_, fmt, ...) fmt = PHRASES[fmt] or fmt; return select("#", ...) > 0 and fmt:format(...) or fmt end,
 })
 
 -- ------------------------------------------------------------------ saved variables

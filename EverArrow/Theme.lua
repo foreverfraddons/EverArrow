@@ -213,7 +213,7 @@ function T.Button(parent, text, w, h, solid)
     s.label:SetTextColor(rgba(T.c.text))
     if s.tip then
       GameTooltip:SetOwner(s, "ANCHOR_TOP")
-      GameTooltip:SetText(s.tip, 1, 1, 1, 1, true)
+      GameTooltip:SetText(I.L[s.tip], 1, 1, 1, 1, true)
       GameTooltip:Show()
     end
   end)
@@ -242,6 +242,104 @@ end
 function T.SaveSpot(f)
   local p, _, _, x, y = f:GetPoint()
   return { p, x, y }
+end
+
+-- ------------------------------------------------------------------ from Questicus' theme (the Highlights window)
+-- a movable window with a title bar and a close button; saved position in store.at = { point, x, y }
+function T.Window(name, w, h, title, store)
+  local f = CreateFrame("Frame", name, UIParent)
+  f:SetSize(w, h)
+  f:SetFrameStrata("MEDIUM")
+  f:SetClampedToScreen(true)
+  f:EnableMouse(true)
+  f:SetMovable(true)
+  T.Panel(f, true)
+  local bar = CreateFrame("Frame", nil, f)
+  bar:SetPoint("TOPLEFT"); bar:SetPoint("TOPRIGHT"); bar:SetHeight(26)
+  local acc = bar:CreateTexture(nil, "OVERLAY")
+  acc:SetTexture(WHITE); acc:SetVertexColor(rgba(T.c.line)); acc:SetHeight(1)
+  acc:SetPoint("BOTTOMLEFT", 6, 0); acc:SetPoint("BOTTOMRIGHT", -6, 0)
+  f.title = T.Text(bar, 13, T.c.gold)
+  f.title:SetPoint("LEFT", 12, 0)
+  f.title:SetText(I.L[title or ""])
+  f.bar = bar
+  bar:EnableMouse(true)
+  bar:RegisterForDrag("LeftButton")
+  bar:SetScript("OnDragStart", function() if not (store and store.locked) then f:StartMoving() end end)
+  bar:SetScript("OnDragStop", function()
+    f:StopMovingOrSizing()
+    if store then
+      local p, _, _, x, y = f:GetPoint()
+      store.at = { p, x, y }
+    end
+  end)
+  local close = CreateFrame("Button", nil, bar)
+  close:SetSize(20, 20)
+  close.icon = close:CreateTexture(nil, "ARTWORK")
+  close.icon:SetSize(12, 12); close.icon:SetPoint("CENTER")
+  close.icon:SetTexture(I.MEDIA .. "i_close"); close.icon:SetVertexColor(rgba(T.c.dim))
+  close:SetPoint("RIGHT", -6, 0)
+  close:SetScript("OnEnter", function(c) c.icon:SetVertexColor(rgba(T.c.gold)) end)
+  close:SetScript("OnLeave", function(c) c.icon:SetVertexColor(rgba(T.c.dim)) end)
+  close:SetScript("OnClick", function() f:Hide() end)
+  f.close = close
+  if store and store.at then f:SetPoint(store.at[1], UIParent, store.at[1], store.at[2], store.at[3])
+  else f:SetPoint("CENTER") end
+  if name and UISpecialFrames then table.insert(UISpecialFrames, name) end
+  return f
+end
+
+-- a tick box with its label; get / set read and write the setting
+function T.Check(parent, text, get, set, tip)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(260, 20)
+  local box = CreateFrame("Frame", nil, b)
+  box:SetSize(14, 14); box:SetPoint("LEFT", 0, 0)
+  T.RFill(box, { T.c.bg[1] * 0.6, T.c.bg[2] * 0.6, T.c.bg[3] * 0.6, 1 }, 4)
+  T.Border(box, T.c.line, 4)
+  local tick = T.RFill(box, T.c.accent, 3, "OVERLAY", 0, 3)
+  b.label = T.Text(b, 12)
+  b.label:SetPoint("LEFT", box, "RIGHT", 8, 0)
+  b.label:SetText(I.L[text])
+  b.tip = tip
+  function b:Refresh() tick:SetShown(get() and true or false) end
+  b:SetScript("OnClick", function(c) set(not get()); c:Refresh() end)
+  b:SetScript("OnEnter", function(c)
+    if c.tip then
+      GameTooltip:SetOwner(c, "ANCHOR_RIGHT")
+      GameTooltip:SetText(I.L[c.tip], 1, 1, 1, 1, true)
+      GameTooltip:Show()
+    end
+  end)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  b:Refresh()
+  return b
+end
+
+-- a row of options, one of them on: opts = { { value, label, tip }, ... }
+function T.Segments(parent, opts, get, set, w)
+  local f = CreateFrame("Frame", nil, parent)
+  local bw = w or 96
+  f:SetSize(bw * #opts + 4 * (#opts - 1), 24)
+  f.buttons = {}
+  local function refresh()
+    for _, b in ipairs(f.buttons) do
+      local on = get() == b.value
+      local a, p2 = T.c.accent, T.c.bg2
+      if on then b.bg:SetVertexColor(a[1] * 0.45, a[2] * 0.45, a[3] * 0.45, 1) else b.bg:SetVertexColor(p2[1], p2[2], p2[3], 1) end
+      b.label:SetTextColor(on and 1 or 0.8, on and 1 or 0.82, on and 1 or 0.86)
+    end
+  end
+  for i, o in ipairs(opts) do
+    local b = T.Button(f, I.L[o[2]], bw, 24)
+    b:SetPoint("LEFT", (i - 1) * (bw + 4), 0)
+    b.value, b.tip = o[1], o[3] and I.L[o[3]]
+    b:SetScript("OnClick", function() set(o[1]); refresh() end)
+    f.buttons[i] = b
+  end
+  f.Refresh = refresh
+  refresh()
+  return f
 end
 
 -- the saved look, once the saved settings are there

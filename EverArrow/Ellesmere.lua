@@ -72,7 +72,20 @@ pages["Heads up"] = function(parent, y)
   y = y - row(w.WideButton, w, parent, "Reset the heads up", y, function() h.scale, h.at = 1, nil; H:Refresh() end)
   return math.abs(y)
 end
-local PAGE_ORDER = { "Arrow", "Heads up" }
+-- (the page Questicus had in EllesmereUI's window: Highlights are EverArrow's now - request R-4)
+pages.Highlights = function(parent, y)
+  local w, G = W(), I.Glow
+  local L = I.L
+  y = y - row(w.SectionHeader, w, parent, L["Highlights"], y)
+  y = y - row(w.Toggle, w, parent, L["Highlights on"], y, function() return G.cfg().on end, function(v) G.SetOn(v) end)
+  y = y - row(w.Slider, w, parent, L["Fade out when this close"], y, 0, 10, 0.5,
+    function() return G.cfg().fadeNear or 2 end, function(v) G.cfg().fadeNear = v end)
+  y = y - row(w.Slider, w, parent, L["Fade in from"], y, 0, 40, 1,
+    function() return G.cfg().fadeFar or 0 end, function(v) G.cfg().fadeFar = v end)
+  y = y - row(w.WideButton, w, parent, L["All highlight settings"], y, function() G.ShowSettings() end)
+  return math.abs(y)
+end
+local PAGE_ORDER = { "Arrow", "Heads up", "Highlights" }
 function E.RegisterPlugin()
   local e = EUI()
   if E.plugin ~= nil or not (e and e.RegisterPlugin) then return end
@@ -80,7 +93,7 @@ function E.RegisterPlugin()
     label = "EverArrow",
     modules = { {
       key = "EverArrow", title = "EverArrow",
-      description = "One pathfinding arrow for every target: the arrow, the heads up and where they sit.",
+      description = "One pathfinding arrow for every target: the arrow, the heads up and where they sit, and the highlights on ore, herbs and quest objects.",
       pages = PAGE_ORDER,
       buildPage = function(name, parent, yOffset)
         local fn = pages[name]
