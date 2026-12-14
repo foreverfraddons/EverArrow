@@ -144,6 +144,7 @@ end
 -- how far a point is off the way, and how far along the way its nearest place is
 local function offWay(pts, x, y)
   local best, along, run = math.huge, 0, 0
+  local bx, by
   for k = 1, #pts - 1 do
     local a, b = pts[k], pts[k + 1]
     local dx, dy = b.x - a.x, b.y - a.y
@@ -152,10 +153,10 @@ local function offWay(pts, x, y)
     local px, py = a.x + dx * t, a.y + dy * t
     local d = math.sqrt((x - px) ^ 2 + (y - py) ^ 2)
     local l = math.sqrt(l2)
-    if d < best then best, along = d, run + l * t end
+    if d < best then best, along, bx, by = d, run + l * t, px, py end
     run = run + l
   end
-  return best, along
+  return best, along, bx, by
 end
 GA.OffWay = offWay
 
@@ -177,13 +178,14 @@ function GA.Pick(here, to)
       if c then
         for j = 1, #c - 2, 3 do
           local x, y, id = c[j], c[j + 1], c[j + 2]
-          local off, along = offWay(pts, x, y)
+          local off, along, wx, wy = offWay(pts, x, y)
           -- (never back the way you came: a spot behind you - nearest the way at your own feet, but off it)
           local behind = along < 1 and off > 10
-          if off <= det and not behind and (GA.cool[spotKey(here.i, x, y)] or 0) <= t then
+          -- (one the way already passes within sight of needs no bend: it's checked as you go by)
+          if off <= det and off > GA.SeeRange() and not behind and (GA.cool[spotKey(here.i, x, y)] or 0) <= t then
             -- the next one coming up first; one well off the way counts as further along
             local score = along + off * 2
-            if not bestScore or score < bestScore then best, bestScore = { i = here.i, x = x, y = y, id = id, off = off, along = along }, score end
+            if not bestScore or score < bestScore then best, bestScore = { i = here.i, x = x, y = y, id = id, off = off, along = along, wx = wx, wy = wy }, score end
           end
         end
       end
@@ -194,14 +196,43 @@ function GA.Pick(here, to)
 end
 
 -- ------------------------------------------------------------------ leading there and back
-local function startTo(s, why)
+-- Two ways (user: "it is marking herbs they aren't actually there, only route ridrectly to a herb if the herb can be
+-- seen otherwise just route near know location on the way to objectives"):
+--   "near": a spot ForeverDB knows, nothing seen there yet - the way only bends past it, close enough for the game
+--     to pick a node there (SeeRange). The arrow keeps your step's words, no pin, no herb named. Nothing there as
+--     you pass: the spot waits, on with the step.
+--   "seen": a node the game picked (Highlights' soft target) - straight to it, named, with its pin, until gathered.
+local GATHERED, EMPTY, GAVEUP = 300, 600, 300
+-- how close you need to come for the game to pick a node (Highlights' range; the client stops near 15 yd)
+function GA.SeeRange()
+  local r = I.Glow and I.Glow.cfg and tonumber(I.Glow.cfg().range) or 15
+  return math.max(6, math.min(15, r) - 4)
+end
+
+local function seenTo(s)
   -- (its height when you gathered there before: the node's floor - Heights.lua)
   local fz = I.Heights and I.Heights.At("o" .. s.id, s, 6) or nil
-  going = { id = s.id, name = s.name, kind = s.kind, pt = { i = s.i, x = s.x, y = s.y, z = fz, fz = fz }, key = spotKey(s.i, s.x, s.y), at = now(), why = why }
+  going = { mode = "seen", id = s.id, name = s.name, kind = s.kind, pt = { i = s.i, x = s.x, y = s.y, z = fz, fz = fz },
+    spot = { i = s.i, x = s.x, y = s.y }, key = spotKey(s.i, s.x, s.y), at = now(), seen = now(), why = "seen" }
   I:SetTarget({ source = SRC, priority = PRIO, pt = going.pt, title = s.name, key = "o" .. s.id, mode = "waypoint", quiet = true, stay = true,
     data = { gather = true, id = s.id, kind = s.kind }, icon = s.kind == "ore" and 136248 or 136246 })
   I:Fire("IN_GATHER", "going", going)
 end
+local function nearTo(s, cur)
+  -- the bend's point: from the way's nearest place toward the spot, stopping SeeRange short of it
+  local see = GA.SeeRange()
+  local dx, dy = (s.wx or s.x) - s.x, (s.wy or s.y) - s.y
+  local l = math.sqrt(dx * dx + dy * dy)
+  local px, py = s.x, s.y
+  if l > 0.01 then px, py = s.x + dx / l * math.min(see, l), s.y + dy / l * math.min(see, l) end
+  going = { mode = "near", id = s.id, name = s.name, kind = s.kind, pt = { i = s.i, x = px, y = py },
+    spot = { i = s.i, x = s.x, y = s.y }, key = spotKey(s.i, s.x, s.y), at = now(), why = "near the way" }
+  -- (the step's own words and details - the heads up keeps showing the step, its number and objectives)
+  I:SetTarget({ source = SRC, priority = PRIO, pt = going.pt, title = cur and cur.title or "On the way", mode = "waypoint",
+    quiet = true, stay = true, nopin = true, data = cur and cur.data or nil, icon = cur and cur.icon or nil })
+  I:Fire("IN_GATHER", "passing", going)
+end
+GA.SeenTo, GA.NearTo = seenTo, nearTo
 -- the detour is over: back to the step. how long the spot waits: gathered = its respawn, empty = longer
 function GA.Done(why, coolFor)
   if not going then return end
@@ -212,7 +243,6 @@ function GA.Done(why, coolFor)
   I:ClearTarget(SRC)
   I:Fire("IN_GATHER", why or "done", g)
 end
-local GATHERED, EMPTY, GAVEUP = 300, 600, 300
 
 -- the node in front of you, if it's one of yours: its object id (and the light's state)
 local function inFront()
@@ -240,6 +270,74 @@ local function canGo()
   return true
 end
 
+-- the known spots of `id` (or of any wanted node when id is nil) within r yd of you: nearest first
+local function spotsBy(here, r, id)
+  local cells = gridFor(here.i)
+  local out = {}
+  local wanted = GA.Wanted()
+  for cx = math.floor((here.x - r) / CELL), math.floor((here.x + r) / CELL) do
+    for cy = math.floor((here.y - r) / CELL), math.floor((here.y + r) / CELL) do
+      local c = cells[cx * 100000 + cy]
+      for j = 1, c and #c - 2 or 0, 3 do
+        if (not id or c[j + 2] == id) and wanted[c[j + 2]] then
+          local dd = math.sqrt((c[j] - here.x) ^ 2 + (c[j + 1] - here.y) ^ 2)
+          if dd <= r then out[#out + 1] = { i = here.i, x = c[j], y = c[j + 1], id = c[j + 2], d = dd } end
+        end
+      end
+    end
+  end
+  table.sort(out, function(a, b) return a.d < b.d end)
+  return out
+end
+GA.SpotsBy = spotsBy
+
+-- a node the game picked right by you: to it, at its known spot (nil when it isn't at one we know)
+local function seenNode(here)
+  local id = inFront()
+  if not id then return end
+  for _, sp in ipairs(spotsBy(here, 20, id)) do
+    if (GA.cool[spotKey(sp.i, sp.x, sp.y)] or 0) <= now() or (going and going.key == spotKey(sp.i, sp.x, sp.y)) then
+      local w = GA.Wanted()[id]
+      sp.name, sp.kind = w.name, w.kind
+      return sp
+    end
+  end
+end
+
+-- "nothing there" can only be told when the game picked NOTHING, looking all around: it picks one thing at a
+-- time (a closer mailbox, chest, NPC or a node you don't want hides a herb), and with Highlights set to look
+-- ahead / in front a herb beside you is never picked. Anything else: not known - the spot isn't marked empty.
+local function nothingPicked()
+  local G = I.Glow
+  if not (G and G.Find and G.cfg) then return false end
+  if (tonumber(G.cfg().arc) or 2) ~= 2 then return false end
+  local okF, found = pcall(G.Find)
+  return okF and not found
+end
+GA.NothingPicked = nothingPicked
+local PASSED = 300                      -- a spot walked past with nothing there waits this long
+
+-- spots you've come within sight of with nothing picked there: they wait (the game would have picked a node)
+local passing = {}                      -- spot key -> since when you've been in sight of it
+local function passBy(here)
+  local see = GA.SeeRange()
+  local t = now()
+  local inSight = {}
+  for _, sp in ipairs(spotsBy(here, see - 2)) do
+    local k = spotKey(sp.i, sp.x, sp.y)
+    if (GA.cool[k] or 0) <= t then
+      inSight[k] = true
+      if nothingPicked() then
+        passing[k] = passing[k] or t
+        if t - passing[k] >= 1.5 then GA.cool[k] = t + PASSED; passing[k] = nil end
+      else
+        passing[k] = nil
+      end
+    end
+  end
+  for k in pairs(passing) do if not inSight[k] then passing[k] = nil end end
+end
+
 local acc = 0
 function GA.Tick()
   local here = D:PlayerPos()
@@ -250,50 +348,48 @@ function GA.Tick()
     if not seeing() then return GA.Done("highlights off") end
     if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return GA.Done("died", GAVEUP) end
     if here.i ~= going.pt.i then return GA.Done("left", GAVEUP) end
-    local d = D.Dist(here, going.pt)
-    local id, st = inFront()
-    if id and d <= 25 then going.seen = going.seen or now() end
-    if d <= 10 then
-      going.near = going.near or now()
-      -- nothing there once you've stood on it a moment: empty, on with the step
-      if not id and not going.seen and now() - going.near > 2.5 then return GA.Done("empty", EMPTY) end
+    if going.mode == "near" then
+      -- a node picked on the way past: straight to it now
+      local sp = seenNode(here)
+      if sp then GA.Done("seen"); GA.rest = nil; return seenTo(sp) end
+      -- in sight of the spot (or at the bend): nothing picked a moment -> nothing there, on with the step (at once
+      -- when you're at the bend: no standing on an empty "here"); something else picked -> can't tell, on with the
+      -- step without marking it
+      local dS = D.Dist(here, going.spot)
+      local atBend = D.Dist(here, going.pt) <= 4
+      if dS <= GA.SeeRange() + 1 or atBend then
+        going.near = going.near or now()
+        local waited = now() - going.near
+        if nothingPicked() then
+          if atBend or waited >= 1.5 then return GA.Done("empty", EMPTY) end
+        elseif waited >= 1.5 or atBend then
+          return GA.Done("unsure", 120)
+        end
+      end
+      if now() - going.at > 60 or dS > cfg.detour * 3 + 40 then return GA.Done("gave up", GAVEUP) end
+      return
     end
-    -- seen, then gone while you're on it (gathered by you or someone else)
-    if going.seen and not id and d <= 8 and now() - going.seen > 1 then return GA.Done("gathered", GATHERED) end
-    -- a long way round, or walked off: give it up
+    -- "seen": on it until it's gathered or gone
+    local d = D.Dist(here, going.pt)
+    local id = inFront()
+    if id then going.seen = now() end
+    if not id and d <= 8 and now() - going.seen > 1.5 then return GA.Done("gathered", GATHERED) end
+    if not id and now() - going.seen > 8 then return GA.Done("lost sight", GAVEUP) end
     if now() - going.at > 90 or (d > cfg.detour * 3 + 40) then return GA.Done("gave up", GAVEUP) end
     return
   end
   if not canGo() then return end
-  if GA.rest and now() < GA.rest then return end
   local cur = I:GetTarget()
   if not (cur and cur.source == cfg.source and cur.pt and cur.pt.i == here.i) then return end
-  if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return end
-  -- right at the step: no detour now
+  -- a node the game picks right by you: straight to it (also right by the step)
+  local sp = seenNode(here)
+  if sp then return seenTo(sp) end
+  passBy(here)
+  if GA.rest and now() < GA.rest then return end
+  -- right at the step: no bend now
   if D.Dist(here, cur.pt) < 20 then return end
-  -- a node the game points out right by you: its known spot, if it's one
-  local id = inFront()
-  if id then
-    local cells = gridFor(here.i)
-    local bx, by, bd
-    for cx = math.floor((here.x - 30) / CELL), math.floor((here.x + 30) / CELL) do
-      for cy = math.floor((here.y - 30) / CELL), math.floor((here.y + 30) / CELL) do
-        local c = cells[cx * 100000 + cy]
-        for j = 1, c and #c - 2 or 0, 3 do
-          if c[j + 2] == id then
-            local dd = math.sqrt((c[j] - here.x) ^ 2 + (c[j + 1] - here.y) ^ 2)
-            if dd <= 30 and (not bd or dd < bd) then bx, by, bd = c[j], c[j + 1], dd end
-          end
-        end
-      end
-    end
-    if bx and (GA.cool[spotKey(here.i, bx, by)] or 0) <= now() then
-      local w = GA.Wanted()[id]
-      return startTo({ i = here.i, x = bx, y = by, id = id, name = w.name, kind = w.kind }, "seen")
-    end
-  end
   local s = GA.Pick(here, cur.pt)
-  if s then startTo(s, "near the way") end
+  if s then nearTo(s, cur) end
 end
 
 -- gathered it (the spell went through) while on the detour
@@ -325,5 +421,5 @@ I:Command("gather", "gathering along the way: what it's set to and what it's doi
   local sk = skills()
   I:Print(("gathering along the way %s (asked by %s), detour up to %d yd, %d kinds of node (herbalism %s, mining %s)%s"):format(
     cfg.on and "on" or "off", cfg.source, cfg.detour, n, tostring(sk.herb or "-"), tostring(sk.ore or "-"),
-    going and (" - going to " .. going.name) or ""))
+    going and (going.mode == "seen" and (" - going to the " .. going.name .. " you can see") or " - passing a known spot") or ""))
 end)
