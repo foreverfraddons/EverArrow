@@ -171,10 +171,28 @@ function F.FloorAt(pt)
   return fa, fn
 end
 -- is the target on a floor you are not on?
+-- (any building - an inn, a tower, a house: user 2026-12-14 "walking under the NPC make the path go away ...
+-- rules that should apply to all buildings in the game") the target's height - given, recorded where you talked
+-- to it, or its spawn's (ForeverDB spwz) - and yours on the walking map more than FLOOR_DZ apart: another floor,
+-- so not there yet - the arrow keeps leading you up / down the stairs
+local FLOOR_DZ = 4
+function F.TargetZ(pt)
+  if not pt then return nil end
+  if pt.z then return pt.z end
+  local M = I.Mesh
+  return M and M.SpawnZ and M.SpawnZ(pt.i, pt.x, pt.y) or nil
+end
+function F.OtherHeight(here, pt)
+  local tz = F.TargetZ(pt)
+  if not tz or not (I.Nav and I.Nav.Z) then return false end
+  local ok, z, src = pcall(I.Nav.Z, here)
+  return ok and type(z) == "number" and src == "floor" and math.abs(z - tz) > FLOOR_DZ or false
+end
 function F.Elsewhere(here, pt)
   if not (here and pt) or here.i ~= pt.i then return false end
   local area, n = F.FloorAt(pt)
-  return area ~= nil and F.Current(area) ~= n
+  if area ~= nil and F.Current(area) ~= n then return true end
+  return F.OtherHeight(here, pt)
 end
 
 -- ------------------------------------------------------------------ leading to the stairs first

@@ -57,7 +57,13 @@ local function put(pt, label)
   local yours = m0 and same(m0, x0, y0, map, mx, my)
   setAt = { m = map, x = mx, y = my, t = GetTime and GetTime() or 0, pt = { i = pt.i, x = pt.x, y = pt.y } }
   -- (Questicus has no pin keeper of its own any more - #271: EverArrow puts the game's pin itself)
-  local done = pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(map, mx, my))
+  -- (with its height when known - the game's marker in the world then stands on the right floor, not on the
+  -- one under it: Floors.lua TargetZ)
+  local tz = I.Floors and I.Floors.TargetZ and I.Floors.TargetZ(pt)
+  local okP, point = false, nil
+  if tz then okP, point = pcall(UiMapPoint.CreateFromCoordinates, map, mx, my, tz) end
+  if not okP or not point then okP, point = pcall(UiMapPoint.CreateFromCoordinates, map, mx, my) end
+  local done = okP and point and pcall(C_Map.SetUserWaypoint, point)
   if done then track() end
   -- the game may round the spot or put it on another map: what it shows now is EverArrow's pin
   if done then

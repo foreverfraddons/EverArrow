@@ -50,6 +50,9 @@ local function pointOf(t)
     -- (the height you stood at reaching this NPC / object before, recorded where you interacted with it -
     -- Heights.lua: exact, so its floor is searched for straight away, ahead of the spawn's and a map's guess)
     if p.z == nil and t.z == nil and I.Heights and t.key then p.z = I.Heights.At(t.key, p) end
+    -- (else its spawn's own height - ForeverDB spwz: the trainer upstairs in Brill's inn is at 41, the bar under
+    -- it at 34 - so the pin, the way and "you're there" all go by the right floor; user 2026-12-14)
+    if p.z == nil and t.z == nil and t.key and I.Mesh and I.Mesh.SpawnZ then p.z = I.Mesh.SpawnZ(p.i, p.x, p.y) end
     if p.fz == nil then p.fz = tonumber(p.z or t.z) or hintOf(p.m) end
     return p
   end
@@ -57,6 +60,7 @@ local function pointOf(t)
   if t.i and t.wx and t.wy then
     local p = { i = t.i, x = t.wx, y = t.wy }
     local hz = not (t.wz or t.z) and heard(p) or nil
+    if not hz and not (t.wz or t.z) and t.key and I.Mesh and I.Mesh.SpawnZ then hz = I.Mesh.SpawnZ(p.i, p.x, p.y) end
     p.z = hz
     p.fz = tonumber(t.wz or t.z) or hz
     return p
