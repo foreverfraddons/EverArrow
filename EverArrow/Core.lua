@@ -7,8 +7,8 @@ local ADDON = ...
 local I = {}
 _G.EverArrow = I
 I.name = ADDON or "EverArrow"
-I.version = "0.6.42"
-I.REV = 62
+I.version = "0.6.43"
+I.REV = 63
 I.MEDIA = "Interface\\AddOns\\EverArrow\\Media\\"
 
 -- WoW 12 "secret" values (GUIDs / names in some situations): never touch them as strings
@@ -37,13 +37,15 @@ function I.InCombat() return InCombatLockdown and InCombatLockdown() and true or
 -- ------------------------------------------------------------------ events
 local ev = CreateFrame("Frame")
 local handlers = {}
+I.FORBIDDEN_EVENTS = { COMBAT_LOG_EVENT_UNFILTERED = true, COMBAT_LOG_EVENT = true }
 function I:On(event, fn)
   local list = handlers[event]
   if not list then
     list = {}
     handlers[event] = list
-    -- (our own messages start with "IN_"; anything else is a game event)
-    if event:sub(1, 3) ~= "IN_" then pcall(ev.RegisterEvent, ev, event) end
+    -- (our own messages start with "IN_"; anything else is a game event - never one this client forbids addons:
+    -- registering it raises "tried to call UNKNOWN()" even inside pcall, T-0022)
+    if event:sub(1, 3) ~= "IN_" and not I.FORBIDDEN_EVENTS[event] then pcall(ev.RegisterEvent, ev, event) end
   end
   list[#list + 1] = fn
 end

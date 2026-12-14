@@ -139,15 +139,31 @@ local function used(key)
   pcall(tick)
 end
 SP.Used = used
-I:On("COMBAT_LOG_EVENT_UNFILTERED", function()
-  if not sp or not CombatLogGetCurrentEventInfo then return end
-  local ok, _, sub, _, srcGUID, _, _, _, dstGUID = pcall(CombatLogGetCurrentEventInfo)
-  if not ok or (sub ~= "PARTY_KILL" and sub ~= "UNIT_DIED") then return end
-  if sub == "PARTY_KILL" and srcGUID ~= (UnitGUID and UnitGUID("player")) then return end
-  if type(dstGUID) ~= "string" or I.Secret(dstGUID) then return end
-  local kind, id = I.ParseGUID(dstGUID)
+-- a kill: one of the set you were on dies (your target, soft target or one with its plate up) and it was yours -
+-- not tapped by someone else. (Not the combat log: on this client registering COMBAT_LOG_EVENT_UNFILTERED is
+-- forbidden to addons - "EverArrow tried to call UNKNOWN()" at every load, T-0022.)
+local deadSeen = {}               -- GUID -> when: a corpse counted once (for 10 minutes - a looked-at old corpse isn't a new kill)
+local function deathOf(unit)
+  if not sp or type(unit) ~= "string" then return end
+  if not (unit == "target" or unit == "softenemy" or unit:find("^nameplate")) then return end
+  local okD, dead = pcall(UnitIsDead, unit)
+  if not okD or I.Secret(dead) or dead ~= true then return end
+  local g = UnitGUID and UnitGUID(unit)
+  local now = GetTime and GetTime() or 0
+  if type(g) ~= "string" or I.Secret(g) or (deadSeen[g] and now - deadSeen[g] < 600) then return end
+  if UnitIsTapDenied then
+    local okT, taken = pcall(UnitIsTapDenied, unit)
+    if not okT or I.Secret(taken) or taken == true then return end
+  end
+  -- (the list stays small: old ones go)
+  for k, t in pairs(deadSeen) do if now - t >= 600 then deadSeen[k] = nil end end
+  deadSeen[g] = now
+  local kind, id = I.ParseGUID(g)
   if kind == "Creature" and id then used("c" .. id) end
-end)
+end
+SP.DeathOf = deathOf
+I:On("UNIT_HEALTH", deathOf)
+I:On("UNIT_FLAGS", deathOf)
 I:On("LOOT_OPENED", function()
   if not sp or not GetNumLootItems or not GetLootSourceInfo then return end
   local seen = {}
