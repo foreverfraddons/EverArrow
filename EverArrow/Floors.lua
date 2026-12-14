@@ -186,7 +186,31 @@ function F.OtherHeight(here, pt)
   local tz = F.TargetZ(pt)
   if not tz or not (I.Nav and I.Nav.Z) then return false end
   local ok, z, src = pcall(I.Nav.Z, here)
-  return ok and type(z) == "number" and src == "floor" and math.abs(z - tz) > FLOOR_DZ or false
+  if not (ok and type(z) == "number" and src == "floor" and math.abs(z - tz) > FLOOR_DZ) then return false end
+  -- (only where floors are stacked at the target's spot - a building's storeys, a cellar, a bridge over a road. Out
+  -- in the open there is one ground, and up or down a slope from a mob is being there: user 2026-12-14 "the routing
+  -- in eastern plague lands is sloppy ... struggling to guide me to mobs")
+  local Mh = I.Mesh
+  local okC, c = false, nil
+  if Mh and Mh.Candidates then okC, c = pcall(Mh.Candidates, pt.i, pt.x, pt.y) end
+  local hs = {}
+  for _, cc in ipairs(okC and type(c) == "table" and c or {}) do
+    -- (only polygons right under the spot: the nearby ones offered off the map are no floors of its)
+    if cc[4] == nil then hs[#hs + 1] = (Mh.HeightAt and Mh.HeightAt(cc[2], cc[3], pt.x, pt.y)) or cc[2].cz[cc[3]] end
+  end
+  if #hs < 2 then
+    -- one floor there: a slope you can walk is no other floor - but a gap too big for one at that distance is a
+    -- cliff or a ledge (a mob up on the rock above you): not there yet (walkable ground rises ~1.2 yd per yd at most)
+    local dx, dy = (here.x or 0) - pt.x, (here.y or 0) - pt.y
+    return math.abs(z - tz) > math.max(FLOOR_DZ, 1.2 * math.sqrt(dx * dx + dy * dy) + 2)
+  end
+  -- the floor nearest you and the one nearest the target, both under the target's spot
+  local function nearest(v)
+    local b, bd
+    for _, h in ipairs(hs) do local d = math.abs(h - v); if not bd or d < bd then b, bd = h, d end end
+    return b
+  end
+  return math.abs(nearest(z) - nearest(tz)) > FLOOR_DZ
 end
 function F.Elsewhere(here, pt)
   if not (here and pt) or here.i ~= pt.i then return false end

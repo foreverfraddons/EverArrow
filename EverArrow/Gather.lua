@@ -161,6 +161,7 @@ end
 GA.OffWay = offWay
 
 local AHEAD = 250                       -- how far along the way spots are looked for
+GA.WORK = 150                           -- yards round a kill / collect step: you're working its area, no bends
 function GA.Pick(here, to)
   local cells = gridFor(here.i)
   local pts = wayAhead(here, to, AHEAD)
@@ -388,6 +389,9 @@ function GA.Tick()
   if GA.rest and now() < GA.rest then return end
   -- right at the step: no bend now
   if D.Dist(here, cur.pt) < 20 then return end
+  -- working a kill / collect step's area: no bends - the mobs are what you're there for (only a node the game
+  -- picks right by you, above). User 2026-12-14: "struggling to guide me to mobs" (Eastern Plaguelands)
+  if type(cur.data) == "table" and cur.data.type == "complete" and D.Dist(here, cur.pt) < GA.WORK then return end
   local s = GA.Pick(here, cur.pt)
   if s then nearTo(s, cur) end
 end
