@@ -12,6 +12,20 @@ I.API_VERSION = 1
 
 local targets = {}              -- [source] = target
 local current                   -- the target being led to
+local GRACE = { Questicus = 2 }  -- (seconds a guide's dropped step is still led: ClearTarget)
+local pendingClear = {}          -- [source] = mark of a clear waiting out GRACE
+-- the last few things Questicus handed over / took back, for a look afterwards (saved: EverArrowDB.qlog)
+local function qlog(what, t)
+  local db = I.db
+  if not db then return end
+  db.qlog = type(db.qlog) == "table" and db.qlog or {}
+  local l = db.qlog
+  local pt = t and t.pt
+  l[#l + 1] = string.format("%s %.1f %s%s", date and date("%H:%M:%S") or "", GetTime and GetTime() or 0, what,
+    t and (" " .. tostring(t.title) .. (pt and string.format(" @%d:%.0f,%.0f", pt.i or -1, pt.x or 0, pt.y or 0) or "")) or "")
+  while #l > 60 do table.remove(l, 1) end
+end
+P.QLog = qlog
 local seq = 0
 local PRIORITY = { pin = 100, tomtom = 50, RestedXP = 45, quest = 30 }
 local registered = {}           -- [source] = priority (RegisterProvider)
@@ -166,6 +180,7 @@ function I:SetTarget(t)
   if not pt then return false, "no position" end
   local source = tostring(t.source or "addon")
   local old = targets[source]
+  if pendingClear[source] then pendingClear[source] = nil; if source == "Questicus" then qlog("back within the wait", t) end end
   if old and samePlace(old.pt, pt) and old.title == t.title and old.key == t.key then
     -- the same place again: keep leading as is (a finished one stays finished), but take what it says
     -- about it now (Questicus sends a new step / objectives with the same spot and title)
@@ -183,6 +198,7 @@ function I:SetTarget(t)
     if old == current then I:Fire("IN_TARGET_INFO", old) end
     return true
   end
+  if source == "Questicus" then qlog("set", { title = t.title, pt = pt }) end
   seq = seq + 1
   targets[source] = { source = source, pt = pt, title = t.title, key = t.key, npcName = t.npcName,
     mode = t.mode, priority = t.priority, nopin = t.nopin, keeppin = t.keeppin, icon = t.icon, data = t.data, seq = seq,
@@ -191,10 +207,32 @@ function I:SetTarget(t)
   P:Refresh()
   return true
 end
-function I:ClearTarget(source)
+-- (a guide that drops its step only a moment while it re-plans - Questicus while following a party leader re-plans
+-- on every route the leader sends: user 2026-12-14 "ever arrow keeps turning off and not tracking step properly while
+-- following the leader in questicus") - the arrow keeps leading the step that long; a step sent meanwhile takes over
+-- with no stop in between, the same one again just stays
+function I:ClearTarget(source, now)
   source = tostring(source or "addon")
   if not targets[source] then return false end
   local was = targets[source]
+  local g = not now and GRACE[source]
+  -- (your corpse - priority 95 - goes at once: revived, the arrow doesn't keep pointing at the body)
+  if g and current == was and not was.done and (tonumber(was.priority) or 0) < 95 then
+    -- (asked again while it waits: the wait isn't started over - or a guide that keeps asking never lets go)
+    if pendingClear[source] then return true end
+    if source == "Questicus" then qlog("clear", was) end
+    local mark = {}
+    pendingClear[source] = mark
+    I.After(g, function()
+      if pendingClear[source] == mark then
+        pendingClear[source] = nil
+        if targets[source] == was then I:ClearTarget(source, true) end
+      end
+    end)
+    return true
+  end
+  if source == "Questicus" then qlog(now and "clear (after the wait)" or "clear (at once)", was) end
+  pendingClear[source] = nil
   targets[source] = nil
   -- (another target takes over straight away: no stop in between - the pin is moved, not taken off and put back)
   if current == was then
