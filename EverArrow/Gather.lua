@@ -229,7 +229,7 @@ local function nearTo(s, cur)
     spot = { i = s.i, x = s.x, y = s.y }, key = spotKey(s.i, s.x, s.y), at = now(), why = "near the way" }
   -- (the step's own words and details - the heads up keeps showing the step, its number and objectives)
   I:SetTarget({ source = SRC, priority = PRIO, pt = going.pt, title = cur and cur.title or "On the way", mode = "waypoint",
-    quiet = true, stay = true, nopin = true, data = cur and cur.data or nil, icon = cur and cur.icon or nil })
+    quiet = true, stay = true, keeppin = true, data = cur and cur.data or nil, icon = cur and cur.icon or nil })
   I:Fire("IN_GATHER", "passing", going)
 end
 GA.SeenTo, GA.NearTo = seenTo, nearTo

@@ -44,7 +44,7 @@ function TK:Path(here)
 end
 
 -- ------------------------------------------------------------------ the game's waypoint pin (Waypoint.lua)
-local function pin(pt, label) return I.Waypoint:Pin(pt, label) end
+local function pin(pt, label, area) return I.Waypoint:Pin(pt, label, area) end
 local function unpin() I.Waypoint:Clear() end
 
 -- ------------------------------------------------------------------ the arrow
@@ -1101,7 +1101,9 @@ function TK:Aim(a, tripEnd)
   pathList, litOnce = nil, nil
   if a then
     hookMap()
-    if a.nopin then unpin() else pin(a.pt, a.label) end
+    -- (keeppin: a short bend on the way - the pin stays on what you're being led to)
+    if a.keeppin then
+    elseif a.nopin then unpin() else pin(a.pt, a.label, a.area) end
   end
   if wantPlates then setPlates(false) end
   relight()
@@ -1115,7 +1117,9 @@ function TK:Stop(why)
   aim, goal = nil, nil
   if I.Nav then I.Nav.precise = nil end
   TK.onReach = nil
-  unpin()
+  -- (a stop that only makes way for a new target leaves the pin: the new one moves it, keeps it or takes it off
+  -- itself - taking it off and putting one down again on every change was the pin "going off a lot")
+  if why ~= "new" then unpin() end
   setPlates(false)
   relight()
   if arrow then arrow:Hide() end

@@ -55,7 +55,7 @@ local function put(pt, label)
   -- leading you to a pin that is already there (yours): not EverArrow's own
   local m0, x0, y0 = current()
   local yours = m0 and same(m0, x0, y0, map, mx, my)
-  setAt = { m = map, x = mx, y = my, t = GetTime and GetTime() or 0 }
+  setAt = { m = map, x = mx, y = my, t = GetTime and GetTime() or 0, pt = { i = pt.i, x = pt.x, y = pt.y } }
   -- (Questicus has no pin keeper of its own any more - #271: EverArrow puts the game's pin itself)
   local done = pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(map, mx, my))
   if done then track() end
@@ -72,15 +72,46 @@ end
 function W:Leftover(m, x, y)
   local l = I.char and I.char.lastPin
   if not (m and l and same(m, x, y, l.m, l.x, l.y)) then return false end
+  -- (already the one EverArrow just put down: kept as it is - with the spot it was put for)
+  if setAt and same(m, x, y, setAt.m, setAt.x, setAt.y) then return true end
   setAt = { m = m, x = x, y = y, t = 0 }
   return true
 end
 
 -- pin a point (a world point from Data). Returns true when pinned.
-function W:Pin(pt, label)
+-- (smoothly - user: "Way points placing way too often": a target that moves a little - the next open spot of an
+-- objective, a step re-sent - leaves the pin where it is; it moves when the new spot is far enough from it for you
+-- to tell (a fifth of the way to it: 5 yd close by, up to 40 yd far off), and at most once every 2 s - in between,
+-- the last spot asked for goes down when the time is up)
+local MINGAP, AREAGAP = 2, 6
+local pending
+-- (area: the spots of a kill / loot step in a camp - user: "Its mostly during kill based quests. In areas with a
+-- bunch condensed it is going off alot": the pin marks the camp, moving only for a spot 25+ yd off, every 6 s at most)
+local function tooClose(pt, area)
+  if not (setAt and setAt.pt and W:IsOurs() and setAt.pt.i == pt.i) then return false end
+  local here = D:PlayerPos()
+  local far = here and here.i == pt.i and D.Dist(here, pt) or 200
+  local room = math.max(area and 25 or 5, math.min(40, far * 0.2))
+  return D.Dist(setAt.pt, pt) <= room
+end
+W.TooClose = tooClose
+function W:Pin(pt, label, area)
   if not pt then return false end
-  want = { pt = pt, label = label }
+  want = { pt = pt, label = label, area = area }
   W.foreign = nil
+  if tooClose(pt, area) then return true end
+  local now = GetTime and GetTime() or 0
+  local gap = area and AREAGAP or MINGAP
+  if setAt and W:IsOurs() and now - (setAt.t or 0) < gap then
+    if not pending then
+      pending = true
+      I.After(gap - (now - (setAt.t or 0)) + 0.05, function()
+        pending = nil
+        if want and not W.foreign and not tooClose(want.pt, want.area) then put(want.pt, want.label) end
+      end)
+    end
+    return true
+  end
   return put(pt, label)
 end
 

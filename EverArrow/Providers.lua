@@ -98,7 +98,9 @@ end
 local leading                   -- true while we call I:Go / TK:Stop ourselves
 local function lead(t)
   if not I.ready or not D:Load() then return false end
-  local c = { pt = t.pt, name = t.title or "Target", key = t.key, npcName = t.npcName, nopin = t.nopin, stay = t.stay, quiet = t.quiet }
+  local c = { pt = t.pt, name = t.title or "Target", key = t.key, npcName = t.npcName, nopin = t.nopin, keeppin = t.keeppin, stay = t.stay, quiet = t.quiet }
+  -- (a guide's step to do objectives - kill / loot - leads to spots in a camp: its pin marks the area)
+  c.area = t.area or (type(t.data) == "table" and t.data.type == "complete") or nil
   local mode = t.mode or I.db.mode or "smart"
   if mode == "smart" then
     mode = "waypoint"
@@ -179,7 +181,7 @@ function I:SetTarget(t)
   end
   seq = seq + 1
   targets[source] = { source = source, pt = pt, title = t.title, key = t.key, npcName = t.npcName,
-    mode = t.mode, priority = t.priority, nopin = t.nopin, icon = t.icon, data = t.data, seq = seq,
+    mode = t.mode, priority = t.priority, nopin = t.nopin, keeppin = t.keeppin, icon = t.icon, data = t.data, seq = seq,
     stay = t.stay, quiet = t.quiet }
   if current and current.source == source then current = nil end
   P:Refresh()
@@ -190,7 +192,11 @@ function I:ClearTarget(source)
   if not targets[source] then return false end
   local was = targets[source]
   targets[source] = nil
-  if current == was then current = nil; if TK:Current() then leading = true; TK:Stop("cleared"); leading = nil end end
+  -- (another target takes over straight away: no stop in between - the pin is moved, not taken off and put back)
+  if current == was then
+    current = nil
+    if TK:Current() and not pick() then leading = true; TK:Stop("cleared"); leading = nil end
+  end
   P:Refresh()
   return true
 end
