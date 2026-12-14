@@ -731,12 +731,30 @@ local function askRoads(text, onYes, onNo)
   end
   askFrame.text:SetText(text)
   askFrame.yesFn, askFrame.noFn = onYes, onNo
+  askFrame.key = nil
   askFrame:Show()
+end
+-- taking a flight path with the question open: it goes away unanswered (asked again once you're down, if still far)
+local function flightTaken()
+  if askFrame and askFrame:IsShown() then
+    askFrame:Hide()
+    if askFrame.key then roadAsked[askFrame.key] = nil end
+  end
+end
+for _, ev in ipairs({ "PLAYER_CONTROL_LOST", "TAXIMAP_CLOSED" }) do
+  Q:On(ev, function() if Q.OnTaxi and Q.OnTaxi() then flightTaken() else Q.After(1, function() if Q.OnTaxi and Q.OnTaxi() then flightTaken() end end) end end)
 end
 N.AskRoadsWindow = function() return askFrame end
 -- the question for a long walk (once per target): the road way vs the shortest
+-- (never on a flight path or while flying: there's no walk to choose - asked once you're down, if still far)
+local function upInTheAir()
+  if Q.OnTaxi and Q.OnTaxi() then return true end
+  if IsFlying then local ok, f = pcall(IsFlying); if ok and f == true then return true end end
+  return false
+end
 function N.AskRoads(key, from, to)
   if (Q.db and Q.db.roads or "ask") ~= "ask" or roadAsked[key] then return end
+  if upInTheAir() then return end
   roadAsked[key] = true
   local d = D.Dist(from, to)
   if not d or d < N.ROAD_ASK then return end
@@ -751,6 +769,7 @@ function N.AskRoads(key, from, to)
     Q.Yards and Q.Yards(l1) or math.floor(l1) .. " yd", Q.Yards and Q.Yards(math.max(0, extra)) or math.floor(extra) .. " yd",
     Q.Time and Q.Time(math.max(0, secs)) or math.floor(secs) .. " s", math.floor(s2 * 100 + 0.5))
   askRoads(txt, function() roadChoice[key] = true; N.ForgetRoutes() end, function() roadChoice[key] = false end)
+  if askFrame then askFrame.key = key end
 end
 
 function N:Path(from, to, oneLeg)
