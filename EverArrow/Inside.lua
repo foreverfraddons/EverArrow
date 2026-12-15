@@ -112,3 +112,61 @@ I:Command("inside", "what the game tells EverArrow about where you are (for dung
   I:Print(r.first)
   I:Print("recording 30 s - walk around and turn, then /reload so it's saved")
 end)
+
+-- ------------------------------------------------------------------ turning: what an addon can see of it
+-- (user 2026-12-14: "build our own way to collect directional feedback like we did for our height system ... read
+-- the direction of travel against the navmesh". Inside, the game gives no facing; your turning could be followed
+-- from your keys (turn / strafe / back) and the mouse while it turns you (right button held). Recorded every frame
+-- for 30 s on /everarrow turns - outside too, where the game's facing says how far each turned you.)
+local keys = {}
+local function hook(name, key, on)
+  if type(_G[name]) == "function" and hooksecurefunc then
+    pcall(hooksecurefunc, name, function() keys[key] = on end)
+  end
+end
+for _, k in ipairs({ { "TurnLeft", "tl" }, { "TurnRight", "tr" }, { "MoveForward", "f" }, { "MoveBackward", "b" },
+  { "StrafeLeft", "sl" }, { "StrafeRight", "sr" }, { "TurnOrAction", "rmb" }, { "CameraOrSelectOrMove", "lmb" },
+  { "MoveAndSteer", "ms" } }) do
+  hook(k[1] .. "Start", k[2], true)
+  hook(k[1] .. "Stop", k[2], false)
+end
+if type(ToggleAutoRun) == "function" and hooksecurefunc then pcall(hooksecurefunc, "ToggleAutoRun", function() keys.auto = not keys.auto end) end
+
+local trec
+local tick = CreateFrame("Frame")
+tick:SetScript("OnUpdate", function(_, el)
+  if not trec then return end
+  if now() > trec.till then
+    trec.till = nil
+    trec = nil
+    return
+  end
+  local dx, dy = "none", ""
+  if GetCursorDelta then
+    local ok, a, b = pcall(GetCursorDelta)
+    dx, dy = ok and show(a) or "error", ok and show(b) or ""
+  end
+  local ml = call(IsMouselooking)
+  local f = call(GetPlayerFacing)
+  local s = call(GetUnitSpeed, "player")
+  local on = {}
+  for k, v in pairs(keys) do if v then on[#on + 1] = k end end
+  table.sort(on)
+  local l = trec.s
+  l[#l + 1] = string.format("%.3f %s %s ml %s face %s sp %s k %s", now(), dx, dy,
+    type(ml) == "table" and show(ml[2]) or ml, type(f) == "table" and show(f[2]) or f,
+    type(s) == "table" and show(s[2]) or s, table.concat(on, ","))
+  if #l > 2400 then table.remove(l, 1) end
+end)
+
+I:Command("turns", "records 30 s of your turning (keys, mouse) for following your facing inside dungeons - do it outside AND inside, turning with keys and with the right mouse button, then /reload", function()
+  I.db.turns = type(I.db.turns) == "table" and I.db.turns or {}
+  local w = where()
+  trec = { at = date and date("%Y-%m-%d %H:%M:%S") or "", where = w and (w.name .. " (" .. w.kind .. ")") or "outside",
+    version = I.version, has = string.format("GetCursorDelta %s, IsMouselooking %s, hooks %s", tostring(GetCursorDelta ~= nil),
+    tostring(IsMouselooking ~= nil), tostring(hooksecurefunc ~= nil)), s = {}, till = now() + 30 }
+  local l = I.db.turns
+  l[#l + 1] = trec
+  while #l > 4 do table.remove(l, 1) end
+  I:Print("Recording 30 s: turn left and right with your keys, then hold the right mouse button and turn with the mouse, then run a little. Then /reload.")
+end)
