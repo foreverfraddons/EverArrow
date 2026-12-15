@@ -401,6 +401,16 @@ function B:Update()
   local ps = parent:GetEffectiveScale()
   local x, y = cx * es / ps, cy * es / ps
   local clamped = C_Navigation.WasClampedToScreen and C_Navigation.WasClampedToScreen()
+  -- (the NPC's lit name plate, when there is one: the NPC on its own floor - the game's marker stands on the
+  -- ground under the spot, a floor too low upstairs. Track.LitPlate measures only friendly plates)
+  local lp = not clamped and Q.Track and Q.Track.LitPlate and Q.Track.LitPlate()
+  if lp then
+    local okP, px, py = pcall(lp.GetCenter, lp)
+    if okP and type(px) == "number" and not (Q.Secret and Q.Secret(px)) then
+      local les = lp:GetEffectiveScale()
+      x, y = px * les / ps, py * les / ps - 46
+    end
+  end
   frame:ClearAllPoints()
   frame:SetPoint("CENTER", parent, "BOTTOMLEFT", x, y)
   frame:Show()

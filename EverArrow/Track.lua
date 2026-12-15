@@ -997,22 +997,30 @@ local function buildSpark()
   end)
   f:Hide()
 end
+-- the lit name plate of the NPC you're led to, when it may be measured: the NPC itself, on its own floor (the game's
+-- waypoint marker stands on the ground under the spot - in Brill's inn the bar under Marion Call upstairs; the
+-- in-world card goes here too, Beacon.lua: user 2026-12-15 "Marker is in the right spot but waypoint tooltip is
+-- still on the floor below")
+-- (measured only while the game plainly says its unit can't be attacked: a plate handed on to a hostile
+-- mob is restricted on Forever - measuring it is blocked and reported as taint, even inside pcall)
+function TK.LitPlate()
+  for plate, l in pairs(lights) do
+    if l:IsShown() and plate.GetCenter and not (plate.IsForbidden and plate:IsForbidden()) then
+      local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+      local ok, safe = false, false
+      if unit and UnitCanAttack then ok, safe = pcall(function() return UnitCanAttack("player", unit) == false end) end
+      if ok and safe == true then return plate end
+    end
+  end
+end
 -- the frame the light stands on, how far it is, and how far down from that frame's middle the thing is
 local function sparkSpot(here)
   if not (aim and here and here.i == aim.pt.i) then return end
   local d = D.Dist(here, aim.pt)
   if d > SPARK_AT then return end
   -- the lit name plate of the NPC
-  -- (measured only while the game plainly says its unit can't be attacked: a plate handed on to a hostile
-  -- mob is restricted on Forever - measuring it is blocked and reported as taint, even inside pcall)
-  for plate, l in pairs(lights) do
-    if l:IsShown() and plate.GetCenter and not (plate.IsForbidden and plate:IsForbidden()) then
-      local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
-      local ok, safe = false, false
-      if unit and UnitCanAttack then ok, safe = pcall(function() return UnitCanAttack("player", unit) == false end) end
-      if ok and safe == true then return plate, d, -46 end
-    end
-  end
+  local plate = TK.LitPlate()
+  if plate then return plate, d, -46 end
   -- the game's waypoint marker - when it is this target's (same distance) and really on screen
   if not (C_Navigation and C_Navigation.GetFrame) then return end
   local ok, nav = pcall(C_Navigation.GetFrame)
