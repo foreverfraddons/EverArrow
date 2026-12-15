@@ -336,8 +336,11 @@ function M.Candidates(inst, x, y, z, snap)
       end
     end
   end
-  if best then return { out[best] } end
-  if #out > 0 then return out end
+  -- (a floor far above / below the height asked for isn't this spot's: a vendor standing just off the walking map
+  -- by a wall would otherwise get the roof over it - 2026-12-15, navmesh v4 walls; the near search below then
+  -- finds the floor at its height)
+  if best and bz <= 6 then return { out[best] } end
+  if #out > 0 and not z then return out end
   -- not on the mesh (a vendor behind a counter, a vein in the cliff foot): every polygon within 12 yd, on every
   -- floor, nearest first (the search picks the one that connects)
   local near = {}
@@ -355,9 +358,17 @@ function M.Candidates(inst, x, y, z, snap)
     end
   end end
   if #near == 0 then
+    if best then return { out[best] } end
     local id, t2, k2 = M.Locate(inst, x, y, z)
     if id then return { { id, t2, k2 } } end
     return nil
+  end
+  -- (with a height: the floor at that height first - a few yards across beats a roof right overhead)
+  if z then
+    for _, n in ipairs(near) do
+      local hz = n[2].cz[n[3]]
+      n[4] = n[4] + math.max(0, math.abs(hz - z) - 3) * 2
+    end
   end
   table.sort(near, function(a, b) return a[4] < b[4] end)
   local res = {}
