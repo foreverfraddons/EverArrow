@@ -169,6 +169,37 @@ local function getTile(inst, tx, ty)
   return v or nil
 end
 M.Tile = getTile
+-- the walking map's edges where it ends (walls, ledges, drops) - the shape of a place to draw it with, on a map of
+-- its own where the game gives none (inside dungeons: user 2026-12-14 "Add position tracking for dungeon, using our
+-- navmesh and questicus maps"). -> list of { ax, ay, az, bx, by, bz } (an edge on a tile's border is left out: the
+-- tile beside it may go on). Every tile of the place is unpacked: call out of combat, once per place.
+function M.Outline(inst)
+  local d = data(inst)
+  if not d then return nil end
+  local out = {}
+  for key in pairs(d.tiles) do
+    local tx, ty = key:match("^(%-?%d+)_(%-?%d+)$")
+    local t = tx and getTile(inst, tonumber(tx), tonumber(ty))
+    if t then
+      local T = t.T
+      for k = 1, t.np do
+        local n, s0 = t.pn[k], t.ps[k]
+        for j = 0, n - 1 do
+          if (t.ne[s0 + j] or 0) == 0 then
+            local a, b = t.pi[s0 + j], t.pi[s0 + ((j + 1) % n)]
+            local ax, ay, bx, by = t.vx[a], t.vy[a], t.vx[b], t.vy[b]
+            local onBorder = (math.abs(ax - t.X1) < 0.6 and math.abs(bx - t.X1) < 0.6)
+              or (math.abs(ax - (t.X1 - T)) < 0.6 and math.abs(bx - (t.X1 - T)) < 0.6)
+              or (math.abs(ay - t.Y1) < 0.6 and math.abs(by - t.Y1) < 0.6)
+              or (math.abs(ay - (t.Y1 - T)) < 0.6 and math.abs(by - (t.Y1 - T)) < 0.6)
+            if not onBorder then out[#out + 1] = { ax, ay, t.vz[a], bx, by, t.vz[b] } end
+          end
+        end
+      end
+    end
+  end
+  return out
+end
 M._forgetUsed = function() wipe(used); nUsed = 0; wipe(early); nEarly = 0; wipe(earlyOrder) end
 
 -- ---------------------------------------------------------------- unpacking ahead, a little each frame

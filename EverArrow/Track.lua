@@ -431,7 +431,14 @@ local function updateArrowCore(here)
       return
     end
   end
-  if not here then arrow.tex:Hide(); arrow.here:Hide(); arrow.dist:SetText(""); return end
+  if not here then
+    arrow.tex:Hide(); arrow.here:Hide()
+    -- (inside a dungeon the game gives no position, nor which way you face: the way in words - Dungeon.lua)
+    local okD, dt = false, nil
+    if I.Dungeon and I.Dungeon.ArrowText then okD, dt = pcall(I.Dungeon.ArrowText) end
+    arrow.dist:SetText(okD and dt or "")
+    return
+  end
   if here.i ~= aim.pt.i then
     arrow.tex:Hide(); arrow.here:Hide()
     arrow.dist:SetText(aim.far or "somewhere else - follow the step")
