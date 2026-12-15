@@ -581,6 +581,7 @@ end
 -- ------------------------------------------------------------------ the search
 -- Places: you, the target, your hearth, the flight masters you know, ship / tram / portal ends.
 -- Ways between them: walking (same landmass), a flight, a ship, a portal, a spell. Shortest time wins.
+local meshMemo, meshN = {}, 0
 local function graph(here, to, opts)
   load(); buildLinks()
   local speed = TR.Speed()
@@ -611,6 +612,37 @@ local function graph(here, to, opts)
       jumps[#jumps + 1] = { #V, t.t, "spell" }
     end
   end
+  -- (the walk into the target from where you stand, your hearth's or a teleport's landing: the walking map's own
+  -- way where it has one - the guesses go wrong underground: in Undercity, 524 yd from the ring to Varimathras was
+  -- taken as 1,441, and Brill -> the Royal Quarter (1,439 down the lift and the tunnels) as the 983 yd straight line,
+  -- so it said hearth to Brill: user 2026-12-14 "Trying to route me out of the city to hand this in?")
+  local function meshWalk(a, b)
+    local Mh = I.Mesh
+    if not (Mh and Mh.Path and Mh.Has and a.i == b.i and Mh.Has(a.i)) then return nil end
+    local s = D.Dist(a, b)
+    local under = Mh.UnderArea and (Mh.UnderArea(a.i, a.x, a.y) or Mh.UnderArea(b.i, b.x, b.y))
+    if s > (under and 1600 or 800) then return nil end
+    -- (a height only where it's known: you on the floor followed, a spot's own; a hearth's landing has none - any
+    -- floor there, not a guessed one)
+    local az = a.z
+    if az == nil and a == here and I.Nav and I.Nav.Floor then az = I.Nav.Floor() end
+    az = az or a.fz
+    local bz = b.z or b.fz
+    -- (kept across plans - Brill -> the Royal Quarter is the same walk on every replan; a search is up to ~0.1 s, so
+    -- none in a fight: the guess then)
+    local key = string.format("%d:%d:%d:%s>%d:%d:%s", a.i, math.floor(a.x / 10), math.floor(a.y / 10), tostring(az and math.floor(az / 4)),
+      math.floor(b.x / 5), math.floor(b.y / 5), tostring(bz and math.floor(bz / 4)))
+    local m = meshMemo[key]
+    if m ~= nil then return m or nil end
+    if I.InCombat() then return nil end
+    local ok, p, len = pcall(Mh.Path, a.i, a.x, a.y, b.x, b.y, { az = az, bz = bz })
+    m = ok and p and type(len) == "number" and len >= s * 0.95 and len or false
+    meshMemo[key] = m
+    meshN = meshN + 1
+    if meshN > 200 then wipe(meshMemo); meshN = 0 end
+    return m or nil
+  end
+  local meshT = {}
   -- edges out of vertex u: list of { v, t, how }
   local function edges(u)
     local out = {}
@@ -620,6 +652,13 @@ local function graph(here, to, opts)
         -- on foot: between anything but two flight masters (you walk to one to fly, not to stroll on)
         if not (a.kind == "node" and b.kind == "node") and D.CanWalk(a.pt, b.pt) then
           local t = walkT(a.pt, b.pt, speed, true)
+          if b.kind == "goal" and (a.kind == "start" or a.kind == "land") then
+            if meshT[u] == nil then
+              local m = meshWalk(a.pt, b.pt)
+              meshT[u] = m and (m * 1.05 / speed) or false
+            end
+            if meshT[u] then t = meshT[u] end
+          end
           if b.kind == "node" then t = t + BOARD end
           out[#out + 1] = { v, t, "walk" }
         end

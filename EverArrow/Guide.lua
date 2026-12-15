@@ -418,6 +418,27 @@ local function tick()
   elseif s.type == "walk" and not s.final and here.i ~= s.to.i then
     G:Replan()                                                  -- you're somewhere else altogether
   end
+  -- (close to the target itself on a step of a trip planned from further off - a hearth, a ship: walking straight
+  -- there may well be the way now. Worked out again, every few seconds - user 2026-12-14, beside Varimathras with
+  -- "use your Hearthstone to Gallows' End" still up: "literally right beside it")
+  local s2 = cur and cur.route.steps[cur.idx]
+  if s2 and not s2.final and s2.type ~= "fly" and near(here, cur.c.pt, 150) and not I.InCombat() then
+    local t = GetTime and GetTime() or 0
+    -- (only taken when the way changes - a plain walk now; the same trip again: asked less often, then not at all)
+    cur.nearWait = cur.nearWait or 5
+    if t - (cur.nearCheck or 0) > cur.nearWait and cur.nearWait < 60 then
+      cur.nearCheck = t
+      local r = TR:Route(here, cur.c.pt, cur.c.name)
+      local f = r and r.steps[1]
+      if f and (#r.steps ~= #cur.route.steps - cur.idx + 1 or f.type ~= s2.type) then
+        cur.route, cur.idx = r, 1
+        cur.nearWait = nil
+        aimStep(); paint(); paintSub()
+      else
+        cur.nearWait = cur.nearWait * 3                       -- 5, 15, 45 s, then no more
+      end
+    end
+  end
   -- wherever the steps are: at the target is at the target
   if cur and near(here, cur.c.pt, 6) then G:Arrived() end
 end
