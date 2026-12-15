@@ -1529,7 +1529,7 @@ local function followFloor(here, ticker)
     set = Mh.Follow(here.i, fol.mset.set, fol.mset.x, fol.mset.y, here.x, here.y)
     if #set == 0 then set = nil end
   elseif fol then
-    set = Mh.Follow(here.i, fol.set, fol.x, fol.y, here.x, here.y)
+    set = Mh.Follow(here.i, fol.set, fol.x, fol.y, here.x, here.y, fol.sz)
     -- (nothing joined under you: off the map a moment - a ledge, a jump - the floors you were on stay;
     -- but walking on over the map for more than a few yards with none of them joined, they were wrong: start again)
     if #set == 0 and left then

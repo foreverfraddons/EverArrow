@@ -758,17 +758,42 @@ end
 -- as you move - from the ones you were on (prev: list of { id, tile, polygon }) to the ones under you now that join
 -- them by the polygons on the way (within the distance moved + 3 yd of where you are). Under or over a walkway you
 -- can't get onto it without its stairs, so you stay on your own floor. -> list (may be empty: off the map a moment)
-function M.Follow(inst, prev, ox, oy, x, y)
-  local R = sqrt((x - ox) ^ 2 + (y - oy) ^ 2) + 3
+-- (oz: your height a moment ago, when known - the polygons are then also kept within what you can climb or drop
+-- over the distance moved: on a tight spiral every turn lies within R on the map, and the search went round a whole
+-- turn up or down - user 2026-12-14 "Height gets lost going down spiral in middle of orgrimmar")
+local function zRange(t, k)
+  local n, s0 = t.pn[k], t.ps[k]
+  local lo, hi
+  for j = 0, n - 1 do
+    local z = t.vz[t.pi[s0 + j]]
+    if not lo or z < lo then lo = z end
+    if not hi or z > hi then hi = z end
+  end
+  return lo or t.cz[k], hi or t.cz[k]
+end
+local function withinZ(t, k, oz, dz)
+  local lo, hi = zRange(t, k)
+  return oz >= lo - dz and oz <= hi + dz
+end
+M.FOLLOW_DZ = 3                                  -- yd: a step / a jump, besides the slope's rise over the distance
+function M.Follow(inst, prev, ox, oy, x, y, oz)
+  local moved = sqrt((x - ox) ^ 2 + (y - oy) ^ 2)
+  local R = moved + 3
+  local dz = oz and (moved * 1.2 + M.FOLLOW_DZ) or nil
   local seen, q, h = {}, {}, 1
   local inside, near = {}, {}
   for _, c in ipairs(prev) do if not seen[c[1]] then seen[c[1]] = true; q[#q + 1] = c end end
   while q[h] and #q < 400 do
     local c = q[h]; h = h + 1
     local d = edgeDist(c[2], c[3], x, y)
-    if d == 0 then inside[#inside + 1] = c elseif d <= 2 then near[#near + 1] = c end
+    -- (right under you, the floor's own height here must be within reach of where you were)
+    if d == 0 and dz then
+      local hz = M.HeightAt(c[2], c[3], x, y)
+      if hz and math.abs(hz - oz) > dz then d = -1 end
+    end
+    if d == 0 then inside[#inside + 1] = c elseif d > 0 and d <= 2 then near[#near + 1] = c end
     for _, e in ipairs(neighbours(c[2], c[3])) do
-      if not seen[e[1]] and edgeDist(e[2], e[3], x, y) <= R then
+      if not seen[e[1]] and edgeDist(e[2], e[3], x, y) <= R and (not dz or withinZ(e[2], e[3], oz, dz)) then
         seen[e[1]] = true; q[#q + 1] = { e[1], e[2], e[3] }
       end
     end
