@@ -665,7 +665,7 @@ end)
 -- While you're a ghost EverArrow leads you back to your body itself - before any guide's step, and walking only
 -- (a ghost can't take a flight, a boat or the hearth). Ticket T-0030: "arrow doesn't lead to corpse when dead it
 -- sends you to the next quest objective" - it only came from Questicus' hand-over, and through the trip planner.
-local deathAt
+local deathAt, deathInst                 -- where you died; the instance it was in (map id), if one
 local function UnitIsDeadOrGhost_safe()
   local ok, d = pcall(UnitIsDeadOrGhost, "player")
   return ok and d == true
@@ -676,6 +676,16 @@ local function ghost()
 end
 function P.CorpseSpot()
   if not ghost() then return nil end
+  -- (died inside an instance, released outside: its entrance - a ghost reaching it comes back to life inside.
+  -- User 2026-12-19: "Workout dungeon entrances for death runs")
+  if deathInst then
+    local okH, here = pcall(D.PlayerPos, D)
+    here = okH and here or nil
+    if not (here and here.i == deathInst) then
+      local e = I.Entrance and I.Entrance(deathInst, here)
+      if e then return { i = e.i, x = e.x, y = e.y, title = "Your corpse - " .. e.name .. " entrance" } end
+    end
+  end
   if C_DeathInfo and C_DeathInfo.GetCorpseMapPosition and C_Map and C_Map.GetBestMapForUnit then
     local okM, map = pcall(C_Map.GetBestMapForUnit, "player")
     map = okM and map or nil
@@ -712,18 +722,22 @@ local function corpse()
   if ghost() and not pvp then
     local p = P.CorpseSpot()
     if p then
-      I:SetTarget({ source = "corpse", i = p.i, wx = p.x, wy = p.y, title = "Your corpse", mode = "waypoint",
+      I:SetTarget({ source = "corpse", i = p.i, wx = p.x, wy = p.y, title = p.title or "Your corpse", mode = "waypoint",
         stay = true, quiet = true, nopin = true })
     end
   else
     if targets.corpse then I:ClearTarget("corpse", true) end
-    if not ghost() and not UnitIsDeadOrGhost_safe() then deathAt = nil end
+    if not ghost() and not UnitIsDeadOrGhost_safe() then deathAt, deathInst = nil, nil end
   end
 end
 P.Corpse = corpse
 I:On("PLAYER_DEAD", function()
   local okP, here = pcall(D.PlayerPos, D)
   deathAt = okP and here or nil
+  -- (inside an instance the game gives no position, but which instance it is: Dungeon.lua)
+  local okI, inst = false, nil
+  if I.Dungeon and I.Dungeon.Inst then okI, inst = pcall(I.Dungeon.Inst) end
+  deathInst = okI and inst or nil
 end)
 for _, ev in ipairs({ "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
   I:On(ev, function() I.After(0.5, corpse) end)
