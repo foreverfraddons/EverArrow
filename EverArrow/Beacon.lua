@@ -73,6 +73,10 @@ function B.Context()
   local aim = Q.Track and Q.Track:Current()
   local tgt = Q.GetTarget and Q:GetTarget()
   if aim and tgt then
+    -- (your corpse - EverArrow's own lead, or the one Questicus hands over - is your corpse, not the next step)
+    if tgt.source == "corpse" or (tgt.source == "Questicus" and tonumber(tgt.priority) == 95) then
+      return { kind = "corpse", name = tgt.title or "Your corpse", sub = "Run back to it" }
+    end
     if tgt.source == "Questicus" then
       local c = questicusContext()
       if c then return c end

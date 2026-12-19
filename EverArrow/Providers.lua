@@ -27,7 +27,7 @@ local function qlog(what, t)
 end
 P.QLog = qlog
 local seq = 0
-local PRIORITY = { pin = 100, tomtom = 50, RestedXP = 45, quest = 30 }
+local PRIORITY = { pin = 100, corpse = 98, tomtom = 50, RestedXP = 45, quest = 30 }
 local registered = {}           -- [source] = priority (RegisterProvider)
 
 -- ------------------------------------------------------------------ callbacks
@@ -658,4 +658,82 @@ I:Command("targets", "who is asking EverArrow to lead, and who wins", function()
   end
   if n == 0 then I:Print("Nobody is asking. Put a pin on the map, track a quest, or /everarrow way 50 50.") end
   I:Print("TomTom: " .. (P.standIn and "EverArrow does its job" or (P.hooked and "installed - EverArrow listens in" or "not used")))
+end)
+
+
+-- ------------------------------------------------------------------ your corpse
+-- While you're a ghost EverArrow leads you back to your body itself - before any guide's step, and walking only
+-- (a ghost can't take a flight, a boat or the hearth). Ticket T-0030: "arrow doesn't lead to corpse when dead it
+-- sends you to the next quest objective" - it only came from Questicus' hand-over, and through the trip planner.
+local deathAt
+local function UnitIsDeadOrGhost_safe()
+  local ok, d = pcall(UnitIsDeadOrGhost, "player")
+  return ok and d == true
+end
+local function ghost()
+  local ok, g = pcall(UnitIsGhost, "player")
+  return ok and g == true
+end
+function P.CorpseSpot()
+  if not ghost() then return nil end
+  if C_DeathInfo and C_DeathInfo.GetCorpseMapPosition and C_Map and C_Map.GetBestMapForUnit then
+    local okM, map = pcall(C_Map.GetBestMapForUnit, "player")
+    map = okM and map or nil
+    -- (the map you're on, then its parents: from a graveyard in the next zone the body is on the continent's map)
+    for _ = 1, 5 do
+      if not map or I.Secret(map) then break end
+      local ok, pos = pcall(C_DeathInfo.GetCorpseMapPosition, map)
+      if ok and pos then
+        local mx, my
+        if pos.GetXY then mx, my = pos:GetXY() else mx, my = pos.x, pos.y end
+        if type(mx) == "number" and type(my) == "number" and not I.Secret(mx) and not I.Secret(my) and (mx > 0 or my > 0) then
+          local i, x, y = D:WorldPos(map, mx, my)
+          if i then return { i = i, x = x, y = y } end
+        end
+      end
+      local okI, info = false, nil
+      if C_Map.GetMapInfo then okI, info = pcall(C_Map.GetMapInfo, map) end
+      map = okI and type(info) == "table" and info.parentMapID or nil
+      if map == 0 then map = nil end
+    end
+  end
+  -- (where you died - unless that was inside an instance and you're out at the graveyard now: no lead to a spot
+  -- on another map)
+  if deathAt then
+    local okH, here = pcall(D.PlayerPos, D)
+    if okH and here and here.i ~= deathAt.i then return nil end
+  end
+  return deathAt
+end
+local function corpse()
+  -- (in a battleground or an arena you wait at the spirit healer: no running back)
+  local okI, inside, kind = pcall(IsInInstance)
+  local pvp = okI and inside and (kind == "pvp" or kind == "arena")
+  if ghost() and not pvp then
+    local p = P.CorpseSpot()
+    if p then
+      I:SetTarget({ source = "corpse", i = p.i, wx = p.x, wy = p.y, title = "Your corpse", mode = "waypoint",
+        stay = true, quiet = true, nopin = true })
+    end
+  else
+    if targets.corpse then I:ClearTarget("corpse", true) end
+    if not ghost() and not UnitIsDeadOrGhost_safe() then deathAt = nil end
+  end
+end
+P.Corpse = corpse
+I:On("PLAYER_DEAD", function()
+  local okP, here = pcall(D.PlayerPos, D)
+  deathAt = okP and here or nil
+end)
+for _, ev in ipairs({ "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
+  I:On(ev, function() I.After(0.5, corpse) end)
+end
+-- (the game's corpse marker can come a moment after releasing; looked at again every 2 s while a ghost)
+local cacc = 0
+local cframe = CreateFrame("Frame")
+cframe:SetScript("OnUpdate", function(_, el)
+  cacc = cacc + el
+  if cacc < 2 then return end
+  cacc = 0
+  if targets.corpse or ghost() then corpse() end
 end)
