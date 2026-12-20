@@ -1,89 +1,125 @@
--- EverArrow: the dungeon map - the instance's rooms as the game's own minimap draws them (Rooms.lua, r80; user
--- 2026-12-19: "update landmark mode to look better, with actual maps"), the walking map's edges where there's no
--- room picture (open caves, the Deadmines' cove), the way to your target, where you're taken to be (with how far off
--- it may be) and the room it's in, the bosses, and the target (user 2026-12-14: "Add position tracking for dungeon,
--- using our navmesh and questicus maps"). The game gives no position inside: Dungeon.lua picks it up as you go;
--- no marking by hand (r82, user: "NO way to mark where you are that defeats the purpose"). Your floor is drawn bright, the others dim. Opens by itself in a
--- dungeon (off in /everarrow dmap auto), else /everarrow dmap. North is up.
+-- EverArrow: the dungeon map - the instance's rooms as the game's own minimap draws them (Rooms.lua, r80), the
+-- walking map's edges where there's no room picture, the way to your target, where you were last confirmed (with
+-- how far off you may be since) and the room it's in, the bosses (r81: buttons - their loot, killed this run), your
+-- quests' objective spots (hover / click to lead / right-click for the quest log), and the target. The game gives no
+-- position inside: Dungeon.lua picks it up as you go; no marking by hand (r82).
+-- r83 (user 2026-12-19: "implement the map into the actual map so its not standalone and I can just hit m like a
+-- would for any other map, make an overlay for the minimap that is the same, also can we work in a way to detect
+-- floors and shift map to highlight the floor/area of the dungeon were in so its easier to read, maybe mark
+-- transition points going up and down"):
+--   * it's drawn inside the world map (M) while you're in a dungeon - "World map" in its corner (or browsing to
+--     another map) shows the game's own map instead for that time - and over the minimap: the game's minimap still
+--     draws the rooms round where you really are, so only the markers go over it (your way, the target, bosses,
+--     stairs, quest spots), and only while where you are is known within 40 yd; "/everarrow dmap mini full" draws
+--     the whole picture over it instead (for a minimap that shows nothing inside);
+--   * your floor (the rooms at the height you were last confirmed at) is bright and the rest faint; Up / Down step
+--     through the other floors (DG.Levels), "My floor" comes back;
+--   * stairs and ramps between floors are marked (DG.Transitions) - an up or down arrow from the floor shown;
+--     click one to see the floor it leads to - and where your way climbs or drops, so is the way.
+-- The views are the same drawing on different frames (V): "world" (in WorldMapFrame), "mini" (on the Minimap, no
+-- mouse), "window" (a window of its own: only where the client has no world map frame). North is up.
 local I = EverArrow
 local T = I.T
 local DG = I.Dungeon
 local DM = {}
 I.DungeonMap = DM
 
-local W, H = 420, 360
 local MAX_PICS = 500
-local ZOOMS = { 0.5, 0.75, 1, 1.5, 2, 3 }     -- yards per pixel
+local ZOOMS = { 0.5, 0.75, 1, 1.5, 2, 3, 4 }  -- yards per pixel
 local MAX_LINES = 1400
-local CELL = 40                              -- yards: the edges' grid
+local CELL = 40                              -- yards: the edges' grid (Dungeon.lua DG.Edges)
+-- the minimap's width in yards (the game's zoom steps, indoors and out)
+local MINI_YARDS = { [0] = 300, 240, 180, 120, 80, 50 }
+local MINI_YARDS_OUT = { [0] = 466.67, 400, 333.33, 266.67, 200, 133.33 }
+local MINI_KNOWN = 40                         -- yd: markers over the minimap only while you're known this closely
 local function cfg()
   I.db.dmap = type(I.db.dmap) == "table" and I.db.dmap or {}
   return I.db.dmap
 end
+DM.Cfg = cfg
 
-local f, canvas, lines, nLines, marks, nPics
-local byPic, free = {}, {}                    -- [room picture] = texture; textures not in use
-local view = { cx = 0, cy = 0, zoom = 3, panX = 0, panY = 0 }
-local outlines = {}                           -- [inst] = edges (NavMesh M.Outline), once per instance
+local views = {}                              -- kind -> V
+DM.Views = views
 
-local function scale() return ZOOMS[view.zoom] or 1 end
--- world (x north, y west) -> canvas pixels from its centre (right = east, up = north)
-local function toPx(x, y)
-  local s = scale()
-  return -(y - view.cy) / s + view.panX, (x - view.cx) / s + view.panY
+-- ------------------------------------------------------------------ one view
+local function scaleOf(V) return V.yards or ZOOMS[V.zoom] or 1 end
+local function sizeOf(V)
+  local w = V.canvas.GetWidth and V.canvas:GetWidth() or 0
+  local h = V.canvas.GetHeight and V.canvas:GetHeight() or 0
+  if type(w) ~= "number" or w < 50 then w = V.W0 or 420 end
+  if type(h) ~= "number" or h < 50 then h = V.H0 or 360 end
+  return w, h
 end
-local function toWorld(px, py)
-  local s = scale()
-  return view.cx + (py - view.panY) * s, view.cy - (px - view.panX) * s
+-- world (x north, y west) -> canvas pixels from its centre (right = east, up = north)
+local function toPx(V, x, y)
+  local s = scaleOf(V)
+  return -(y - V.cy) / s + V.panX, (x - V.cx) / s + V.panY
+end
+local function toWorld(V, px, py)
+  local s = scaleOf(V)
+  return V.cx + (py - V.panY) * s, V.cy - (px - V.panX) * s
 end
 DM.ToPx, DM.ToWorld = toPx, toWorld
+local function inView(V, px, py, m)
+  m = m or 20
+  return math.abs(px) <= V.w / 2 + m and math.abs(py) <= V.h / 2 + m
+end
+-- (the minimap is round: everything on it is cut to the circle)
+local function masked(V, region)
+  if V.mask and region.AddMaskTexture then pcall(region.AddMaskTexture, region, V.mask) end
+  return region
+end
 
-local function line(r, g, b, a, w, x1, y1, x2, y2)
-  nLines = nLines + 1
-  local l = lines[nLines]
+local function line(V, r, g, b, a, w, x1, y1, x2, y2)
+  -- (on the round minimap: only what lies inside the circle - a line can't always be cut to it)
+  if V.mask then
+    local rr = (math.min(V.w, V.h) / 2 - 2) ^ 2
+    if x1 * x1 + y1 * y1 > rr or x2 * x2 + y2 * y2 > rr then return end
+  end
+  V.nLines = V.nLines + 1
+  local l = V.lines[V.nLines]
   if not l then
-    l = canvas:CreateLine(nil, "ARTWORK")
-    lines[nLines] = l
+    l = masked(V, V.canvas:CreateLine(nil, "ARTWORK"))
+    V.lines[V.nLines] = l
   end
   l:SetColorTexture(r, g, b, a)
   l:SetThickness(w)
-  l:SetStartPoint("CENTER", canvas, x1, y1)
-  l:SetEndPoint("CENTER", canvas, x2, y2)
+  l:SetStartPoint("CENTER", V.canvas, x1, y1)
+  l:SetEndPoint("CENTER", V.canvas, x2, y2)
   l:Show()
 end
-local function mark(key, tex, size, x, y, r, g, b, a, text)
-  local m = marks[key]
+local function mark(V, key, tex, size, x, y, r, g, b, a, text, rot)
+  local m = V.marks[key]
   if not m then
-    m = canvas:CreateTexture(nil, "OVERLAY")
-    m.label = canvas:CreateFontString(nil, "OVERLAY")
+    m = masked(V, V.canvas:CreateTexture(nil, "OVERLAY"))
+    m.label = V.canvas:CreateFontString(nil, "OVERLAY")
     m.label:SetFont(T.FONT, 10, "OUTLINE")
-    marks[key] = m
+    V.marks[key] = m
   end
   m:SetTexture(tex)
   m:SetSize(size, size)
   m:SetVertexColor(r, g, b, a or 1)
+  if m.SetRotation then m:SetRotation(rot or 0) end
   m:ClearAllPoints()
-  m:SetPoint("CENTER", canvas, "CENTER", x, y)
+  m:SetPoint("CENTER", V.canvas, "CENTER", x, y)
   m:Show()
   m.label:SetText(text or "")
   m.label:ClearAllPoints()
   m.label:SetPoint("TOP", m, "BOTTOM", 0, -1)
-  m.label:SetShown(text ~= nil)
+  m.label:SetShown(text ~= nil and not V.mini)
   m.used = true
 end
-
-local function inView(px, py, m) m = m or 20 return math.abs(px) <= W / 2 + m and math.abs(py) <= H / 2 + m end
 
 -- one room picture: its texture box is the turned picture's upright bounding box, and its 4 corners' texture
 -- coords put the picture in it turned (affine SetTexCoord - no SetRotation, which only turns the image inside an
 -- upright box, scaled down); what falls outside the picture is clamped to clear
-local function pic(p, px, py, s, same)
-  if nPics >= MAX_PICS then return end
-  nPics = nPics + 1
-  local tx = byPic[p]
+local function pic(V, p, px, py, s, same)
+  if V.nPics >= MAX_PICS then return end
+  V.nPics = V.nPics + 1
+  local tx = V.byPic[p]
   if not tx then
-    tx = table.remove(free) or canvas:CreateTexture(nil, "BORDER")
-    byPic[p] = tx
+    tx = table.remove(V.free) or masked(V, V.canvas:CreateTexture(nil, "BORDER"))
+    V.byPic[p] = tx
     tx._s, tx._same = nil, nil
     tx:SetTexture(p.f, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
   end
@@ -106,27 +142,32 @@ local function pic(p, px, py, s, same)
     tx._s = s
   end
   if tx._same ~= same then
+    -- (your floor bright and on top; the others faint, grey)
     if tx.SetDrawLayer then tx:SetDrawLayer("BORDER", same and 3 or 0) end
     if tx.SetDesaturated then tx:SetDesaturated(not same) end
-    tx:SetVertexColor(same and 1 or 0.6, same and 1 or 0.6, same and 1 or 0.7, same and 1 or 0.4)
+    tx:SetVertexColor(same and 1 or 0.5, same and 1 or 0.5, same and 1 or 0.55, same and 1 or 0.22)
     tx._same = same
   end
   tx:ClearAllPoints()
-  tx:SetPoint("CENTER", canvas, "CENTER", px, py)
+  tx:SetPoint("CENTER", V.canvas, "CENTER", px, py)
   tx:Show()
 end
--- the rooms in view; your floor (where you're taken to be) first - bright and on top
-local function drawRooms(S, ez)
+-- is height range [z0, z1] on the floor at height vz
+local function onFloor(vz, z0, z1) return not vz or (vz >= z0 - 4 and vz <= z1 + 2) end
+DM.OnFloor = onFloor
+local function drawRooms(V, S, vz)
   local R = DG.Rooms and DG.Rooms(S.inst)
   if not R then return false end
-  local s = scale()
+  if V.mini and not V.full then return true end
+  local s = scaleOf(V)
+  -- (the floor shown first: when the pictures run out, it's the others that go)
   for pass = 1, 2 do
     for _, g in ipairs(R.groups) do
-      local same = not ez or (ez >= g.z0 - 4 and ez <= g.z1 + 2)
+      local same = onFloor(vz, g.z0, g.z1)
       if (pass == 1) == same then
         for _, p in ipairs(g.pics) do
-          local px, py = toPx(p.x, p.y)
-          if inView(px, py, math.max(p.w, p.h) / s) then pic(p, px, py, s, same) end
+          local px, py = toPx(V, p.x, p.y)
+          if inView(V, px, py, math.max(p.w, p.h) / s) then pic(V, p, px, py, s, same) end
         end
       end
     end
@@ -134,33 +175,35 @@ local function drawRooms(S, ez)
   return true
 end
 -- the walking map's cells a room picture covers (its edges aren't drawn there: the picture shows the walls)
+local coverCache = {}
 local function covered(inst)
+  if coverCache[inst] then return coverCache[inst] end
   local R = DG.Rooms and DG.Rooms(inst)
   local out = {}
-  if not R then return out end
-  for _, g in ipairs(R.groups) do
-    for cx = math.floor(g.x0 / CELL), math.floor(g.x1 / CELL) do
-      for cy = math.floor(g.y0 / CELL), math.floor(g.y1 / CELL) do
-        local k = cx * 100000 + cy
-        if not out[k] then
-          local x, y = (cx + 0.5) * CELL, (cy + 0.5) * CELL
-          for _, p in ipairs(g.pics) do
-            local dx, dy = x - p.x, y - p.y
-            local ca, sa = math.cos(p.a), math.sin(p.a)
-            local e, n = -dy, dx
-            local u, v = e * ca + n * sa, -e * sa + n * ca
-            if math.abs(u) <= p.w / 2 and math.abs(v) <= p.h / 2 then out[k] = true; break end
+  if R then
+    for _, g in ipairs(R.groups) do
+      for cx = math.floor(g.x0 / CELL), math.floor(g.x1 / CELL) do
+        for cy = math.floor(g.y0 / CELL), math.floor(g.y1 / CELL) do
+          local k = cx * 100000 + cy
+          if not out[k] then
+            local x, y = (cx + 0.5) * CELL, (cy + 0.5) * CELL
+            for _, p in ipairs(g.pics) do
+              local dx, dy = x - p.x, y - p.y
+              local ca, sa = math.cos(p.a), math.sin(p.a)
+              local e, n = -dy, dx
+              local u, v = e * ca + n * sa, -e * sa + n * ca
+              if math.abs(u) <= p.w / 2 and math.abs(v) <= p.h / 2 then out[k] = true; break end
+            end
           end
         end
       end
     end
   end
+  coverCache[inst] = out
   return out
 end
 
 -- ------------------------------------------------------------------ clickable markers (r81)
-local buttons, nButtons = {}, 0
-local card                                     -- the boss card: name, killed or not, loot icons, lead here
 local function tip(owner, lines)
   if not GameTooltip then return end
   GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
@@ -170,11 +213,11 @@ local function tip(owner, lines)
   GameTooltip:Show()
 end
 local function untip() if GameTooltip then GameTooltip:Hide() end end
-local function button(px, py, size)
-  nButtons = nButtons + 1
-  local b = buttons[nButtons]
+local function button(V, px, py, size)
+  V.nButtons = V.nButtons + 1
+  local b = V.buttons[V.nButtons]
   if not b then
-    b = CreateFrame("Button", nil, canvas)
+    b = CreateFrame("Button", nil, V.canvas)
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetAllPoints()
     b.label = b:CreateFontString(nil, "OVERLAY")
@@ -184,21 +227,23 @@ local function button(px, py, size)
     b:SetScript("OnEnter", function(self) if self.onEnter then self.onEnter(self) end end)
     b:SetScript("OnLeave", untip)
     b:SetScript("OnClick", function(self, which) if self.onClick then self.onClick(self, which) end end)
-    buttons[nButtons] = b
+    V.buttons[V.nButtons] = b
   end
-  if b.SetFrameLevel and canvas.GetFrameLevel then b:SetFrameLevel((canvas:GetFrameLevel() or 1) + 5) end
+  if b.SetFrameLevel and V.canvas.GetFrameLevel then b:SetFrameLevel((V.canvas:GetFrameLevel() or 1) + 5) end
   b:SetSize(size, size)
+  if b.icon.SetRotation then b.icon:SetRotation(0) end
   b:ClearAllPoints()
-  b:SetPoint("CENTER", canvas, "CENTER", px, py)
+  b:SetPoint("CENTER", V.canvas, "CENTER", px, py)
   b:Show()
   return b
 end
 
-local function buildCard()
-  if card then return card end
-  card = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+local function buildCard(V)
+  if V.card then return V.card end
+  local card = CreateFrame("Frame", nil, V.frame, BackdropTemplateMixin and "BackdropTemplate" or nil)
+  V.card = card
   card:SetSize(220, 104)
-  if card.SetFrameLevel then card:SetFrameLevel((canvas:GetFrameLevel() or 1) + 20) end
+  if card.SetFrameLevel then card:SetFrameLevel((V.canvas:GetFrameLevel() or 1) + 20) end
   card.bg = card:CreateTexture(nil, "BACKGROUND")
   card.bg:SetAllPoints(); card.bg:SetColorTexture(0.06, 0.05, 0.04, 0.95)
   card:EnableMouse(true)
@@ -236,8 +281,11 @@ local function buildCard()
   card:Hide()
   return card
 end
-function DM.ShowBoss(b, px, py)
-  buildCard()
+local draw
+function DM.ShowBoss(b, px, py, V)
+  V = V or DM.Main()
+  if not V then return end
+  local card = buildCard(V)
   card.boss = b
   card.title:SetText(b.name)
   local dead = DG.IsDead and DG.IsDead(b.name)
@@ -260,18 +308,23 @@ function DM.ShowBoss(b, px, py)
   card.lead:SetText(leading and "Stop leading" or "Lead me here")
   card.lead:SetScript("OnClick", function()
     DG.Pick({ kind = "boss", name = b.name, x = b.x, y = b.y, title = b.name })
-    DM.ShowBoss(b, px, py)
+    DM.ShowBoss(b, px, py, V)
     DM.Draw()
   end)
   card:ClearAllPoints()
-  local cx = math.max(-W / 2 + 110, math.min(W / 2 - 110, px))
-  local cy = math.max(-H / 2 + 52, math.min(H / 2 - 52, py > 0 and py - 70 or py + 70))
-  card:SetPoint("CENTER", canvas, "CENTER", cx, cy)
+  local w, h = V.w or 420, V.h or 360
+  local cx = math.max(-w / 2 + 110, math.min(w / 2 - 110, px))
+  local cy = math.max(-h / 2 + 52, math.min(h / 2 - 52, py > 0 and py - 70 or py + 70))
+  card:SetPoint("CENTER", V.canvas, "CENTER", cx, cy)
   card:Show()
 end
-function DM.BossButton(b, px, py)
+local function bossMarker(V, b, px, py)
   local dead = DG.IsDead and DG.IsDead(b.name)
-  local btn = button(px, py, 14)
+  if V.mini then
+    mark(V, "b:" .. b.name, "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8", 10, px, py, dead and 0.5 or 1, dead and 0.5 or 1, dead and 0.5 or 1, dead and 0.45 or 0.95)
+    return
+  end
+  local btn = button(V, px, py, 14)
   btn.icon:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_8")
   if btn.icon.SetDesaturated then btn.icon:SetDesaturated(dead and true or false) end
   btn.icon:SetVertexColor(1, 1, 1, dead and 0.45 or 0.95)
@@ -285,25 +338,32 @@ function DM.BossButton(b, px, py)
     l[#l + 1] = { "Click: its loot and lead me here", 0.5, 0.9, 0.5 }
     tip(self, l)
   end
-  btn.onClick = function() untip(); DM.ShowBoss(b, px, py) end
+  btn.onClick = function() untip(); DM.ShowBoss(b, px, py, V) end
 end
-function DM.QuestButton(s, px, py)
+DM.BossButton = function(b, px, py, V) return bossMarker(V or DM.Main(), b, px, py) end
+local function questTitle(qid)
+  if C_QuestLog and C_QuestLog.GetTitleForQuestID then
+    local ok, tt = pcall(C_QuestLog.GetTitleForQuestID, qid)
+    if ok and type(tt) == "string" and not (I.Secret and I.Secret(tt)) then return tt end
+  end
+  return "Quest"
+end
+local function questMarker(V, s, px, py)
   local e = s.e
   local picked = DG.Picked and DG.Picked()
   local on = picked and picked.kind == "quest" and math.abs(picked.x - e.pt.x) < 1 and math.abs(picked.y - e.pt.y) < 1
-  local btn = button(px, py, on and 12 or 9)
+  if V.mini then
+    mark(V, "q:" .. V.nq, I.MEDIA .. "disc", on and 7 or 5, px, py, 1, 0.85, 0.1, 0.9)
+    return
+  end
+  local btn = button(V, px, py, on and 12 or 9)
   btn.icon:SetTexture(I.MEDIA .. "disc")
   if btn.icon.SetDesaturated then btn.icon:SetDesaturated(false) end
   btn.icon:SetVertexColor(1, 0.85, 0.1, on and 1 or 0.85)
   btn.label:SetText("")
   btn.label:Hide()
   btn.onEnter = function(self)
-    local title = "Quest"
-    if C_QuestLog and C_QuestLog.GetTitleForQuestID then
-      local ok, tt = pcall(C_QuestLog.GetTitleForQuestID, s.qid)
-      if ok and type(tt) == "string" and not (I.Secret and I.Secret(tt)) then title = tt end
-    end
-    local l = { { title } }
+    local l = { { questTitle(s.qid) } }
     if e.name then l[#l + 1] = { e.name, 1, 1, 1 } end
     if C_QuestLog and C_QuestLog.GetQuestObjectives then
       local ok, objs = pcall(C_QuestLog.GetQuestObjectives, s.qid)
@@ -324,221 +384,513 @@ function DM.QuestButton(s, px, py)
     if which == "RightButton" then
       DG.OpenQuest(s.qid)
     else
-      local title = "Quest"
-      if C_QuestLog and C_QuestLog.GetTitleForQuestID then
-        local ok, tt = pcall(C_QuestLog.GetTitleForQuestID, s.qid)
-        if ok and type(tt) == "string" and not (I.Secret and I.Secret(tt)) then title = tt end
-      end
-      DG.Pick({ kind = "quest", qid = s.qid, obj = e.obj, key = e.key, x = e.pt.x, y = e.pt.y, title = title .. (e.name and (": " .. e.name) or "") })
+      DG.Pick({ kind = "quest", qid = s.qid, obj = e.obj, key = e.key, x = e.pt.x, y = e.pt.y, title = questTitle(s.qid) .. (e.name and (": " .. e.name) or "") })
       DM.Draw()
     end
   end
 end
+DM.QuestButton = function(s, px, py, V) return questMarker(V or DM.Main(), s, px, py) end
+-- a stair / ramp between floors: an arrow up or down from the floor shown
+local ARROW_TEX = "Interface\\Buttons\\UI-MicroStream-Yellow"   -- (points down; turned half round for up)
+local function stairMarker(V, c, px, py, vz)
+  local up, down = c.hi > vz + 5, c.lo < vz - 5
+  if not (up or down) then return end
+  if V.mini then
+    mark(V, "t:" .. V.nt, ARROW_TEX, 12, px, py, 0.4, 0.9, 1, 1, nil, up and math.pi or 0)
+    return
+  end
+  local btn = button(V, px, py, 16)
+  btn.icon:SetTexture(ARROW_TEX)
+  if btn.icon.SetDesaturated then btn.icon:SetDesaturated(false) end
+  btn.icon:SetVertexColor(0.4, 0.9, 1, 1)
+  if btn.icon.SetRotation then btn.icon:SetRotation(up and math.pi or 0) end
+  btn.label:SetText("")
+  btn.label:Hide()
+  local goes = up and c.hi or c.lo
+  btn.onEnter = function(self)
+    local l = { { up and down and "Stairs / ramp up and down" or (up and "Stairs / ramp up" or "Stairs / ramp down") } }
+    l[#l + 1] = { string.format("from %.0f to %.0f yd high (this floor: %.0f)", c.lo, c.hi, vz), 0.8, 0.8, 0.8 }
+    l[#l + 1] = { "Click: show the floor it leads to", 0.5, 0.9, 0.5 }
+    tip(self, l)
+  end
+  btn.onClick = function()
+    untip()
+    V.vz = goes
+    DM.Draw()
+  end
+end
 
-function DM.Draw()
-  if not (f and f:IsShown()) then return end
+-- ------------------------------------------------------------------ drawing a view
+function draw(V)
+  if not (V and V.frame and V.frame:IsShown()) then return end
   local S = DG.State()
-  nLines, nPics, nButtons = 0, 0, 0
-  for _, m in pairs(marks) do m.used = nil end
+  V.w, V.h = sizeOf(V)
+  V.nLines, V.nPics, V.nButtons, V.nq, V.nt = 0, 0, 0, 0, 0
+  for _, m in pairs(V.marks) do m.used = nil end
+  local foot
   if not S then
-    f.foot:SetText("Not in a dungeon.")
+    foot = "Not in a dungeon."
   else
     local e = DG.Estimate()
     local t = DG.Target()
     -- (centred on you; not known yet: on the target, else the place's middle)
-    local c = e or (t and t.pt)
-    local Mh = I.Mesh
-    local edges = outlines[S.inst]
-    if edges == nil and Mh and Mh.Outline and Mh.Has and Mh.Has(S.inst) and not I.InCombat() then
-      local ok, o = pcall(Mh.Outline, S.inst)
-      edges = ok and o or false
-      -- (in cells of CELL yards, so a draw looks only at the edges in view: Naxxramas has ~96,000)
-      if edges then
-        local grid = {}
-        for k, ed in ipairs(edges) do
-          local c = math.floor((ed[1] + ed[4]) / 2 / CELL) * 100000 + math.floor((ed[2] + ed[5]) / 2 / CELL)
-          local l = grid[c]
-          if not l then l = {}; grid[c] = l end
-          l[#l + 1] = k
-        end
-        edges.grid = grid
-        edges.cover = covered(S.inst)
-      end
-      outlines[S.inst] = edges
-      if edges and not c then
-        local sx, sy, n = 0, 0, 0
-        for _, ed in ipairs(edges) do sx, sy, n = sx + ed[1], sy + ed[2], n + 1 end
-        if n > 0 then outlines[S.inst].mid = { x = sx / n, y = sy / n } end
-      end
+    -- (the walking map's edges: only for a view that draws them - building a raid's is a big job)
+    local edges = not (V.mini and not V.full) and DG.Edges and DG.Edges(S.inst) or nil
+    local c = e or (t and t.pt) or (edges and edges.mid)
+    if c then V.cx, V.cy = c.x, c.y end
+    if V.mini then
+      -- (the minimap's own zoom: yards across it, indoors or out, over its width)
+      local okZ, z = pcall(Minimap.GetZoom, Minimap)
+      z = okZ and tonumber(z) or 0
+      local okI, indoors = pcall(IsIndoors)
+      local out = okI and indoors == false
+      V.yards = ((out and MINI_YARDS_OUT or MINI_YARDS)[z] or 180) / math.max(50, V.w)
+      V.panX, V.panY = 0, 0
     end
-    c = c or (edges and edges.mid)
-    if c then view.cx, view.cy = c.x, c.y end
-    local ez = e and e.z
+    -- the floor shown: yours, unless you stepped to another
+    local myZ = e and e.z
+    local vz = V.vz or myZ
     -- the rooms, as the game's minimap draws them
-    local hasRooms = drawRooms(S, ez)
-    -- the place's edges: your level bright, the ones above and below faint (not where a room picture shows it)
-    if edges and edges.grid then
-      -- (the cells the view covers: half its size in yards each way from the middle, and the pan)
-      local x0, y0 = toWorld(0, 0)
-      local half = (math.max(W, H) / 2 + 30) * scale()
-      for cx = math.floor((x0 - half) / CELL), math.floor((x0 + half) / CELL) do
-        for cy = math.floor((y0 - half) / CELL), math.floor((y0 + half) / CELL) do
-          local cell = cx * 100000 + cy
-          for _, k in ipairs((not (edges.cover and edges.cover[cell])) and edges.grid[cell] or {}) do
-            if nLines >= MAX_LINES then break end
+    local hasRooms = drawRooms(V, S, vz)
+    -- the walking map's edges, where no room picture shows them: the floor shown bright, the rest faint
+    if edges and edges.grid and not (V.mini and not V.full) then
+      local cover = covered(S.inst)
+      local x0, y0 = toWorld(V, 0, 0)
+      local s = scaleOf(V)
+      local half = (math.max(V.w, V.h) / 2 + 30) * s
+      local maxL = V.mini and 500 or MAX_LINES
+      for gx = math.floor((x0 - half) / CELL), math.floor((x0 + half) / CELL) do
+        for gy = math.floor((y0 - half) / CELL), math.floor((y0 + half) / CELL) do
+          local cell = gx * 100000 + gy
+          for _, k in ipairs((not cover[cell]) and edges.grid[cell] or {}) do
+            if V.nLines >= maxL then break end
             local ed = edges[k]
-            local x1, y1 = toPx(ed[1], ed[2])
-            local x2, y2 = toPx(ed[4], ed[5])
-            if inView(x1, y1) and inView(x2, y2) then
-              local same = not ez or math.abs((ed[3] + ed[6]) / 2 - ez) < 6
-              if same then line(0.85, 0.72, 0.5, 0.9, 1.5, x1, y1, x2, y2)
-              else line(0.55, 0.55, 0.6, 0.3, 1, x1, y1, x2, y2) end
+            local x1, y1 = toPx(V, ed[1], ed[2])
+            local x2, y2 = toPx(V, ed[4], ed[5])
+            if inView(V, x1, y1) and inView(V, x2, y2) then
+              local same = not vz or math.abs((ed[3] + ed[6]) / 2 - vz) < 6
+              if same then line(V, 0.85, 0.72, 0.5, 0.9, 1.5, x1, y1, x2, y2)
+              else line(V, 0.55, 0.55, 0.6, 0.18, 1, x1, y1, x2, y2) end
             end
           end
         end
       end
-    elseif not hasRooms and (edges == false or not (Mh and Mh.Has and Mh.Has(S.inst))) then
-      f.foot:SetText("No walking map for this place.")
+    elseif not hasRooms and not edges then
+      foot = "No walking map for this place."
     end
-    -- the bosses and named elites (r81: buttons - hover: what it is, alive or killed this run; click: its loot and
-    -- "lead me here"); killed ones greyed out
-    for _, b in ipairs(DG.Bosses and DG.Bosses() or {}) do
-      local px, py = toPx(b.x, b.y)
-      if inView(px, py, 0) then DM.BossButton(b, px, py) end
-    end
-    -- your quests' objective spots in here (hover: the quest and its lines; click: lead here; right-click: the quest log)
-    local nq, seenQ = 0, {}
-    for _, s in ipairs(DG.QuestSpots and DG.QuestSpots() or {}) do
-      local k = s.qid .. ":" .. math.floor(s.e.pt.x / 3) .. ":" .. math.floor(s.e.pt.y / 3)
-      if not seenQ[k] and nq < 60 then
-        seenQ[k] = true
-        local px, py = toPx(s.e.pt.x, s.e.pt.y)
-        if inView(px, py, 0) then nq = nq + 1; DM.QuestButton(s, px, py) end
+    -- stairs and ramps from the floor shown
+    if vz and DG.Transitions then
+      for _, tr in ipairs(DG.Transitions(S.inst)) do
+        if tr.lo <= vz + 5 and tr.hi >= vz - 5 then
+          local px, py = toPx(V, tr.x, tr.y)
+          if inView(V, px, py, 0) then V.nt = V.nt + 1; stairMarker(V, tr, px, py, vz) end
+        end
       end
     end
-    -- the way: walked part faint, the rest gold
+    -- the bosses and named elites (buttons: their loot, killed this run)
+    for _, b in ipairs(DG.Bosses and DG.Bosses() or {}) do
+      local px, py = toPx(V, b.x, b.y)
+      if inView(V, px, py, 0) then bossMarker(V, b, px, py) end
+    end
+    -- your quests' objective spots in here
+    local seenQ = {}
+    for _, s in ipairs(DG.QuestSpots and DG.QuestSpots() or {}) do
+      local k = s.qid .. ":" .. math.floor(s.e.pt.x / 3) .. ":" .. math.floor(s.e.pt.y / 3)
+      if not seenQ[k] and V.nq < 60 then
+        seenQ[k] = true
+        local px, py = toPx(V, s.e.pt.x, s.e.pt.y)
+        if inView(V, px, py, 0) then V.nq = V.nq + 1; questMarker(V, s, px, py) end
+      end
+    end
+    -- the way, gold; where it climbs or drops 5 yd or more over the next 30, an arrow
     local route = DG.Route()
     if route then
+      local nArrows, lastA = 0, nil
       for k = 1, #route - 1 do
         local p, q = route[k], route[k + 1]
-        local x1, y1 = toPx(p.x, p.y)
-        local x2, y2 = toPx(q.x, q.y)
-        local ahead = not e or not e.k or k >= e.k
-        if ahead then line(0.88, 0.69, 0.29, 1, 3, x1, y1, x2, y2) else line(0.88, 0.69, 0.29, 0.3, 2, x1, y1, x2, y2) end
+        local x1, y1 = toPx(V, p.x, p.y)
+        local x2, y2 = toPx(V, q.x, q.y)
+        line(V, 0.88, 0.69, 0.29, 1, V.mini and 2 or 3, x1, y1, x2, y2)
+        if p.z and nArrows < 12 then
+          local acc, j, dz = 0, k, 0
+          while j < #route and acc < 30 do
+            local a, b2 = route[j], route[j + 1]
+            acc = acc + math.sqrt((b2.x - a.x) ^ 2 + (b2.y - a.y) ^ 2)
+            if b2.z then dz = b2.z - p.z end
+            j = j + 1
+          end
+          if math.abs(dz) >= 5 and not (lastA and math.sqrt((p.x - lastA.x) ^ 2 + (p.y - lastA.y) ^ 2) < 25) then
+            lastA = p
+            nArrows = nArrows + 1
+            if inView(V, x1, y1, 0) then
+              mark(V, "ra:" .. nArrows, ARROW_TEX, V.mini and 10 or 14, x1, y1, 1, 0.82, 0.2, 1, nil, dz > 0 and math.pi or 0)
+            end
+          end
+        end
       end
     end
     if t then
-      local px, py = toPx(t.pt.x, t.pt.y)
-      if inView(px, py, 0) then mark("target", I.MEDIA .. "wp_diamond", 16, px, py, 1, 0.82, 0.2, 1, t.title) end
+      local px, py = toPx(V, t.pt.x, t.pt.y)
+      if inView(V, px, py, 0) then mark(V, "target", I.MEDIA .. "wp_diamond", V.mini and 12 or 16, px, py, 1, 0.82, 0.2, 1, t.title) end
+    end
+    if e and not (V.mini and not V.full) then
+      local px, py = toPx(V, e.x, e.y)
+      local rpx = math.max(10, (e.r or 10) / scaleOf(V) * 2)
+      mark(V, "ring", I.MEDIA .. "qg_ring_soft", math.min(rpx, 2000), px, py, 0.3, 0.8, 1, 0.5)
+      mark(V, "you", I.MEDIA .. "disc", 10, px, py, 0.3, 0.85, 1, 1)
     end
     if e then
-      local px, py = toPx(e.x, e.y)
-      local rpx = math.max(10, (e.r or 10) / scale() * 2)
-      mark("ring", I.MEDIA .. "qg_ring_soft", rpx, px, py, 0.3, 0.8, 1, 0.5)
-      mark("you", I.MEDIA .. "disc", 10, px, py, 0.3, 0.85, 1, 1)
       local a = S.anchor
       local room = DG.RoomAt and DG.RoomAt(S.inst, e.x, e.y, e.z)
-      f.foot:SetText(string.format("%sLast confirmed: %s - %.0f yd walked since (somewhere within ~%.0f yd)", room and room.name and ("In " .. room.name .. ". ") or "",
-        tostring(a and a.why or "?"), S.moved or 0, e.r or 0) .. "\nIt moves only when something confirms where you are.")
-    elseif S then
-      f.foot:SetText("Where you are isn't known yet - it's picked up as you go:\na room, a boss, someone you pass, talk to or loot.")
+      foot = string.format("%sLast confirmed: %s - %.0f yd walked since (somewhere within ~%.0f yd)", room and room.name and ("In " .. room.name .. ". ") or "",
+        tostring(a and a.why or "?"), S.moved or 0, e.r or 0) .. "\nIt moves only when something confirms where you are."
+    else
+      foot = "Where you are isn't known yet - it's picked up as you go:\na room, a boss, someone you talk to or loot."
     end
-    if f.title and f.title.SetText and S.name then f.title:SetText(S.name) end
+    -- the floor shown, in words
+    if V.floorText then
+      if not vz then V.floorText:SetText("")
+      elseif V.vz and myZ and math.abs(V.vz - myZ) >= 3 then
+        V.floorText:SetText(string.format("Floor %.0f yd %s yours", math.abs(V.vz - myZ), V.vz > myZ and "above" or "below"))
+      elseif V.vz and not myZ then V.floorText:SetText(string.format("Floor at %.0f yd", V.vz))
+      else V.floorText:SetText("Your floor") end
+    end
+    if V.title and V.title.SetText and S.name then V.title:SetText(S.name) end
   end
-  for k = nLines + 1, #lines do lines[k]:Hide() end
-  for k = nButtons + 1, #buttons do buttons[k]:Hide(); buttons[k].onEnter, buttons[k].onClick = nil, nil end
+  if V.foot then V.foot:SetText(foot or "") end
+  for k = V.nLines + 1, #V.lines do V.lines[k]:Hide() end
+  for k = V.nButtons + 1, #V.buttons do V.buttons[k]:Hide(); V.buttons[k].onEnter, V.buttons[k].onClick = nil, nil end
   -- (an open boss card follows its boss: killed, led to, moved with the view)
+  local card = V.card
   if card and card:IsShown() and card.boss and not card.busy then
     card.busy = true
-    local cpx, cpy = toPx(card.boss.x, card.boss.y)
-    pcall(DM.ShowBoss, card.boss, cpx, cpy)
+    local cpx, cpy = toPx(V, card.boss.x, card.boss.y)
+    pcall(DM.ShowBoss, card.boss, cpx, cpy, V)
     card.busy = nil
   end
-  for p, tx in pairs(byPic) do
+  for p, tx in pairs(V.byPic) do
     if tx._used then tx._used = nil
-    else tx:Hide(); byPic[p] = nil; free[#free + 1] = tx end
+    else tx:Hide(); V.byPic[p] = nil; V.free[#V.free + 1] = tx end
   end
-  for _, m in pairs(marks) do if not m.used then m:Hide(); m.label:Hide() end end
+  for _, m in pairs(V.marks) do if not m.used then m:Hide(); m.label:Hide() end end
+end
+DM.DrawView = draw
+function DM.Draw() for _, V in pairs(views) do pcall(draw, V) end end
+
+-- ------------------------------------------------------------------ building the views
+local function newView(kind, frame, canvas)
+  local V = { kind = kind, frame = frame, canvas = canvas, lines = {}, nLines = 0, marks = {}, buttons = {}, nButtons = 0,
+    byPic = {}, free = {}, nPics = 0, zoom = 5, cx = 0, cy = 0, panX = 0, panY = 0 }
+  views[kind] = V
+  return V
+end
+-- the controls of a view you work with: floors, zoom, centre; the mouse - drag to pan, wheel to zoom
+local function controls(V, bar)
+  local zin = T.Button(bar, "+", 22, 20)
+  local zout = T.Button(bar, "-", 22, 20)
+  local mid = T.Button(bar, "Centre", 60, 20)
+  local up = T.Button(bar, "Up", 40, 20)
+  local down = T.Button(bar, "Down", 46, 20)
+  local mine = T.Button(bar, "My floor", 70, 20)
+  V.ctl = { zin = zin, zout = zout, mid = mid, up = up, down = down, mine = mine }
+  zin:SetPoint("BOTTOMRIGHT", -10, 8)
+  zout:SetPoint("RIGHT", zin, "LEFT", -4, 0)
+  mid:SetPoint("RIGHT", zout, "LEFT", -4, 0)
+  mine:SetPoint("RIGHT", mid, "LEFT", -12, 0)
+  down:SetPoint("RIGHT", mine, "LEFT", -4, 0)
+  up:SetPoint("RIGHT", down, "LEFT", -4, 0)
+  zin:SetScript("OnClick", function() V.zoom = math.max(1, V.zoom - 1); draw(V) end)
+  zout:SetScript("OnClick", function() V.zoom = math.min(#ZOOMS, V.zoom + 1); draw(V) end)
+  mid:SetScript("OnClick", function() V.panX, V.panY = 0, 0; draw(V) end)
+  local function step(dir)
+    local S = DG.State()
+    if not S then return end
+    local e = DG.Estimate()
+    local from = V.vz or (e and e.z)
+    if not from then
+      local L = DG.Levels(S.inst)
+      from = L[1] and (dir > 0 and L[1] - 7 or L[#L] + 7)
+    end
+    local nz = from and DG.NextLevel(S.inst, from, dir)
+    if nz then V.vz = nz + 2; draw(V) end
+  end
+  up:SetScript("OnClick", function() step(1) end)
+  down:SetScript("OnClick", function() step(-1) end)
+  mine:SetScript("OnClick", function() V.vz = nil; V.panX, V.panY = 0, 0; draw(V) end)
+  V.floorText = T.Text(bar, 11, T.c.gold)
+  V.floorText:SetPoint("RIGHT", up, "LEFT", -8, 0)
+  local canvas = V.canvas
+  canvas:EnableMouse(true)
+  if canvas.EnableMouseWheel then canvas:EnableMouseWheel(true) end
+  canvas:SetScript("OnMouseWheel", function(_, d)
+    V.zoom = math.max(1, math.min(#ZOOMS, V.zoom - d))
+    draw(V)
+  end)
+  -- (where you are is never set by hand: the mouse only moves the view)
+  canvas:SetScript("OnMouseDown", function(self, which)
+    if which ~= "LeftButton" then return end
+    local s = self:GetEffectiveScale()
+    local mx, my = GetCursorPosition()
+    mx, my = mx / s, my / s
+    V.drag = { mx = mx, my = my, px = V.panX, py = V.panY }
+  end)
+  canvas:SetScript("OnMouseUp", function() V.drag = nil end)
+  V.foot = T.Text(bar, 10, T.c.dim)
+  V.foot:SetJustifyH("LEFT")
 end
 
-local function build()
-  if f then return f end
-  local store = cfg()
-  f = T.Window("EverArrowDungeonMap", W + 20, H + 92, "Dungeon map", store)
-  canvas = CreateFrame("Frame", nil, f)
+-- the world map: drawn over the game's map while you're in a dungeon
+local function worldHost() return WorldMapFrame and (WorldMapFrame.ScrollContainer or WorldMapFrame) or nil end
+local function buildWorld()
+  if views.world then return views.world end
+  local host = worldHost()
+  if not host then return nil end
+  local f = CreateFrame("Frame", "EverArrowDungeonWorldMap", host)
+  f:SetAllPoints(host)
+  if f.SetFrameLevel then f:SetFrameLevel((host:GetFrameLevel() or 1) + 100) end
+  f:EnableMouse(true)                      -- (the game's map under it takes no clicks meanwhile)
+  local bg = f:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints(); bg:SetColorTexture(0.05, 0.04, 0.03, 1)
+  local canvas = CreateFrame("Frame", nil, f)
+  canvas:SetAllPoints(f)
+  if canvas.SetClipsChildren then canvas:SetClipsChildren(true) end
+  local V = newView("world", f, canvas)
+  V.W0, V.H0 = 1000, 660
+  V.zoom = 3
+  V.title = T.Text(f, 14, T.c.gold)
+  V.title:SetPoint("TOPLEFT", 12, -10)
+  -- (along the bottom: the words, the floors, the zoom)
+  local bar = CreateFrame("Frame", nil, f)
+  bar:SetPoint("BOTTOMLEFT"); bar:SetPoint("BOTTOMRIGHT"); bar:SetHeight(36)
+  if bar.SetFrameLevel then bar:SetFrameLevel((f:GetFrameLevel() or 1) + 30) end
+  local barBg = bar:CreateTexture(nil, "BACKGROUND")
+  barBg:SetAllPoints(); barBg:SetColorTexture(0, 0, 0, 0.55)
+  controls(V, bar)
+  V.foot:SetPoint("LEFT", bar, "LEFT", 10, 0)
+  V.foot:SetPoint("RIGHT", V.floorText, "LEFT", -12, 0)
+  f.foot = V.foot
+  -- "World map": the game's own map for now; back with "Dungeon map"
+  local away = T.Button(f, "World map", 90, 20)
+  away:SetPoint("TOPRIGHT", -10, -8)
+  if away.SetFrameLevel then away:SetFrameLevel((f:GetFrameLevel() or 1) + 30) end
+  local back = T.Button(WorldMapFrame, "Dungeon map", 100, 20)
+  back:SetPoint("TOPRIGHT", host, "TOPRIGHT", -10, -8)
+  if back.SetFrameLevel then back:SetFrameLevel((host:GetFrameLevel() or 1) + 110) end
+  away:SetScript("OnClick", function() V.away = true; f:Hide(); back:Show() end)
+  back:SetScript("OnClick", function() V.away = nil; back:Hide(); f:Show(); draw(V) end)
+  back:Hide()
+  V.away_btn, V.back = away, back
+  f:Hide()
+  return V
+end
+local function worldOn() return cfg().world ~= false end
+function DM.SyncWorld()
+  local V = views.world or buildWorld()
+  if not V then return end
+  local S = DG.State()
+  local open = WorldMapFrame and WorldMapFrame:IsShown()
+  if S and open and worldOn() then
+    if V.away then V.frame:Hide(); V.back:Show()
+    else
+      V.back:Hide()
+      -- (opened: on you, your floor)
+      if not V.frame:IsShown() then V.vz, V.panX, V.panY = nil, 0, 0; V.frame:Show() end
+      draw(V)
+    end
+  else
+    V.frame:Hide(); V.back:Hide()
+    if not open then V.away = nil end
+    if V.card then V.card:Hide() end
+  end
+end
+local hooked
+local function hookWorld()
+  if hooked or not WorldMapFrame then return end
+  hooked = true
+  WorldMapFrame:HookScript("OnShow", function()
+    local okM, m = pcall(WorldMapFrame.GetMapID, WorldMapFrame)
+    if views.world then views.world.openMap = okM and m or nil end
+    pcall(DM.SyncWorld)
+  end)
+  WorldMapFrame:HookScript("OnHide", function() pcall(DM.SyncWorld) end)
+  -- (browsing to another map: the game's own map for it; "Dungeon map" brings this back)
+  if hooksecurefunc and WorldMapFrame.OnMapChanged then
+    hooksecurefunc(WorldMapFrame, "OnMapChanged", function()
+      local V = views.world
+      if not (V and V.frame:IsShown()) then return end
+      local okM, m = pcall(WorldMapFrame.GetMapID, WorldMapFrame)
+      m = okM and m or nil
+      if V.openMap ~= nil and m ~= nil and m ~= V.openMap then V.away = true; pcall(DM.SyncWorld) end
+    end)
+  end
+end
+DM.HookWorld = hookWorld
+
+-- the minimap: the same picture round you, no mouse (the minimap's own clicks go through)
+local function buildMini()
+  if views.mini then return views.mini end
+  if not Minimap then return nil end
+  local f = CreateFrame("Frame", "EverArrowDungeonMinimap", Minimap)
+  f:SetAllPoints(Minimap)
+  if f.SetFrameLevel then f:SetFrameLevel((Minimap:GetFrameLevel() or 1) + 2) end
+  if f.EnableMouse then f:EnableMouse(false) end
+  local canvas = CreateFrame("Frame", nil, f)
+  canvas:SetAllPoints(f)
+  if canvas.EnableMouse then canvas:EnableMouse(false) end
+  if canvas.SetClipsChildren then canvas:SetClipsChildren(true) end
+  local V = newView("mini", f, canvas)
+  V.mini = true
+  V.W0, V.H0 = 140, 140
+  -- (round unless the minimap is square - GetMinimapShape, the convention minimap addons answer)
+  local okS, shape = pcall(function() return GetMinimapShape and GetMinimapShape() end)
+  if not (okS and shape == "SQUARE") and canvas.CreateMaskTexture then
+    local mk = canvas:CreateMaskTexture()
+    mk:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mk:SetAllPoints(canvas)
+    V.mask = mk
+  end
+  local bg = masked(V, canvas:CreateTexture(nil, "BACKGROUND"))
+  bg:SetAllPoints(); bg:SetColorTexture(0.05, 0.04, 0.03, 1)
+  V.bg = bg
+  f:Hide()
+  return V
+end
+local function miniOn() return cfg().mini ~= false end
+function DM.SyncMini()
+  local V = views.mini or buildMini()
+  if not V then return end
+  V.full = cfg().miniFull == true
+  V.bg:SetShown(V.full)
+  local e = DG.State() and DG.Estimate()
+  -- (markers only: while where you are is known closely - else they'd sit in the wrong place on the real minimap)
+  local known = V.full or (e and (e.r or 1e9) <= MINI_KNOWN)
+  if DG.State() and miniOn() and Minimap:IsVisible() and known then
+    if not V.frame:IsShown() then V.frame:Show() end
+    draw(V)
+  else
+    V.frame:Hide()
+  end
+end
+
+-- a window of its own: only where the client has no world map frame
+local function buildWindow()
+  if views.window then return views.window end
+  local W, H = 420, 360
+  local f = T.Window("EverArrowDungeonMap", W + 20, H + 92, "Dungeon map", cfg())
+  local canvas = CreateFrame("Frame", nil, f)
   canvas:SetSize(W, H)
   canvas:SetPoint("TOP", 0, -32)
   if canvas.SetClipsChildren then canvas:SetClipsChildren(true) end
   local bg = canvas:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints(); bg:SetColorTexture(0.05, 0.04, 0.03, 0.88)
-  lines, nLines, marks, nPics = {}, 0, {}, 0
-  f.foot = T.Text(f, 10, T.c.dim)
-  f.foot:SetPoint("TOPLEFT", canvas, "BOTTOMLEFT", 2, -6)
-  f.foot:SetPoint("RIGHT", canvas, "RIGHT", 0, 0)
-  f.foot:SetJustifyH("LEFT")
-  local zin = T.Button(f, "+", 22, 20); zin:SetPoint("BOTTOMRIGHT", -10, 8)
-  local zout = T.Button(f, "-", 22, 20); zout:SetPoint("RIGHT", zin, "LEFT", -4, 0)
-  local mid = T.Button(f, "Centre", 60, 20); mid:SetPoint("RIGHT", zout, "LEFT", -4, 0)
-  zin:SetScript("OnClick", function() view.zoom = math.max(1, view.zoom - 1); DM.Draw() end)
-  zout:SetScript("OnClick", function() view.zoom = math.min(#ZOOMS, view.zoom + 1); DM.Draw() end)
-  mid:SetScript("OnClick", function() view.panX, view.panY = 0, 0; DM.Draw() end)
-  canvas:EnableMouse(true)
-  if canvas.EnableMouseWheel then canvas:EnableMouseWheel(true) end
-  canvas:SetScript("OnMouseWheel", function(_, d)
-    view.zoom = math.max(1, math.min(#ZOOMS, view.zoom - d))
-    DM.Draw()
-  end)
-  -- left-drag: move the view (where you are is never set by hand)
-  local drag
-  canvas:SetScript("OnMouseDown", function(self, button)
-    if button ~= "LeftButton" then return end
-    local s = self:GetEffectiveScale()
-    local mx, my = GetCursorPosition()
-    mx, my = mx / s, my / s
-    drag = { mx = mx, my = my, px = view.panX, py = view.panY }
-  end)
-  canvas:SetScript("OnMouseUp", function() drag = nil end)
-  local acc = 0
-  f:SetScript("OnUpdate", function(_, el)
-    if drag then
-      local s = canvas:GetEffectiveScale()
-      local mx, my = GetCursorPosition()
-      view.panX, view.panY = drag.px + mx / s - drag.mx, drag.py + my / s - drag.my
-    end
-    acc = acc + el
-    if acc < (drag and 0.03 or 0.25) then return end
-    acc = 0
-    DM.Draw()
-  end)
-  f:SetScript("OnShow", function() DM.Draw() end)
+  local V = newView("window", f, canvas)
+  V.W0, V.H0 = W, H
+  V.title = f.title
+  controls(V, f)
+  V.foot:SetPoint("TOPLEFT", canvas, "BOTTOMLEFT", 2, -6)
+  V.foot:SetPoint("RIGHT", canvas, "RIGHT", 0, 0)
+  V.floorText:ClearAllPoints()
+  V.floorText:SetPoint("BOTTOMLEFT", 10, 12)
+  f.foot = V.foot
+  f:SetScript("OnShow", function() draw(V) end)
   f:Hide()
-  return f
+  return V
 end
 
-function DM.Show() build(); f:Show(); DM.Draw() end
-function DM.Hide() if card then card:Hide() end; if f then f:Hide() end end
-function DM.Frame() return f end
+-- the main view (the one you click on): the world map's, else the window
+function DM.Main() return views.world or views.window end
+function DM.Show()
+  hookWorld()
+  local V = worldHost() and buildWorld()
+  if V then
+    V.away = nil
+    if not WorldMapFrame:IsShown() then
+      if ToggleWorldMap then pcall(ToggleWorldMap) elseif ShowUIPanel then pcall(ShowUIPanel, WorldMapFrame) else WorldMapFrame:Show() end
+    end
+    DM.SyncWorld()
+    return
+  end
+  V = buildWindow()
+  V.frame:Show()
+  draw(V)
+end
+function DM.Hide()
+  for _, V in pairs(views) do
+    if V.card then V.card:Hide() end
+    if V.kind ~= "mini" then V.frame:Hide() end
+  end
+  if views.world and views.world.back then views.world.back:Hide() end
+end
+function DM.Frame() local V = DM.Main(); return V and V.frame end
 
--- opens by itself in a dungeon, closes outside
+-- ------------------------------------------------------------------ keeping them up to date (4 a second)
+local ticker = CreateFrame("Frame")
+local acc = 0
+ticker:SetScript("OnUpdate", function(_, el)
+  local dragging
+  for _, V in pairs(views) do
+    if V.drag then
+      dragging = true
+      local s = V.canvas:GetEffectiveScale()
+      local mx, my = GetCursorPosition()
+      V.panX, V.panY = V.drag.px + mx / s - V.drag.mx, V.drag.py + my / s - V.drag.my
+    end
+  end
+  acc = acc + el
+  if acc < (dragging and 0.03 or 0.25) then return end
+  acc = 0
+  if not DG.State() then
+    if views.mini and views.mini.frame:IsShown() then views.mini.frame:Hide() end
+    return
+  end
+  pcall(DM.SyncMini)
+  for kind, V in pairs(views) do
+    if kind ~= "mini" and V.frame:IsShown() then pcall(draw, V) end
+  end
+end)
+
 I:On("PLAYER_ENTERING_WORLD", function()
   I.After(2.5, function()
-    local S = DG.State()
-    if S then
-      -- (raids' walking maps are big - Naxxramas ~96,000 edges, a third of a second to draw up: by hand only)
-      if cfg().auto ~= false and S.kind ~= "raid" then DM.Show() end
+    hookWorld()
+    if DG.State() then
+      -- (the world map, if it's open, and the minimap show it now)
+      pcall(DM.SyncWorld)
+      pcall(DM.SyncMini)
     else
       DM.Hide()
-      wipe(outlines)                            -- (a raid's edges are ~10 MB: not kept outside)
+      if views.mini then views.mini.frame:Hide() end
+      wipe(coverCache)
     end
   end)
 end)
-I:On("IN_DUNGEON", function() if f and f:IsShown() then DM.Draw() end end)
+I:On("IN_DUNGEON", function() DM.Draw() end)
 
-I:Command("dmap", "the dungeon map (inside a dungeon); 'auto' turns opening it by itself on / off", function(arg)
-  if arg == "auto" then
-    cfg().auto = cfg().auto == false
-    I:Print("Dungeon map opens by itself in dungeons: " .. (cfg().auto ~= false and "on" or "off"))
+I:Command("dmap", "the dungeon map (in a dungeon it's in the world map, M); 'world' / 'mini' turn it on / off in the world map / over the minimap; 'mini full': the whole picture over the minimap", function(arg)
+  if arg == "world" then
+    cfg().world = cfg().world == false
+    I:Print("Dungeon map in the world map: " .. (worldOn() and "on" or "off"))
+    pcall(DM.SyncWorld)
     return
   end
-  if f and f:IsShown() then DM.Hide() else DM.Show() end
+  if arg == "mini" then
+    cfg().mini = cfg().mini == false
+    I:Print("Dungeon map markers over the minimap: " .. (miniOn() and "on" or "off"))
+    pcall(DM.SyncMini)
+    return
+  end
+  if arg == "mini full" then
+    cfg().miniFull = not cfg().miniFull
+    I:Print("The whole dungeon map over the minimap (not just markers): " .. (cfg().miniFull and "on" or "off"))
+    pcall(DM.SyncMini)
+    return
+  end
+  local V = DM.Main()
+  if V and V.frame:IsShown() then
+    DM.Hide()
+    if V.kind == "world" and WorldMapFrame and WorldMapFrame:IsShown() then
+      if ToggleWorldMap then pcall(ToggleWorldMap) else WorldMapFrame:Hide() end
+    end
+  else
+    DM.Show()
+  end
 end)

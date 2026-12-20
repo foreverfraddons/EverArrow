@@ -312,17 +312,52 @@ end
 -- the spawns of a landmark that fit where you may be (within your margin + r): one -> it; several -> the middle of
 -- them, with how far apart they lie (r81 review: the spawn nearest your last confirmed spot isn't surely the one
 -- you're at once you've walked off it) -> x, y, spread (yd) or nil (can't tell)
-local function fit(list, r)
+-- (r83, user 2026-12-19: "go ahead") several spawns narrowed down by what else is known: the room the game names
+-- (its bounds), and the landmark before this one - you can't be farther from one of its spots than you've walked
+-- since. A loot of a common mob after another loot, or in a named room, then says where you are.
+-- slack: how far the thing may be from its spawn - a mob you pulled dies (and is looted) where it chased you to
+local function narrow(c, r, slack)
+  if not S then return c end
+  slack = slack or 0
+  if #c > 1 and S.sub and S.sub ~= "" then
+    local R = DG.Rooms(S.inst)
+    local n = R and R.byName[S.sub]
+    if n and n.useful then
+      local k = {}
+      for _, p in ipairs(c) do
+        local m = 15 + slack
+        if p.x >= n.x0 - m and p.x <= n.x1 + m and p.y >= n.y0 - m and p.y <= n.y1 + m then k[#k + 1] = p end
+      end
+      if #k > 0 then c = k end
+    end
+  end
+  local pc = S.cands
+  if #c > 1 and pc then
+    local walked = (S.odo or 0) - (pc.odo or 0)
+    local k = {}
+    for _, p in ipairs(c) do
+      for _, q in ipairs(pc.pts) do
+        if dist(p, q) <= walked + r + (pc.r or 0) + 5 + slack + (pc.slack or 0) then k[#k + 1] = p; break end
+      end
+    end
+    if #k > 0 then c = k end
+  end
+  return c
+end
+DG.Narrow = narrow
+local function fit(list, r, slack)
   if not list or #list == 0 then return nil end
+  slack = slack or 0
   local e = DG.Estimate()
   local c = {}
   if e then
-    for _, p in ipairs(list) do if dist(p, e) <= (e.r or 0) + r + 15 then c[#c + 1] = p end end
+    for _, p in ipairs(list) do if dist(p, e) <= (e.r or 0) + r + 15 + slack then c[#c + 1] = p end end
   else
     c = list
   end
   if #c == 0 then return nil end
-  if #c == 1 then return c[1].x, c[1].y, 0 end
+  c = narrow(c, r, slack)
+  if #c == 1 then return c[1].x, c[1].y, 0, c end
   local x0, x1, y0, y1 = 1e9, -1e9, 1e9, -1e9
   for _, p in ipairs(c) do
     x0, x1 = math.min(x0, p.x), math.max(x1, p.x)
@@ -331,16 +366,45 @@ local function fit(list, r)
   local cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
   local spread = 0
   for _, p in ipairs(c) do spread = math.max(spread, math.sqrt((p.x - cx) ^ 2 + (p.y - cy) ^ 2)) end
-  if not e and spread > r then return nil end            -- (several far apart, nothing to go by)
-  return cx, cy, spread
+  if not e and spread > r then return nil, nil, nil, c end            -- (several far apart, nothing to go by)
+  return cx, cy, spread, c
 end
 DG.Fit = fit
 -- a landmark you're surely at (talking, a fight, looting, a kill): one spawn that fits - there; several - only
 -- what they say together (their middle, the margin widened by their spread), when that tells more than now
-local function sure(list, r, why)
+-- what the collector keeps for better maps (r83, user: "the collector should also be gathering information to help
+-- us better these maps"): EverArrowCollect.dg[instance] - at[room name][landmark] = times seen there (which spawns
+-- are in which named room), go["A>B"] = times walked from room A into room B (how the rooms join), door[room] =
+-- the room you come in at. It travels to ForeverDB with the rest of EverArrowCollect (Share.lua).
+local function learnRoot()
+  if not (S and EverArrowCollect) then return nil end
+  EverArrowCollect.dg = type(EverArrowCollect.dg) == "table" and EverArrowCollect.dg or {}
+  local d = EverArrowCollect.dg[S.inst]
+  if type(d) ~= "table" then d = { at = {}, go = {}, door = {} }; EverArrowCollect.dg[S.inst] = d end
+  d.at, d.go, d.door = d.at or {}, d.go or {}, d.door or {}
+  return d
+end
+local function learn(key)
+  if not (S and key and S.sub and S.sub ~= "") then return end
+  local d = learnRoot()
+  if not d then return end
+  local r = d.at[S.sub] or {}
+  d.at[S.sub] = r
+  r[key] = (r[key] or 0) + 1
+end
+DG.Learn = learn
+local function remember(c, r, slack)
+  if S and c and #c > 0 then S.cands = { pts = c, odo = S.odo or 0, r = r, slack = slack or 0 } end
+end
+-- (PULL: a mob killed or looted may lie this far from where it stood)
+local PULL = 40
+DG.PULL = PULL
+local function sure(list, r, why, key, slack)
+  learn(key)
   -- (one of its kind in the whole place - a boss, a named NPC: you're there, wherever you were taken to be)
-  if list and #list == 1 then note(why); return DG.SetAnchor(list[1].x, list[1].y, nil, r, why) end
-  local x, y, spread = fit(list, r)
+  if list and #list == 1 then remember(list, r, slack); note(why); return DG.SetAnchor(list[1].x, list[1].y, nil, r, why) end
+  local x, y, spread, c = fit(list, r, slack)
+  remember(c, r, slack)
   if not x then return false end
   if spread == 0 then note(why); return DG.SetAnchor(x, y, nil, r, why) end
   return DG.Offer(x, y, nil, r + spread, why)
@@ -357,7 +421,7 @@ local function byName(name, kinds)
 end
 DG.ByName = byName
 local function landmark(name, kinds, r, why)
-  return sure(byName(name, kinds), r, why .. " " .. name)
+  return sure(byName(name, kinds), r, why .. " " .. name, "n:" .. name)
 end
 
 -- ------------------------------------------------------------------ the rooms (Rooms.lua: the game's own minimap)
@@ -461,7 +525,23 @@ local function roomName(why)
     sig(sub == "" and "room name: none" or (n0 and (n0.useful and "room name: known" or "room name: whole place") or "room name: not in Rooms.lua"), sub ~= "" and sub or nil)
   end
   -- (an unnamed corridor counts too: back into the same room after it is walking in again)
+  local prev = S.sub
   S.sub = sub
+  -- (for the collector: how the named rooms join, and the one you come in at)
+  if sub ~= "" then
+    local d = learnRoot()
+    if d then
+      if S.lastNamed and S.lastNamed ~= sub then
+        local k = S.lastNamed .. ">" .. sub
+        d.go[k] = (d.go[k] or 0) + 1
+      end
+      if not S.doorDone and S.anchor and S.anchor.why == "came in at the door" and (S.moved or 0) < 40 then
+        S.doorDone = true
+        d.door[sub] = (d.door[sub] or 0) + 1
+      end
+    end
+    S.lastNamed = sub
+  end
   if sub == "" then return end
   local R = DG.Rooms(S.inst)
   local n = R and R.byName[sub]
@@ -524,7 +604,8 @@ local function passing(list, r, why)
   if not (S and list and #list > 0) then return false end
   -- (nowhere near where you may be: something that walks with you or wanders - an escort, a patrol - not a
   -- landmark; several: only what they say together)
-  local x, y, spread = fit(list, r)
+  local x, y, spread, c = fit(list, r)
+  remember(c, r)
   if not x then return false end
   return DG.Offer(x, y, nil, r + spread, why)
 end
@@ -572,8 +653,9 @@ local function sighted(unit, r, why)
   if id then list = ix.keys["c" .. id] end
   if not list or #list == 0 then list = ix.c[name] end
   if not list or #list == 0 then sig(kind .. ": no spawn known", name) return end
-  sig(kind .. ": spawns known", name .. " x" .. #list)
-  if not passing(list, r, why .. " " .. name) then sig(kind .. ": not used (no fit / not tighter)") end
+  -- (r83: not used to place you - inside, the game hides every name plate's and target's name and GUID (recorded:
+  -- Blackrock Spire 2026-12-19, 32 of 32); still recorded, in case that changes)
+  sig(kind .. ": spawns known (not used)", name .. " x" .. #list)
 end
 DG.Sighted = sighted
 I:On("NAME_PLATE_UNIT_ADDED", function(unit) if S and type(unit) == "string" then sighted(unit, plateRange(), "passed") end end)
@@ -638,6 +720,8 @@ local function enter(isLogin, isReload)
     wipe(spotsCache); wipe(seenAt)
     if qcur then qcur = nil; I:ClearTarget(QSRC, true) end
     I:ClearTarget("dungeonpick", true)
+    -- (a raid's walking map edges are ~10 MB: not kept outside)
+    if DG.ForgetEdges then DG.ForgetEdges() end
     return
   end
   if not (S and S.inst == inst) then wipe(spotsCache); qcur = nil end
@@ -835,6 +919,142 @@ function DG.Loot(npcId)
   return c[npcId] or {}
 end
 
+-- ------------------------------------------------------------------ floors and the ways between them (r83)
+-- (user 2026-12-19: "detect floors and shift map to highlight the floor/area of the dungeon were in ... mark
+-- transition points going up and down") A floor here is a height: the rooms whose height range takes it in are
+-- that floor (yours: the height you were last confirmed at). DG.Levels: the heights rooms' floors sit at, 8 yd or
+-- more apart - the map steps up and down through them. DG.Transitions: the stairs and ramps between floors - where
+-- the walking map's edges climb steeply (6 yd or more, in 12-yd clusters) inside the meeting of two rooms whose
+-- floors are 8 yd or more apart; with no room pictures, only clusters climbing 10 yd or more.
+local CELL = 40
+local edgeCache, transCache, levelCache = {}, {}, {}
+-- the walking map's outline edges { x1, y1, z1, x2, y2, z2 }, in a 40-yd grid (nil: not yet - in a fight - or none)
+function DG.Edges(inst)
+  local c = edgeCache[inst]
+  if c ~= nil then return c or nil end
+  if I.InCombat and I.InCombat() then return nil end
+  local Mh = I.Mesh
+  if not (Mh and Mh.Outline and Mh.Has and Mh.Has(inst)) then edgeCache[inst] = false; return nil end
+  local ok, o = pcall(Mh.Outline, inst)
+  o = ok and type(o) == "table" and o or false
+  if o then
+    local grid, sx, sy = {}, 0, 0
+    for k, ed in ipairs(o) do
+      local key = math.floor((ed[1] + ed[4]) / 2 / CELL) * 100000 + math.floor((ed[2] + ed[5]) / 2 / CELL)
+      local l = grid[key]
+      if not l then l = {}; grid[key] = l end
+      l[#l + 1] = k
+      sx, sy = sx + ed[1], sy + ed[2]
+    end
+    o.grid = grid
+    if #o > 0 then o.mid = { x = sx / #o, y = sy / #o } end
+  end
+  edgeCache[inst] = o
+  return o or nil
+end
+function DG.ForgetEdges() wipe(edgeCache); wipe(transCache); wipe(levelCache) end
+function DG.Levels(inst)
+  if levelCache[inst] then return levelCache[inst] end
+  local R = DG.Rooms(inst)
+  local zs = {}
+  for _, g in ipairs(R and R.groups or {}) do zs[#zs + 1] = g.z0 end
+  table.sort(zs)
+  local out = {}
+  for _, z in ipairs(zs) do
+    if #out == 0 or z - out[#out] >= 8 then out[#out + 1] = z end
+  end
+  levelCache[inst] = out
+  return out
+end
+-- the next floor up / down from height z (nil: none)
+function DG.NextLevel(inst, z, dir)
+  local L = DG.Levels(inst)
+  if dir > 0 then
+    for _, lz in ipairs(L) do if lz > z + 6 then return lz end end
+  else
+    for k = #L, 1, -1 do if L[k] < z - 6 then return L[k] end end
+  end
+  return nil
+end
+-- (worked out ahead for every instance with room pictures - Stairs.lua, from the same code - so nothing big is
+-- worked out in the game; only a place with no data is worked out here, out of a fight, when it's small)
+function DG.Transitions(inst, force)
+  if transCache[inst] then return transCache[inst] end
+  local pre = I.DSTAIRS and I.DSTAIRS[inst]
+  if pre and not force then
+    local out = {}
+    for j = 1, #pre - 3, 4 do out[#out + 1] = { x = pre[j], y = pre[j + 1], lo = pre[j + 2], hi = pre[j + 3] } end
+    transCache[inst] = out
+    return out
+  end
+  if not force and I.InCombat and I.InCombat() then return {} end
+  local E = DG.Edges(inst)
+  if not E then return {} end
+  if not force and #E > 20000 then transCache[inst] = {}; return transCache[inst] end
+  -- steep edges, in clusters
+  local cl = {}
+  local bucket = {}
+  for _, e in ipairs(E) do
+    local dz = math.abs(e[6] - e[3])
+    local len = math.sqrt((e[4] - e[1]) ^ 2 + (e[5] - e[2]) ^ 2)
+    if dz >= 1.5 and len > 0.5 and dz / len > 0.25 then
+      local mx, my = (e[1] + e[4]) / 2, (e[2] + e[5]) / 2
+      local key = math.floor(mx / 12) * 100000 + math.floor(my / 12)
+      local c = bucket[key]
+      if not c then c = { x = 0, y = 0, n = 0, lo = 1e9, hi = -1e9 }; bucket[key] = c; cl[#cl + 1] = c end
+      c.x, c.y, c.n = c.x + mx, c.y + my, c.n + 1
+      c.lo = math.min(c.lo, e[3], e[6]); c.hi = math.max(c.hi, e[3], e[6])
+    end
+  end
+  for _, c in ipairs(cl) do c.x, c.y = c.x / c.n, c.y / c.n end
+  -- where rooms on different floors meet
+  local R = DG.Rooms(inst)
+  local meet = {}
+  if R then
+    local G = R.groups
+    for i = 1, #G do
+      for j = i + 1, #G do
+        local a, b = G[i], G[j]
+        if math.abs(a.z0 - b.z0) >= 8 then
+          local x0, x1 = math.max(a.x0, b.x0), math.min(a.x1, b.x1)
+          local y0, y1 = math.max(a.y0, b.y0), math.min(a.y1, b.y1)
+          if x1 - x0 > -2 and y1 - y0 > -2 then meet[#meet + 1] = { x0 - 10, x1 + 10, y0 - 10, y1 + 10 } end
+        end
+      end
+    end
+  end
+  local keep = {}
+  for _, c in ipairs(cl) do
+    local rise = c.hi - c.lo
+    local ok
+    if R then
+      if rise >= 6 then
+        for _, m in ipairs(meet) do
+          if c.x >= m[1] and c.x <= m[2] and c.y >= m[3] and c.y <= m[4] then ok = true; break end
+        end
+      end
+    else
+      ok = rise >= 10 and c.n >= 4
+    end
+    if ok then keep[#keep + 1] = c end
+  end
+  -- (one per 20 yd: the one climbing most)
+  table.sort(keep, function(a, b)
+    local ra, rb = a.hi - a.lo, b.hi - b.lo
+    if ra ~= rb then return ra > rb end
+    if a.x ~= b.x then return a.x < b.x end
+    return a.y < b.y
+  end)
+  local out = {}
+  for _, c in ipairs(keep) do
+    local dup
+    for _, o in ipairs(out) do if math.abs(o.x - c.x) < 20 and math.abs(o.y - c.y) < 20 then dup = true; break end end
+    if not dup then out[#out + 1] = { x = c.x, y = c.y, lo = c.lo, hi = c.hi } end
+  end
+  transCache[inst] = out
+  return out
+end
+
 -- ------------------------------------------------------------------ picked on the dungeon map (r81)
 -- (user: "quest location should also be interactive, click to focus hover for details, right click to open in log")
 -- A boss or a quest spot clicked on the map leads (priority 92, like a quest you picked yourself) until it's done:
@@ -897,7 +1117,7 @@ I:On("LOOT_OPENED", function()
   local kind, id = guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)")
   local key = (kind == "Creature" and "c" .. id) or (kind == "GameObject" and "o" .. id) or nil
   local ix = key and index(S.inst)
-  if ix then sure(ix.keys[key], 12, "looted " .. key) end
+  if ix then sure(ix.keys[key], 12, "looted " .. key, key, kind == "Creature" and PULL or 0) end
   -- (a boss's body looted: it's dead)
   sawGuid(guid)
   if kind == "Creature" and DG.Bosses then
@@ -969,7 +1189,7 @@ local function scan(first)
         local name = objectiveName(o.text)
         local list = (o.kind == "item") and itemSources(name) or byName(name)
         if #list == 0 and o.kind ~= "item" then list = itemSources(name) end
-        sure(list, 25, "quest: " .. name)
+        sure(list, 25, "quest: " .. name, "q:" .. name, PULL)
       end)
     end
   end
@@ -1142,7 +1362,7 @@ mover:SetScript("OnUpdate", function(_, el)
   if acc < 0.1 then return end
   local okS, sp = pcall(GetUnitSpeed, "player")
   sp = okS and plain(sp) or nil
-  if type(sp) == "number" and sp > 0 then S.moved = S.moved + sp * acc end
+  if type(sp) == "number" and sp > 0 then S.moved = S.moved + sp * acc; S.odo = (S.odo or 0) + sp * acc end
   acc = 0
   if now() - saveAt > 5 then saveAt = now(); save() end
 end)
