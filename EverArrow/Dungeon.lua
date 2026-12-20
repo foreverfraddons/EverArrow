@@ -713,8 +713,13 @@ end
 DG.Arrival = arrival
 
 local function enter(isLogin, isReload)
+  if DG.AskLocks then DG.AskLocks() end
   local inst, name, kind = DG.Inst()
   if not inst then
+    -- (left: when, so a long time out - the game closing the empty copy - forgets its kills)
+    if S and I.char and type(I.char.dgDead) == "table" and I.char.dgDead.inst == S.inst then
+      I.char.dgDead.leftAt = time and time() or 0
+    end
     if S then S = nil; save() end
     idx = nil
     wipe(spotsCache); wipe(seenAt)
@@ -731,10 +736,19 @@ local function enter(isLogin, isReload)
   local lastSig = I.db and type(I.db.dgsig) == "table" and I.db.dgsig[#I.db.dgsig]
   if (isLogin or isReload) and type(lastSig) == "table" and lastSig.inst == inst and (time and time() or 0) - (lastSig.run or 0) < 7200 then S.run = lastSig.run
   else S.run = (time and time() or 0) end
-  -- (this run's kills: kept when it's the same instance within 2 hours - another copy seen forgets them)
+  -- (this run's kills: kept when it's the same run - DG.SameRun)
   local dd = I.char and I.char.dgDead
-  if type(dd) == "table" and dd.inst == inst and type(dd.names) == "table" and (time and time() or 0) - (dd.at or 0) < 7200 then
-    S.dead = dd.names
+  if type(dd) == "table" and type(dd.names) == "table" and next(dd.names) ~= nil then
+    local same, why = DG.SameRun(dd, inst, name, time and time() or 0)
+    if same then
+      S.dead = dd.names
+      dd.leftAt = nil
+      dd.at = time and time() or 0                     -- (the 2 hours count from your last time in it)
+    else
+      sig("kills forgotten", why)
+      note("kills of the last run forgotten: " .. tostring(why))
+      I.char.dgDead = nil
+    end
   end
   local saved = I.char and I.char.dgState
   local nowT = time and time() or 0
@@ -804,8 +818,105 @@ end
 local bossByName = function(name)
   for _, b in ipairs(DG.Bosses()) do if b.name == name then return b end end
 end
+-- (r84, user 2026-12-19: "Need to work on detecting reset dungeons better") What says a run is the same one, saved
+-- with its kills: who you're grouped with (a copy of a dungeon belongs to a group - a group with none of the same
+-- people, or alone after a group or the other way round, is another copy) and the game's own lockout id for it, when
+-- it has one (raids). Coming back, the kills are forgotten when: another dungeon; 2 hours on; out of it 30 minutes
+-- or more (the game closes an empty copy - the server's unload delay); another group; another lockout; and, as before,
+-- the game's reset message, or a boss taken for killed fighting again.
+local function groupGuids()
+  local out, n = {}, 0
+  local okR, raid = pcall(IsInRaid)
+  local okG, grouped = pcall(IsInGroup)
+  if not (okG and plain(grouped)) then return out end
+  local prefix, max = "party", 4
+  if okR and plain(raid) then prefix, max = "raid", 40 end
+  local okP, me = pcall(UnitGUID, "player")
+  me = okP and plain(me) or nil
+  for k = 1, max do
+    local okU, g = pcall(UnitGUID, prefix .. k)
+    if okU and secret(g) then return nil end           -- (hidden: can't tell)
+    if okU and type(g) == "string" and g ~= me then out[g] = true; n = n + 1 end
+  end
+  -- (grouped, but the list isn't all there yet - just after a loading screen: can't tell)
+  local okM, members = pcall(GetNumGroupMembers)
+  members = okM and plain(members) or nil
+  if n == 0 or (type(members) == "number" and n < members - 1) then return nil end
+  return out
+end
+-- who you were grouped with, read outside (inside the game may hide party GUIDs): kept for coming back in
+local function groupNow()
+  local g = groupGuids()
+  if g then
+    if not S and I.char then I.char.dgGroupOut = { set = g, at = time and time() or 0 } end
+    return g
+  end
+  if S then sig("group guids hidden or loading") end
+  local o = I.char and I.char.dgGroupOut
+  if type(o) == "table" and type(o.set) == "table" and (time and time() or 0) - (o.at or 0) < 7200 then return o.set end
+  return nil
+end
+DG.GroupGuids = groupGuids
+-- (the game's saved-instance list is only right once it's been asked for and answered this session)
+local lockKnown = false
+I:On("UPDATE_INSTANCE_INFO", function() lockKnown = true end)
+local function askLocks() if RequestRaidInfo then pcall(RequestRaidInfo) end end
+local function lockoutId(name)
+  if not lockKnown then return nil end
+  if not (name and GetNumSavedInstances and GetSavedInstanceInfo) then return nil end
+  local okN, n = pcall(GetNumSavedInstances)
+  n = okN and plain(n) or nil
+  if type(n) ~= "number" then return nil end
+  for k = 1, n do
+    local ok, iname, id, reset, _, locked = pcall(GetSavedInstanceInfo, k)
+    iname, id = ok and plain(iname) or nil, ok and plain(id) or nil
+    if iname == name and id and plain(locked) ~= false then return tostring(id) end
+  end
+  return nil
+end
+DG.LockoutId = lockoutId
+DG.AskLocks = askLocks
+DG.GroupNow = groupNow
+I:On("GROUP_ROSTER_UPDATE", function() if not S then pcall(groupNow) end end)
+I:On("PLAYER_ENTERING_WORLD", function() askLocks(); I.After(3, function() if not S then pcall(groupNow) end end) end)
 local function deadSave()
-  if I.char and S then I.char.dgDead = { inst = S.inst, name = S.name, at = time and time() or 0, names = S.dead } end
+  if not (I.char and S) then return end
+  local was = I.char.dgDead
+  I.char.dgDead = { inst = S.inst, name = S.name, at = time and time() or 0, names = S.dead,
+    group = groupNow() or (type(was) == "table" and was.group) or nil,
+    lock = lockoutId(S.name) or (type(was) == "table" and was.lock) or nil }
+end
+DG.DeadSave = deadSave
+-- (the group changing while you're inside doesn't make another copy: who's with you now is kept with the kills)
+I:On("GROUP_ROSTER_UPDATE", function()
+  if S and S.dead and next(S.dead) ~= nil then I.Throttle("eadggrp", 1, function() if S then deadSave() end end) end
+end)
+-- the same run? -> true, or false and why
+local EMPTY_CLOSE = 1800
+function DG.SameRun(dd, inst, name, nowT)
+  if type(dd) ~= "table" or type(dd.names) ~= "table" then return false, "nothing kept" end
+  if dd.inst ~= inst then return false, "another dungeon" end
+  if nowT - (dd.at or 0) >= 7200 then return false, "2 hours on" end
+  -- (alone, out 30 minutes: the game closes the empty copy - with a group, someone may have stayed in it)
+  local soloBefore = type(dd.group) == "table" and next(dd.group) == nil
+  if soloBefore and dd.leftAt and nowT - dd.leftAt >= EMPTY_CLOSE then return false, "out of it 30 minutes alone (the game closes an empty copy)" end
+  local g = groupNow()
+  if g and type(dd.group) == "table" then
+    local had, have, both = next(dd.group) ~= nil, next(g) ~= nil, false
+    for guid in pairs(g) do if dd.group[guid] then both = true; break end end
+    if not had and have then
+      -- (you invited them: your copy goes with you into the group; you joined someone else's: theirs)
+      local okL, lead = pcall(UnitIsGroupLeader, "player")
+      if not (okL and plain(lead)) then return false, "now in someone else's group (alone before)" end
+    elseif had and not have then
+      return false, "now alone (in a group before)"
+    elseif had and not both then
+      return false, "another group"
+    end
+  end
+  local lock = lockoutId(name)
+  if dd.lock and lock and dd.lock ~= lock then return false, "another lockout" end
+  return true
 end
 function DG.Killed(name)
   if not (S and type(name) == "string" and name ~= "") then return end
