@@ -158,10 +158,197 @@ local function covered(inst)
   return out
 end
 
+-- ------------------------------------------------------------------ clickable markers (r81)
+local buttons, nButtons = {}, 0
+local card                                     -- the boss card: name, killed or not, loot icons, lead here
+local function tip(owner, lines)
+  if not GameTooltip then return end
+  GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+  for k, l in ipairs(lines) do
+    if k == 1 then GameTooltip:SetText(l[1], 1, 0.82, 0.2) else GameTooltip:AddLine(l[1], l[2] or 1, l[3] or 1, l[4] or 1, true) end
+  end
+  GameTooltip:Show()
+end
+local function untip() if GameTooltip then GameTooltip:Hide() end end
+local function button(px, py, size)
+  nButtons = nButtons + 1
+  local b = buttons[nButtons]
+  if not b then
+    b = CreateFrame("Button", nil, canvas)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetAllPoints()
+    b.label = b:CreateFontString(nil, "OVERLAY")
+    b.label:SetFont(T.FONT, 10, "OUTLINE")
+    b.label:SetPoint("TOP", b, "BOTTOM", 0, -1)
+    if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+    b:SetScript("OnEnter", function(self) if self.onEnter then self.onEnter(self) end end)
+    b:SetScript("OnLeave", untip)
+    b:SetScript("OnClick", function(self, which) if self.onClick then self.onClick(self, which) end end)
+    buttons[nButtons] = b
+  end
+  if b.SetFrameLevel and canvas.GetFrameLevel then b:SetFrameLevel((canvas:GetFrameLevel() or 1) + 5) end
+  b:SetSize(size, size)
+  b:ClearAllPoints()
+  b:SetPoint("CENTER", canvas, "CENTER", px, py)
+  b:Show()
+  return b
+end
+
+local function buildCard()
+  if card then return card end
+  card = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+  card:SetSize(220, 104)
+  if card.SetFrameLevel then card:SetFrameLevel((canvas:GetFrameLevel() or 1) + 20) end
+  card.bg = card:CreateTexture(nil, "BACKGROUND")
+  card.bg:SetAllPoints(); card.bg:SetColorTexture(0.06, 0.05, 0.04, 0.95)
+  card:EnableMouse(true)
+  card.title = T.Text(card, 12, T.c.gold); card.title:SetPoint("TOPLEFT", 8, -6)
+  card.status = T.Text(card, 10, T.c.dim); card.status:SetPoint("TOPLEFT", card.title, "BOTTOMLEFT", 0, -2)
+  card.items = {}
+  for k = 1, 8 do
+    local it = CreateFrame("Button", nil, card)
+    it:SetSize(22, 22)
+    it:SetPoint("TOPLEFT", 8 + (k - 1) * 25, -40)
+    it.icon = it:CreateTexture(nil, "ARTWORK"); it.icon:SetAllPoints()
+    it:SetScript("OnEnter", function(self)
+      if not (GameTooltip and self.item) then return end
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      local ok = GameTooltip.SetItemByID and pcall(GameTooltip.SetItemByID, GameTooltip, self.item.id)
+      if not ok then GameTooltip:SetText(self.item.name) end
+      GameTooltip:AddLine(string.format("Drops %s%%", self.item.ch >= 1 and string.format("%.0f", self.item.ch) or string.format("%.1f", self.item.ch)), 0.7, 0.7, 0.7)
+      GameTooltip:Show()
+    end)
+    it:SetScript("OnLeave", untip)
+    it:SetScript("OnClick", function(self)
+      -- (shift-click: its link into chat)
+      if not self.item then return end
+      if IsModifiedClick and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then
+        local okI, _, link = pcall(GetItemInfo, self.item.id)
+        if okI and link then pcall(ChatEdit_InsertLink, link) end
+      end
+    end)
+    card.items[k] = it
+  end
+  card.none = T.Text(card, 10, T.c.dim); card.none:SetPoint("TOPLEFT", 8, -44)
+  card.lead = T.Button(card, "Lead me here", 100, 20); card.lead:SetPoint("BOTTOMLEFT", 8, 8)
+  card.close = T.Button(card, "Close", 60, 20); card.close:SetPoint("BOTTOMRIGHT", -8, 8)
+  card.close:SetScript("OnClick", function() card:Hide() end)
+  card:Hide()
+  return card
+end
+function DM.ShowBoss(b, px, py)
+  buildCard()
+  card.boss = b
+  card.title:SetText(b.name)
+  local dead = DG.IsDead and DG.IsDead(b.name)
+  card.status:SetText(dead and "Killed this run" or (b.rank == 3 and "Boss" or "Named elite"))
+  local loot = DG.Loot and DG.Loot(b.id) or {}
+  for k, it in ipairs(card.items) do
+    local l = loot[k]
+    it.item = l
+    if l then
+      it.icon:SetTexture(l.icon or 134400)
+      if it.icon.SetDesaturated then it.icon:SetDesaturated(dead and true or false) end
+      it:Show()
+    else
+      it:Hide()
+    end
+  end
+  card.none:SetText(#loot == 0 and "No notable loot known." or "")
+  local picked = DG.Picked and DG.Picked()
+  local leading = picked and picked.kind == "boss" and picked.name == b.name
+  card.lead:SetText(leading and "Stop leading" or "Lead me here")
+  card.lead:SetScript("OnClick", function()
+    DG.Pick({ kind = "boss", name = b.name, x = b.x, y = b.y, title = b.name })
+    DM.ShowBoss(b, px, py)
+    DM.Draw()
+  end)
+  card:ClearAllPoints()
+  local cx = math.max(-W / 2 + 110, math.min(W / 2 - 110, px))
+  local cy = math.max(-H / 2 + 52, math.min(H / 2 - 52, py > 0 and py - 70 or py + 70))
+  card:SetPoint("CENTER", canvas, "CENTER", cx, cy)
+  card:Show()
+end
+function DM.BossButton(b, px, py)
+  local dead = DG.IsDead and DG.IsDead(b.name)
+  local btn = button(px, py, 14)
+  btn.icon:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_8")
+  if btn.icon.SetDesaturated then btn.icon:SetDesaturated(dead and true or false) end
+  btn.icon:SetVertexColor(1, 1, 1, dead and 0.45 or 0.95)
+  btn.label:SetText(dead and (b.name .. " (killed)") or b.name)
+  btn.label:SetTextColor(dead and 0.55 or 1, dead and 0.55 or 1, dead and 0.55 or 1)
+  btn.label:Show()
+  btn.onEnter = function(self)
+    local l = { { b.name }, { dead and "Killed this run" or (b.rank == 3 and "Boss" or "Named elite"), 0.8, 0.8, 0.8 } }
+    local loot = DG.Loot and DG.Loot(b.id) or {}
+    if #loot > 0 then l[#l + 1] = { #loot .. " notable drop" .. (#loot > 1 and "s" or ""), 0.6, 0.8, 1 } end
+    l[#l + 1] = { "Click: its loot and lead me here", 0.5, 0.9, 0.5 }
+    l[#l + 1] = { "Right-click: I'm here, at it", 0.5, 0.9, 0.5 }
+    tip(self, l)
+  end
+  btn.onClick = function(_, which)
+    untip()
+    if which == "RightButton" then
+      DG.SetAnchor(b.x, b.y, nil, 25, "you: at " .. b.name)
+      view.panX, view.panY = 0, 0
+      DM.Draw()
+    else
+      DM.ShowBoss(b, px, py)
+    end
+  end
+end
+function DM.QuestButton(s, px, py)
+  local e = s.e
+  local picked = DG.Picked and DG.Picked()
+  local on = picked and picked.kind == "quest" and math.abs(picked.x - e.pt.x) < 1 and math.abs(picked.y - e.pt.y) < 1
+  local btn = button(px, py, on and 12 or 9)
+  btn.icon:SetTexture(I.MEDIA .. "disc")
+  if btn.icon.SetDesaturated then btn.icon:SetDesaturated(false) end
+  btn.icon:SetVertexColor(1, 0.85, 0.1, on and 1 or 0.85)
+  btn.label:SetText("")
+  btn.label:Hide()
+  btn.onEnter = function(self)
+    local title = "Quest"
+    if C_QuestLog and C_QuestLog.GetTitleForQuestID then
+      local ok, tt = pcall(C_QuestLog.GetTitleForQuestID, s.qid)
+      if ok and type(tt) == "string" and not (I.Secret and I.Secret(tt)) then title = tt end
+    end
+    local l = { { title } }
+    if e.name then l[#l + 1] = { e.name, 1, 1, 1 } end
+    if C_QuestLog and C_QuestLog.GetQuestObjectives then
+      local ok, objs = pcall(C_QuestLog.GetQuestObjectives, s.qid)
+      for k, o in ipairs(ok and type(objs) == "table" and objs or {}) do
+        local tx = type(o) == "table" and o.text
+        if type(tx) == "string" and not (I.Secret and I.Secret(tx)) then
+          local done = o.finished == true
+          l[#l + 1] = { (k == e.obj and "> " or "  ") .. tx, done and 0.5 or 0.9, done and 0.5 or 0.9, done and 0.5 or 0.9 }
+        end
+      end
+    end
+    l[#l + 1] = { on and "Click: stop leading here" or "Click: lead here", 0.5, 0.9, 0.5 }
+    l[#l + 1] = { "Right-click: open in the quest log", 0.5, 0.9, 0.5 }
+    tip(self, l)
+  end
+  btn.onClick = function(_, which)
+    untip()
+    if which == "RightButton" then
+      DG.OpenQuest(s.qid)
+    else
+      local title = "Quest"
+      if C_QuestLog and C_QuestLog.GetTitleForQuestID then
+        local ok, tt = pcall(C_QuestLog.GetTitleForQuestID, s.qid)
+        if ok and type(tt) == "string" and not (I.Secret and I.Secret(tt)) then title = tt end
+      end
+      DG.Pick({ kind = "quest", qid = s.qid, obj = e.obj, key = e.key, x = e.pt.x, y = e.pt.y, title = title .. (e.name and (": " .. e.name) or "") })
+      DM.Draw()
+    end
+  end
+end
+
 function DM.Draw()
   if not (f and f:IsShown()) then return end
   local S = DG.State()
-  nLines, nPics = 0, 0
+  nLines, nPics, nButtons = 0, 0, 0
   for _, m in pairs(marks) do m.used = nil end
   if not S then
     f.foot:SetText("Not in a dungeon.")
@@ -223,23 +410,20 @@ function DM.Draw()
     elseif not hasRooms and (edges == false or not (Mh and Mh.Has and Mh.Has(S.inst))) then
       f.foot:SetText("No walking map for this place.")
     end
-    -- the bosses and named elites (ForeverDB: rank 3, or an elite with one spawn) - landmarks to say "I'm here" by
-    local ix = DG.Index and DG.Index(S.inst)
-    local db = I.Data.db
-    if ix and db and db.npc then
-      local nb = 0
-      for name, list in pairs(ix.c) do
-        local p = list[1]
-        local id = p and tonumber(p.key:sub(2))
-        local rec = id and db.npc[id]
-        -- (a boss, or a named elite: one spawn of its own)
-        if rec and (rec[5] == 3 or ((rec[5] or 0) >= 1 and #list == 1)) and nb < 30 then
-          local px, py = toPx(p.x, p.y)
-          if inView(px, py, 0) then
-            nb = nb + 1
-            mark("b" .. nb, "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8", 12, px, py, 1, 1, 1, 0.8, name)
-          end
-        end
+    -- the bosses and named elites (r81: buttons - hover: what it is, alive or killed this run; click: its loot and
+    -- "lead me here"); killed ones greyed out
+    for _, b in ipairs(DG.Bosses and DG.Bosses() or {}) do
+      local px, py = toPx(b.x, b.y)
+      if inView(px, py, 0) then DM.BossButton(b, px, py) end
+    end
+    -- your quests' objective spots in here (hover: the quest and its lines; click: lead here; right-click: the quest log)
+    local nq, seenQ = 0, {}
+    for _, s in ipairs(DG.QuestSpots and DG.QuestSpots() or {}) do
+      local k = s.qid .. ":" .. math.floor(s.e.pt.x / 3) .. ":" .. math.floor(s.e.pt.y / 3)
+      if not seenQ[k] and nq < 60 then
+        seenQ[k] = true
+        local px, py = toPx(s.e.pt.x, s.e.pt.y)
+        if inView(px, py, 0) then nq = nq + 1; DM.QuestButton(s, px, py) end
       end
     end
     -- the way: walked part faint, the rest gold
@@ -264,14 +448,22 @@ function DM.Draw()
       mark("you", I.MEDIA .. "disc", 10, px, py, 0.3, 0.85, 1, 1)
       local a = S.anchor
       local room = DG.RoomAt and DG.RoomAt(S.inst, e.x, e.y, e.z)
-      f.foot:SetText(string.format("%sLast known: %s - %.0f yd moved since (within ~%.0f yd)", room and room.name and ("In " .. room.name .. ". ") or "",
-        tostring(a and a.why or "?"), S.moved or 0, e.r or 0) .. "\nPicked up as you go; right-click to correct it.")
+      f.foot:SetText(string.format("%sLast confirmed: %s - %.0f yd walked since (somewhere within ~%.0f yd)", room and room.name and ("In " .. room.name .. ". ") or "",
+        tostring(a and a.why or "?"), S.moved or 0, e.r or 0) .. "\nUpdated when something confirms it; right-click to correct it.")
     elseif S then
       f.foot:SetText("Where you are isn't known yet - it's picked up as you go (a room, a boss, someone you pass).\nOr right-click on the map where you are.")
     end
     if f.title and f.title.SetText and S.name then f.title:SetText(S.name) end
   end
   for k = nLines + 1, #lines do lines[k]:Hide() end
+  for k = nButtons + 1, #buttons do buttons[k]:Hide(); buttons[k].onEnter, buttons[k].onClick = nil, nil end
+  -- (an open boss card follows its boss: killed, led to, moved with the view)
+  if card and card:IsShown() and card.boss and not card.busy then
+    card.busy = true
+    local cpx, cpy = toPx(card.boss.x, card.boss.y)
+    pcall(DM.ShowBoss, card.boss, cpx, cpy)
+    card.busy = nil
+  end
   for p, tx in pairs(byPic) do
     if tx._used then tx._used = nil
     else tx:Hide(); byPic[p] = nil; free[#free + 1] = tx end
@@ -362,7 +554,7 @@ function DM.Here(px, py)
 end
 
 function DM.Show() build(); f:Show(); DM.Draw() end
-function DM.Hide() if f then f:Hide() end end
+function DM.Hide() if card then card:Hide() end; if f then f:Hide() end end
 function DM.Frame() return f end
 
 -- opens by itself in a dungeon, closes outside
