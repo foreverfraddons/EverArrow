@@ -3,7 +3,7 @@
 -- room picture (open caves, the Deadmines' cove), the way to your target, where you're taken to be (with how far off
 -- it may be) and the room it's in, the bosses, and the target (user 2026-12-14: "Add position tracking for dungeon,
 -- using our navmesh and questicus maps"). The game gives no position inside: Dungeon.lua picks it up as you go;
--- right-click where you are only to correct it. Your floor is drawn bright, the others dim. Opens by itself in a
+-- no marking by hand (r82, user: "NO way to mark where you are that defeats the purpose"). Your floor is drawn bright, the others dim. Opens by itself in a
 -- dungeon (off in /everarrow dmap auto), else /everarrow dmap. North is up.
 local I = EverArrow
 local T = I.T
@@ -283,19 +283,9 @@ function DM.BossButton(b, px, py)
     local loot = DG.Loot and DG.Loot(b.id) or {}
     if #loot > 0 then l[#l + 1] = { #loot .. " notable drop" .. (#loot > 1 and "s" or ""), 0.6, 0.8, 1 } end
     l[#l + 1] = { "Click: its loot and lead me here", 0.5, 0.9, 0.5 }
-    l[#l + 1] = { "Right-click: I'm here, at it", 0.5, 0.9, 0.5 }
     tip(self, l)
   end
-  btn.onClick = function(_, which)
-    untip()
-    if which == "RightButton" then
-      DG.SetAnchor(b.x, b.y, nil, 25, "you: at " .. b.name)
-      view.panX, view.panY = 0, 0
-      DM.Draw()
-    else
-      DM.ShowBoss(b, px, py)
-    end
-  end
+  btn.onClick = function() untip(); DM.ShowBoss(b, px, py) end
 end
 function DM.QuestButton(s, px, py)
   local e = s.e
@@ -449,9 +439,9 @@ function DM.Draw()
       local a = S.anchor
       local room = DG.RoomAt and DG.RoomAt(S.inst, e.x, e.y, e.z)
       f.foot:SetText(string.format("%sLast confirmed: %s - %.0f yd walked since (somewhere within ~%.0f yd)", room and room.name and ("In " .. room.name .. ". ") or "",
-        tostring(a and a.why or "?"), S.moved or 0, e.r or 0) .. "\nUpdated when something confirms it; right-click to correct it.")
+        tostring(a and a.why or "?"), S.moved or 0, e.r or 0) .. "\nIt moves only when something confirms where you are.")
     elseif S then
-      f.foot:SetText("Where you are isn't known yet - it's picked up as you go (a room, a boss, someone you pass).\nOr right-click on the map where you are.")
+      f.foot:SetText("Where you are isn't known yet - it's picked up as you go:\na room, a boss, someone you pass, talk to or loot.")
     end
     if f.title and f.title.SetText and S.name then f.title:SetText(S.name) end
   end
@@ -498,18 +488,14 @@ local function build()
     view.zoom = math.max(1, math.min(#ZOOMS, view.zoom - d))
     DM.Draw()
   end)
-  -- left-drag: move the view; right-click: "I'm here"
+  -- left-drag: move the view (where you are is never set by hand)
   local drag
   canvas:SetScript("OnMouseDown", function(self, button)
+    if button ~= "LeftButton" then return end
     local s = self:GetEffectiveScale()
     local mx, my = GetCursorPosition()
     mx, my = mx / s, my / s
-    local cx, cy = self:GetCenter()
-    if button == "RightButton" then
-      DM.Here(mx - cx, my - cy)
-    else
-      drag = { mx = mx, my = my, px = view.panX, py = view.panY }
-    end
+    drag = { mx = mx, my = my, px = view.panX, py = view.panY }
   end)
   canvas:SetScript("OnMouseUp", function() drag = nil end)
   local acc = 0
@@ -527,30 +513,6 @@ local function build()
   f:SetScript("OnShow", function() DM.Draw() end)
   f:Hide()
   return f
-end
-
--- you're here: px, py from the canvas' centre
-function DM.Here(px, py)
-  local S = DG.State()
-  if not S then return false end
-  local x, y = toWorld(px, py)
-  -- (the floor: the one nearest the height you were taken to be at, else the lowest)
-  local z
-  local Mh = I.Mesh
-  local e = DG.Estimate()
-  if Mh and Mh.Candidates then
-    local ok, cands = pcall(Mh.Candidates, S.inst, x, y, nil, 4)
-    for _, c in ipairs(ok and cands or {}) do
-      local hz = Mh.HeightAt(c[2], c[3], x, y) or c[2].cz[c[3]]
-      if e and e.z then
-        if not z or math.abs(hz - e.z) < math.abs(z - e.z) then z = hz end
-      elseif not z or hz < z then z = hz end
-    end
-  end
-  DG.SetAnchor(x, y, z, 5, "you showed it on the map")
-  view.panX, view.panY = 0, 0
-  DM.Draw()
-  return true
 end
 
 function DM.Show() build(); f:Show(); DM.Draw() end

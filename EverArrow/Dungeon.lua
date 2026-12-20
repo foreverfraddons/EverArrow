@@ -13,7 +13,7 @@
 --     the game names it (GetSubZoneText; Rooms.lua has each room's name and where it is); a creature whose name
 --     plate comes up or that you target, an object you point at - where it stands, when that's nearer than the
 --     margin you had (DG.Offer);
---   * you, on the dungeon map (DungeonMap.lua): right-click where you are - only to correct it now.
+--   (no marking it by hand - r82, user: "NO way to mark where you are that defeats the purpose")
 -- Between landmarks you stay where the last one put you (r81: which way you walk can't be told, so you aren't moved
 -- along the way); the yards you've moved since (your speed, added up) widen the margin, so the next landmark you
 -- pass takes over. The arrow can't point (no facing): it says the way in words - "40 yd,
@@ -145,6 +145,39 @@ local function note(s)
   l[#l + 1] = (date and date("%H:%M:%S") or "") .. " " .. tostring(S and S.inst) .. " " .. s
   while #l > 40 do table.remove(l, 1) end
 end
+-- ------------------------------------------------------------------ what the game tells in here (r82)
+-- (user 2026-12-19: "are you collecting information you need right now?") Every signal the tracker could use, as it
+-- comes in each run: how often, whether the game hid it (secret), and a few examples - so what works inside on WoW
+-- Forever is known from your play, not guessed. EverArrowDB.dgsig: the last 6 runs. /everarrow dungeon signals.
+local function sigRun()
+  if not (S and I.db) then return nil end
+  I.db.dgsig = type(I.db.dgsig) == "table" and I.db.dgsig or {}
+  local l = I.db.dgsig
+  local r = l[#l]
+  if not (r and r.inst == S.inst and r.run == S.run) then
+    r = { inst = S.inst, name = S.name, run = S.run, at = date and date("%Y-%m-%d %H:%M") or "", version = I.version, c = {}, ex = {} }
+    l[#l + 1] = r
+    while #l > 6 do table.remove(l, 1) end
+  end
+  return r
+end
+local function sig(key, example)
+  local r = sigRun()
+  if not r then return end
+  r.c[key] = (r.c[key] or 0) + 1
+  if example ~= nil then
+    local ex = r.ex[key] or {}
+    r.ex[key] = ex
+    example = tostring(example)
+    if #ex < 6 then
+      local have
+      for _, v in ipairs(ex) do if v == example then have = true; break end end
+      if not have then ex[#ex + 1] = example end
+    end
+  end
+end
+DG.Sig = sig
+
 -- a landmark you passed: taken only when it tells more than what you're taken to be (a tighter margin), or when it
 -- says the estimate is wrong (outside both margins); else the way you're on stays as it is
 function DG.Offer(x, y, z, r, why)
@@ -152,8 +185,9 @@ function DG.Offer(x, y, z, r, why)
   local e = DG.Estimate()
   if e and e.r then
     local d = math.sqrt((x - e.x) ^ 2 + (y - e.y) ^ 2)
-    if r >= e.r * 0.8 and d <= e.r + r then return false end
+    if r >= e.r * 0.8 and d <= e.r + r then sig("offer: not tighter", string.format("%s r%.0f vs %.0f", tostring(why), r, e.r)); return false end
   end
+  sig("offer: taken", why)
   note(string.format("%s (%.0f,%.0f) within %.0f", tostring(why), x, y, r))
   return DG.SetAnchor(x, y, z, r, why)
 end
@@ -418,8 +452,14 @@ DG.FloorZ = floorZ
 local function roomName(why)
   if not S then return end
   local okS, sub = pcall(GetSubZoneText)
+  if okS and secret(sub) then sig("room name: hidden") return end
   sub = okS and plain(sub) or nil
   if type(sub) ~= "string" or sub == S.sub then return end
+  do
+    local R0 = DG.Rooms(S.inst)
+    local n0 = R0 and R0.byName[sub]
+    sig(sub == "" and "room name: none" or (n0 and (n0.useful and "room name: known" or "room name: whole place") or "room name: not in Rooms.lua"), sub ~= "" and sub or nil)
+  end
   -- (an unnamed corridor counts too: back into the same room after it is walking in again)
   S.sub = sub
   if sub == "" then return end
@@ -490,25 +530,37 @@ local function passing(list, r, why)
 end
 DG.Passing = passing
 local function sighted(unit, r, why)
-  if not S or (I.InCombat and I.InCombat()) then return end
+  if not S then return end
+  local kind = unit == "target" and "target" or "plate"
+  sig(kind .. ": seen")
+  if I.InCombat and I.InCombat() then sig(kind .. ": in combat (not used)"); return end
   local okE, ex = pcall(UnitExists, unit)
-  if not (okE and plain(ex)) then return end
+  if not okE then sig(kind .. ": UnitExists errors") return end
+  if secret(ex) then sig(kind .. ": UnitExists hidden") return end
+  if not ex then return end
   local okP, isP = pcall(UnitIsPlayer, unit)
   if okP and plain(isP) then return end
-  do local okG, g = pcall(UnitGUID, unit); sawGuid(okG and plain(g) or nil) end
+  do
+    local okG, g = pcall(UnitGUID, unit)
+    if not okG then sig(kind .. ": guid errors") elseif secret(g) then sig(kind .. ": guid hidden") else sig(kind .. ": guid read", g) end
+    sawGuid(okG and plain(g) or nil)
+  end
   -- (only enemies stand where they spawned: a friendly one may be an escort walking with you, a pet, a summon)
   local okA, can = pcall(UnitCanAttack, "player", unit)
   if not okA or can == nil or secret(can) then
+    sig(kind .. ": UnitCanAttack hidden")
     -- (the game hides it in here: name plates can't be told friend from foe - said once, in the log)
     if not S.canHidden then S.canHidden = true; note("UnitCanAttack hidden: name plates not used") end
     return
   end
-  if not can then return end
+  if not can then sig(kind .. ": friendly (not used)") return end
   local okC, ctl = pcall(UnitPlayerControlled, unit)
   if okC and plain(ctl) then return end
   local okN, name = pcall(UnitName, unit)
+  if okN and secret(name) then sig(kind .. ": name hidden") return end
   name = okN and plain(name) or nil
-  if type(name) ~= "string" or name == "" then return end
+  if type(name) ~= "string" or name == "" then sig(kind .. ": no name") return end
+  sig(kind .. ": name read", name)
   local t = now()
   if seenAt[name] and t - seenAt[name] < 4 then return end
   seenAt[name] = t
@@ -519,7 +571,9 @@ local function sighted(unit, r, why)
   local id = type(guid) == "string" and guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)")
   if id then list = ix.keys["c" .. id] end
   if not list or #list == 0 then list = ix.c[name] end
-  passing(list, r, why .. " " .. name)
+  if not list or #list == 0 then sig(kind .. ": no spawn known", name) return end
+  sig(kind .. ": spawns known", name .. " x" .. #list)
+  if not passing(list, r, why .. " " .. name) then sig(kind .. ": not used (no fit / not tighter)") end
 end
 DG.Sighted = sighted
 I:On("NAME_PLATE_UNIT_ADDED", function(unit) if S and type(unit) == "string" then sighted(unit, plateRange(), "passed") end end)
@@ -534,11 +588,13 @@ local function pointedAt(tt)
   local fs = _G.GameTooltipTextLeft1
   if not (fs and fs.GetText) then return end
   local okT, name = pcall(fs.GetText, fs)
+  if okT and secret(name) then sig("tooltip: text hidden") return end
   name = okT and plain(name) or nil
   if type(name) ~= "string" or name == "" then return end
   local t = now()
   if seenAt["o:" .. name] and t - seenAt["o:" .. name] < 4 then return end
   seenAt["o:" .. name] = t
+  sig(index(S.inst).o[name] and "tooltip: object known" or "tooltip: not an object here", name)
   -- (you can point at an object from across a cave)
   passing(index(S.inst).o[name], 80, "pointed at " .. name)
 end
@@ -587,10 +643,14 @@ local function enter(isLogin, isReload)
   if not (S and S.inst == inst) then wipe(spotsCache); qcur = nil end
   local was = S
   S = { inst = inst, name = name, kind = kind, moved = 0, dead = {} }
+  -- (a run, for the signal record: a /reload or a login inside goes on with the last one)
+  local lastSig = I.db and type(I.db.dgsig) == "table" and I.db.dgsig[#I.db.dgsig]
+  if (isLogin or isReload) and type(lastSig) == "table" and lastSig.inst == inst and (time and time() or 0) - (lastSig.run or 0) < 7200 then S.run = lastSig.run
+  else S.run = (time and time() or 0) end
   -- (this run's kills: kept when it's the same instance within 2 hours - another copy seen forgets them)
   local dd = I.char and I.char.dgDead
   if type(dd) == "table" and dd.inst == inst and type(dd.names) == "table" and (time and time() or 0) - (dd.at or 0) < 7200 then
-    S.dead, S.zuid = dd.names, dd.zuid
+    S.dead = dd.names
   end
   local saved = I.char and I.char.dgState
   local nowT = time and time() or 0
@@ -614,10 +674,12 @@ end)
 -- a boss fight starting / ending (encounter events give the boss's name)
 local function boss(_, name)
   if not S then return end
+  if secret(name) then sig("encounter: name hidden") return end
   name = plain(name)
+  sig("encounter", name)
   if type(name) == "string" then landmark(name, { "c" }, 25, "fighting") end
 end
-I:On("ENCOUNTER_START", boss)
+I:On("ENCOUNTER_START", function(id, name) boss(id, name); local n = plain(name); if type(n) == "string" and DG.Alive then DG.Alive(n) end end)
 I:On("BOSS_KILL", function(id, name) boss(id, name); if DG.Killed then DG.Killed(plain(name)) end end)
 I:On("ENCOUNTER_END", function(id, name, _, _, ok)
   if plain(ok) == 1 or plain(ok) == true then boss(id, name); if DG.Killed then DG.Killed(plain(name)) end end
@@ -628,8 +690,8 @@ end)
 -- to reflect them dead in the run") The bosses and named elites (ForeverDB: rank 3, or an elite with one spawn),
 -- which of them died in this run (an encounter won, your target or mouseover dead, its body looted - the combat log
 -- is forbidden to addons on this client, T-0022), their best loot.
--- A run's kills are kept through a /reload, a corpse run, leaving and coming back - until a creature of another copy
--- of the instance is seen (its GUID's instance part changes: the dungeon was reset), or /everarrow dungeon reset.
+-- A run's kills are kept through a /reload, a corpse run, leaving and coming back (2 hours) - until the game says the
+-- instance was reset (its own "<name> has been reset." message), or /everarrow dungeon reset.
 local bossCache = {}
 function DG.Bosses()
   if not S then return {} end
@@ -659,7 +721,7 @@ local bossByName = function(name)
   for _, b in ipairs(DG.Bosses()) do if b.name == name then return b end end
 end
 local function deadSave()
-  if I.char and S then I.char.dgDead = { inst = S.inst, at = time and time() or 0, zuid = S.zuid, names = S.dead } end
+  if I.char and S then I.char.dgDead = { inst = S.inst, name = S.name, at = time and time() or 0, names = S.dead } end
 end
 function DG.Killed(name)
   if not (S and type(name) == "string" and name ~= "") then return end
@@ -673,19 +735,46 @@ function DG.Killed(name)
   I:Fire("IN_DUNGEON", S.anchor)
 end
 function DG.IsDead(name) return S and S.dead and S.dead[name] or false end
+-- a boss taken for killed seen alive (your target / mouseover, or its fight starting): a new run - every kill goes
+function DG.Alive(name)
+  if not (S and S.dead and S.dead[name]) then return end
+  sig("dead boss seen alive", name)
+  note(name .. " alive again: a new run - kills forgotten")
+  S.dead = {}
+  deadSave()
+  I:Fire("IN_DUNGEON", S.anchor)
+end
 function DG.ResetKills() if S then S.dead = {}; deadSave(); I:Fire("IN_DUNGEON", S.anchor) end end
--- the copy of the instance you're in, from a creature's GUID (Creature-0-server-map-copy-npc-spawn)
+-- the copy of the instance a creature's GUID names (Creature-0-server-map-copy-npc-spawn): recorded only - r82: on
+-- this server it changes within one run (Blackrock Spire 2026-12-19: twice in 20 minutes), so it can't tell a reset
 function sawGuid(guid)
   if not (S and type(guid) == "string") then return end
   local copy = guid:match("^Creature%-%d+%-%d+%-%d+%-(%d+)%-")
-  if not copy then return end
-  if S.zuid and S.zuid ~= copy then
-    note("another copy of the instance: kills forgotten")
-    S.dead = {}
-  end
-  if S.zuid ~= copy then S.zuid = copy; deadSave() end
+  if copy then sig("guid copy part", copy) end
 end
 DG.SawGuid = sawGuid
+-- the game's own "<instance> has been reset." (INSTANCE_RESET_SUCCESS): that run's kills are gone
+local resetFmt, resetPat
+I:On("CHAT_MSG_SYSTEM", function(msg)
+  msg = plain(msg)
+  local fmt = rawget(_G, "INSTANCE_RESET_SUCCESS")
+  if type(msg) ~= "string" or type(fmt) ~= "string" then return end
+  if fmt ~= resetFmt then
+    resetFmt = fmt
+    -- ("%1$s" in some languages: a plain %s; then everything but %s taken literally)
+    local f2 = fmt:gsub("%%%d%$s", "%%s")
+    resetPat = "^" .. f2:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%s", "(.+)") .. "$"
+  end
+  local okM, which = pcall(string.match, msg, resetPat)
+  if not (okM and which) then return end
+  sig("reset message", which)
+  local dd = I.char and I.char.dgDead
+  if type(dd) == "table" and (dd.name == which or not dd.name) then
+    I.char.dgDead = nil
+    if S then S.dead = {} end
+    note("the game reset " .. which .. ": kills forgotten")
+  end
+end)
 -- your target / mouseover is a dead boss
 local function unitDead(unit)
   if not S then return end
@@ -694,7 +783,16 @@ local function unitDead(unit)
   local okG, guid = pcall(UnitGUID, unit)
   sawGuid(okG and plain(guid) or nil)
   local okD, dead = pcall(UnitIsDead, unit)
+  if okD and secret(dead) then sig("dead check: hidden") return end
+  if okD and dead == false and S.dead then
+    -- (a boss taken for killed this run, alive: another run - someone else reset it)
+    local okN, nm = pcall(UnitName, unit)
+    nm = okN and plain(nm) or nil
+    if type(nm) == "string" and S.dead[nm] then DG.Alive(nm) end
+    return
+  end
   if not (okD and plain(dead)) then return end
+  sig("dead check: dead seen")
   local okN, name = pcall(UnitName, unit)
   name = okN and plain(name) or nil
   if type(name) == "string" then DG.Killed(name) end
@@ -777,8 +875,13 @@ end
 local function talking()
   if not S then return end
   local okN, n = pcall(UnitName, "npc")
+  if okN and secret(n) then sig("talk: name hidden") return end
   n = okN and plain(n) or nil
-  if type(n) == "string" and n ~= "" then landmark(n, nil, 6, "at") end
+  if type(n) == "string" and n ~= "" then
+    local known = byName(n)
+    sig(known and #known > 0 and "talk: spawn known" or "talk: no spawn known", n)
+    landmark(n, nil, 6, "at")
+  end
 end
 for _, e in ipairs({ "GOSSIP_SHOW", "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "QUEST_GREETING", "MERCHANT_SHOW" }) do
   I:On(e, talking)
@@ -787,8 +890,10 @@ end
 I:On("LOOT_OPENED", function()
   if not S then return end
   local okS, guid = pcall(GetLootSourceInfo, 1)
+  if okS and secret(guid) then sig("loot: source hidden") return end
   guid = okS and plain(guid) or nil
-  if type(guid) ~= "string" then return end
+  if type(guid) ~= "string" then sig("loot: no source") return end
+  sig("loot: source read", guid)
   local kind, id = guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)")
   local key = (kind == "Creature" and "c" .. id) or (kind == "GameObject" and "o" .. id) or nil
   local ix = key and index(S.inst)
@@ -1042,10 +1147,24 @@ mover:SetScript("OnUpdate", function(_, el)
   if now() - saveAt > 5 then saveAt = now(); save() end
 end)
 
-I:Command("dungeon", "inside a dungeon: where EverArrow takes you to be and the way from there ('log': what put you where; 'reset': forget this run's kills)", function(arg)
+I:Command("dungeon", "inside a dungeon: where EverArrow takes you to be and the way from there ('log': what put you where; 'signals': what the game tells in here; 'reset': forget this run's kills)", function(arg)
   if arg == "reset" then
     if DG.ResetKills then DG.ResetKills() end
     I:Print("This run's kills forgotten.")
+    return
+  end
+  if arg == "signals" then
+    local l = I.db and I.db.dgsig or {}
+    local r = l[#l]
+    if not r then I:Print("Nothing recorded yet - it records by itself in each dungeon.") return end
+    I:Print(string.format("%s (map %s), %s:", tostring(r.name), tostring(r.inst), tostring(r.at)))
+    local keys = {}
+    for k in pairs(r.c) do keys[#keys + 1] = k end
+    table.sort(keys)
+    for _, k in ipairs(keys) do
+      local ex = r.ex[k]
+      I:Print(string.format("  %s: %d%s", k, r.c[k], ex and (" - " .. table.concat(ex, ", ")) or ""))
+    end
     return
   end
   if arg == "log" then
@@ -1054,7 +1173,7 @@ I:Command("dungeon", "inside a dungeon: where EverArrow takes you to be and the 
   end
   if not S then I:Print("Not in a dungeon."); return end
   I:Print((S.name or "Dungeon") .. " (map " .. S.inst .. ")")
-  if not S.anchor then I:Print("Where you are isn't known yet - it's picked up as you go: the room you walk into, a boss, someone you pass, talk to or target. (Right-click on the dungeon map to set it yourself.)") return end
+  if not S.anchor then I:Print("Where you are isn't known yet - it's picked up as you go: the room you walk into, a boss, someone you pass, talk to or target.") return end
   local a = S.anchor
   I:Print(string.format("Last known: %s, %.0f yd moved since; within about %.0f yd.", tostring(a.why), S.moved, (DG.Estimate() or a).r or 0))
   local t = DG.ArrowText()
