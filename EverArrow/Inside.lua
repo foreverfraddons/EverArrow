@@ -55,6 +55,11 @@ function IN.Sample()
   out[#out + 1] = "falling " .. (type(fl) == "table" and show(fl[2]) or fl)
   local ind = call(IsIndoors)
   out[#out + 1] = "indoors " .. (type(ind) == "table" and show(ind[2]) or ind)
+  -- (r80: the room you're in by its name - the dungeon tracker anchors on it, Dungeon.lua)
+  local sz = call(GetSubZoneText)
+  out[#out + 1] = "sub " .. (type(sz) == "table" and show(sz[2]) or sz)
+  local mz = call(GetMinimapZoneText)
+  out[#out + 1] = "mmzone " .. (type(mz) == "table" and show(mz[2]) or mz)
   return table.concat(out, " | ")
 end
 

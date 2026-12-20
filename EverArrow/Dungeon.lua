@@ -7,7 +7,12 @@
 --   * a boss fight starting / ending (its spawn in ForeverDB);
 --   * talking to an NPC, a quest window, looting something whose name the game tells (its spawn in ForeverDB);
 --   * a quest objective counting up (a mob of that name - or an object / mob dropping that item - nearest the way);
---   * you, on the dungeon map (DungeonMap.lua): right-click where you are.
+--   * (r80, user 2026-12-19: "just update location when passing object/ doing bosses automatically, don't make the
+--     user right click, I want it to read your location on its own as much as possible") the room you walk into -
+--     the game names it (GetSubZoneText; Rooms.lua has each room's name and where it is); a creature whose name
+--     plate comes up or that you target, an object you point at - where it stands, when that's nearer than the
+--     margin you had (DG.Offer);
+--   * you, on the dungeon map (DungeonMap.lua): right-click where you are - only to correct it now.
 -- Between landmarks you're taken to be on the way to your target, as far along it as you've moved (your speed, added
 -- up), with a margin that grows as you go. The arrow can't point (no facing): it says the way in words - "40 yd,
 -- then turn left" - and the dungeon map shows it all.
@@ -71,6 +76,11 @@ end
 
 local S                                         -- { inst, name, anchor, moved, route, routeKey }
 DG.State = function() return S end
+-- (the quest objectives inside: see "the way to your quests' objectives" below)
+local QSRC = "dungeon"
+local QPRIO = 55
+local qcur                                      -- { qid, key, x, y, obj }
+local spotsCache = {}                           -- [qid] = entries (this instance's visit)
 
 -- ------------------------------------------------------------------ the instance's spawns, by name
 local idx
@@ -122,6 +132,27 @@ function DG.SetAnchor(x, y, z, r, why)
   save()
   I:Fire("IN_DUNGEON", S.anchor)
   return true
+end
+
+-- what put you where (the last 40; EverArrowDB.dglog, for /everarrow dungeon log)
+local function note(s)
+  if not I.db then return end
+  I.db.dglog = type(I.db.dglog) == "table" and I.db.dglog or {}
+  local l = I.db.dglog
+  l[#l + 1] = (date and date("%H:%M:%S") or "") .. " " .. tostring(S and S.inst) .. " " .. s
+  while #l > 40 do table.remove(l, 1) end
+end
+-- a landmark you passed: taken only when it tells more than what you're taken to be (a tighter margin), or when it
+-- says the estimate is wrong (outside both margins); else the way you're on stays as it is
+function DG.Offer(x, y, z, r, why)
+  if not S then return false end
+  local e = DG.Estimate()
+  if e and e.r then
+    local d = math.sqrt((x - e.x) ^ 2 + (y - e.y) ^ 2)
+    if r >= e.r * 0.8 and d <= e.r + r then return false end
+  end
+  note(string.format("%s (%.0f,%.0f) within %.0f", tostring(why), x, y, r))
+  return DG.SetAnchor(x, y, z, r, why)
 end
 
 -- ------------------------------------------------------------------ the way, and where along it you are
@@ -245,7 +276,7 @@ function DG.ArrowText()
   if not S then return nil end
   local name = S.name or "this dungeon"
   if not S.anchor then
-    return name .. ": where you are isn't known yet\ntalk to someone, fight a boss, or right-click\nwhere you are on the dungeon map (/everarrow dmap)"
+    return name .. ": where you are isn't known yet\nit's picked up as you go - a room, a boss,\nsomeone you pass or talk to"
   end
   if not target() then
     local t = I.GetTarget and I:GetTarget()
@@ -288,8 +319,228 @@ end
 DG.ByName = byName
 local function landmark(name, kinds, r, why)
   local p = nearest(byName(name, kinds))
-  if p then DG.SetAnchor(p.x, p.y, nil, r, why .. " " .. name) end
+  if p then note(why .. " " .. name); DG.SetAnchor(p.x, p.y, nil, r, why .. " " .. name) end
   return p
+end
+
+-- ------------------------------------------------------------------ the rooms (Rooms.lua: the game's own minimap)
+-- DG.Rooms(inst) -> { groups = { { z0, z1, name, pics = { { f, x, y, w, h, a } }, x0, x1, y0, y1 } },
+--                     byName = { [name] = { groups, x0, x1, y0, y1, r, useful } } } or nil
+local rooms = {}
+function DG.Rooms(inst)
+  if not inst then return nil end
+  if rooms[inst] ~= nil then return rooms[inst] or nil end
+  local src = I.DROOMS and I.DROOMS[inst]
+  if type(src) ~= "table" then rooms[inst] = false; return nil end
+  local out = { groups = {}, byName = {} }
+  local names = src.names or {}
+  for _, g in ipairs(src) do
+    local r = { z0 = g[1], z1 = g[2], name = (g[3] or 0) > 0 and names[g[3]] or nil, pics = {} }
+    for j = 4, #g - 5, 6 do
+      local p = { f = g[j], x = g[j + 1], y = g[j + 2], w = g[j + 3], h = g[j + 4], a = g[j + 5] }
+      -- (the data's 3 decimals of a quarter turn: an exact quarter turn, so its corners sit on the picture's)
+      local q = math.floor(p.a / (math.pi / 2) + 0.5) * (math.pi / 2)
+      if math.abs(p.a - q) < 0.002 then p.a = q end
+      -- (the turned picture's half size along north (x) and east (-y))
+      local c, s = math.abs(math.cos(p.a)), math.abs(math.sin(p.a))
+      local hx, hy = (p.w * s + p.h * c) / 2, (p.w * c + p.h * s) / 2
+      r.pics[#r.pics + 1] = p
+      r.x0 = math.min(r.x0 or 1e9, p.x - hx); r.x1 = math.max(r.x1 or -1e9, p.x + hx)
+      r.y0 = math.min(r.y0 or 1e9, p.y - hy); r.y1 = math.max(r.y1 or -1e9, p.y + hy)
+    end
+    if #r.pics > 0 then
+      out.groups[#out.groups + 1] = r
+      if r.name then
+        local n = out.byName[r.name] or { groups = {} }
+        out.byName[r.name] = n
+        n.groups[#n.groups + 1] = r
+        n.x0 = math.min(n.x0 or 1e9, r.x0); n.x1 = math.max(n.x1 or -1e9, r.x1)
+        n.y0 = math.min(n.y0 or 1e9, r.y0); n.y1 = math.max(n.y1 or -1e9, r.y1)
+      end
+    end
+  end
+  for name, n in pairs(out.byName) do
+    -- (a name over the whole place - "The Deadmines" on 25 rooms - says nothing about where in it you are)
+    local span = math.max(n.x1 - n.x0, n.y1 - n.y0)
+    n.r = math.min(60, math.max(8, span / 2))
+    n.useful = span <= 260
+  end
+  rooms[inst] = out
+  return out
+end
+local function inBox(g, x, y, m)
+  m = m or 0
+  return x >= g.x0 - m and x <= g.x1 + m and y >= g.y0 - m and y <= g.y1 + m
+end
+-- the room at a spot (the one whose floor is at that height when z is known): group or nil
+function DG.RoomAt(inst, x, y, z)
+  local R = DG.Rooms(inst)
+  if not (R and x and y) then return nil end
+  local best, bs
+  for _, g in ipairs(R.groups) do
+    if inBox(g, x, y) and (not z or (z >= g.z0 - 4 and z <= g.z1 + 2)) then
+      -- (inside the picture itself, not just its box)
+      local hit
+      for _, p in ipairs(g.pics) do
+        local dx, dy = x - p.x, y - p.y
+        -- (into the picture's own axes: its right is the turned east, its up the turned north)
+        local ca, sa = math.cos(p.a), math.sin(p.a)
+        local e, nn = -dy, dx
+        local u, v = e * ca + nn * sa, -e * sa + nn * ca
+        if math.abs(u) <= p.w / 2 and math.abs(v) <= p.h / 2 then hit = true; break end
+      end
+      if hit then
+        local s = (g.x1 - g.x0) * (g.y1 - g.y0)
+        if not bs or s < bs then best, bs = g, s end
+      end
+    end
+  end
+  return best
+end
+-- the floor's height at a spot, the one nearest `hint` (nil: unknown)
+local function floorZ(x, y, hint)
+  local Mh = I.Mesh
+  if not (S and Mh and Mh.Candidates and Mh.HeightAt) then return nil end
+  local ok, cands = pcall(Mh.Candidates, S.inst, x, y, hint, 6)
+  local z
+  for _, c in ipairs(ok and type(cands) == "table" and cands or {}) do
+    local hz = Mh.HeightAt(c[2], c[3], x, y) or (c[2].cz and c[2].cz[c[3]])
+    if hz and (not z or (hint and math.abs(hz - hint) < math.abs(z - hint))) then z = hz end
+  end
+  return z
+end
+DG.FloorZ = floorZ
+
+-- the room you walked into, by the name the game gives it
+local function roomName(why)
+  if not S then return end
+  local okS, sub = pcall(GetSubZoneText)
+  sub = okS and plain(sub) or nil
+  if type(sub) ~= "string" or sub == S.sub then return end
+  -- (an unnamed corridor counts too: back into the same room after it is walking in again)
+  S.sub = sub
+  if sub == "" then return end
+  local R = DG.Rooms(S.inst)
+  local n = R and R.byName[sub]
+  if not (n and n.useful) then return end
+  local e = DG.Estimate()
+  if e then
+    for _, g in ipairs(n.groups) do
+      if inBox(g, e.x, e.y, 4) and (not e.z or (e.z >= g.z0 - 6 and e.z <= g.z1 + 4)) then
+        -- (where you were taken to be is in it: only the margin closes in)
+        if e.r > n.r then note("in " .. sub .. " (on the way)"); DG.SetAnchor(e.x, e.y, e.z, n.r, "in " .. sub) end
+        return
+      end
+    end
+    -- (elsewhere: the edge of that room nearest where you were taken to be - you've just walked in)
+    local bx, by, bg, bd
+    for _, g in ipairs(n.groups) do
+      local cx = math.max(g.x0, math.min(g.x1, e.x))
+      local cy = math.max(g.y0, math.min(g.y1, e.y))
+      local d = (cx - e.x) ^ 2 + (cy - e.y) ^ 2
+      if not bd or d < bd then bx, by, bg, bd = cx, cy, g, d end
+    end
+    if bx then
+      note("walked into " .. sub)
+      DG.SetAnchor(bx, by, floorZ(bx, by, bg.z0 + 1), math.min(n.r, 20), "walked into " .. sub)
+    end
+    return
+  end
+  -- (nothing known yet - logged in inside: the room's middle)
+  local g = n.groups[1]
+  local mx, my = (n.x0 + n.x1) / 2, (n.y0 + n.y1) / 2
+  note("in " .. sub .. " (" .. tostring(why) .. ")")
+  DG.SetAnchor(mx, my, floorZ(mx, my, g.z0 + 1), n.r, "in " .. sub)
+end
+DG.RoomName = roomName
+for _, ev in ipairs({ "ZONE_CHANGED_INDOORS", "ZONE_CHANGED", "ZONE_CHANGED_NEW_AREA" }) do
+  I:On(ev, function() if S then pcall(roomName, ev) end end)
+end
+
+-- passing something: a creature whose name plate comes up or that you target, an object you point at
+local PLATE_DEFAULT = 40
+local function plateRange()
+  local okC, v = pcall(GetCVar, "nameplateMaxDistance")
+  v = okC and tonumber(plain(v)) or nil
+  if not v or v <= 0 then v = PLATE_DEFAULT end
+  return math.max(20, math.min(60, v))
+end
+local seenAt = {}
+local function passing(list, r, why)
+  if not (S and list and #list > 0) then return false end
+  local p
+  local e = DG.Estimate()
+  if not e then
+    if #list > 1 then return false end                -- (several, nothing to go by: can't tell which)
+    p = list[1]
+  else
+    local bd
+    for _, q in ipairs(list) do
+      local d = dist(q, e)
+      if not bd or d < bd then p, bd = q, d end
+    end
+    -- (nowhere near where you're taken to be: something that walks with you or wanders - an escort, a patrol -
+    -- not a landmark; a boss fight or a talk says it surely)
+    if bd > (e.r or 0) + r + 15 then return false end
+  end
+  return DG.Offer(p.x, p.y, nil, r, why)
+end
+DG.Passing = passing
+local function sighted(unit, r, why)
+  if not S or (I.InCombat and I.InCombat()) then return end
+  local okE, ex = pcall(UnitExists, unit)
+  if not (okE and plain(ex)) then return end
+  local okP, isP = pcall(UnitIsPlayer, unit)
+  if okP and plain(isP) then return end
+  -- (only enemies stand where they spawned: a friendly one may be an escort walking with you, a pet, a summon)
+  local okA, can = pcall(UnitCanAttack, "player", unit)
+  if not okA or can == nil or secret(can) then
+    -- (the game hides it in here: name plates can't be told friend from foe - said once, in the log)
+    if not S.canHidden then S.canHidden = true; note("UnitCanAttack hidden: name plates not used") end
+    return
+  end
+  if not can then return end
+  local okC, ctl = pcall(UnitPlayerControlled, unit)
+  if okC and plain(ctl) then return end
+  local okN, name = pcall(UnitName, unit)
+  name = okN and plain(name) or nil
+  if type(name) ~= "string" or name == "" then return end
+  local t = now()
+  if seenAt[name] and t - seenAt[name] < 4 then return end
+  seenAt[name] = t
+  local ix = index(S.inst)
+  local list
+  local okG, guid = pcall(UnitGUID, unit)
+  guid = okG and plain(guid) or nil
+  local id = type(guid) == "string" and guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)")
+  if id then list = ix.keys["c" .. id] end
+  if not list or #list == 0 then list = ix.c[name] end
+  passing(list, r, why .. " " .. name)
+end
+DG.Sighted = sighted
+I:On("NAME_PLATE_UNIT_ADDED", function(unit) if S and type(unit) == "string" then sighted(unit, plateRange(), "passed") end end)
+I:On("PLAYER_TARGET_CHANGED", function() if S then sighted("target", 35, "targeted") end end)
+-- an object you point at: the game's tooltip names it
+local function pointedAt(tt)
+  if not S or (I.InCombat and I.InCombat()) or not tt then return end
+  local okO, owner = pcall(tt.GetOwner, tt)
+  if not okO or owner ~= UIParent then return end
+  local okU, _, unit = pcall(tt.GetUnit, tt)
+  if okU and unit then return end
+  local fs = _G.GameTooltipTextLeft1
+  if not (fs and fs.GetText) then return end
+  local okT, name = pcall(fs.GetText, fs)
+  name = okT and plain(name) or nil
+  if type(name) ~= "string" or name == "" then return end
+  local t = now()
+  if seenAt["o:" .. name] and t - seenAt["o:" .. name] < 4 then return end
+  seenAt["o:" .. name] = t
+  -- (you can point at an object from across a cave)
+  passing(index(S.inst).o[name], 80, "pointed at " .. name)
+end
+DG.PointedAt = pointedAt
+if GameTooltip and GameTooltip.HookScript then
+  GameTooltip:HookScript("OnShow", function(tt) pcall(pointedAt, tt) end)
 end
 
 -- the way in: the door you came through
@@ -324,8 +575,11 @@ local function enter(isLogin, isReload)
   if not inst then
     if S then S = nil; save() end
     idx = nil
+    wipe(spotsCache); wipe(seenAt)
+    if qcur then qcur = nil; I:ClearTarget(QSRC, true) end
     return
   end
+  if not (S and S.inst == inst) then wipe(spotsCache); qcur = nil end
   local was = S
   S = { inst = inst, name = name, kind = kind, moved = 0 }
   local saved = I.char and I.char.dgState
@@ -335,11 +589,13 @@ local function enter(isLogin, isReload)
     S.anchor, S.moved = saved.anchor, tonumber(saved.moved) or 0
   elseif not (isLogin or isReload) then
     local a = arrival(inst)
-    if a then DG.SetAnchor(a[1], a[2], a[3], 6, "came in at the door") end
+    if a then note("came in at the door"); DG.SetAnchor(a[1], a[2], a[3], 6, "came in at the door") end
   end
   save()
+  -- (the room you're in by its name: where you are when nothing else says - logged in, a door not known)
+  pcall(roomName, "entered")
   -- (the spawns by name, the walking map: ready out of combat)
-  I.After(1, function() if S and S.inst == inst then pcall(index, inst); if DG.Scan then pcall(DG.Scan, true) end end end)
+  I.After(1, function() if S and S.inst == inst then pcall(index, inst); if DG.Scan then pcall(DG.Scan, true) end; if DG.LeadSoon then DG.LeadSoon() end end end)
 end
 I:On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
   I.After(1, function() enter(isLogin, isReload) end)
@@ -446,6 +702,144 @@ for _, e in ipairs({ "QUEST_LOG_UPDATE", "UNIT_QUEST_LOG_CHANGED" }) do
   end)
 end
 
+-- ------------------------------------------------------------------ the way to your quests' objectives inside
+-- (user 2026-12-19: "route to get to quest objectives") With nothing to lead to in here - or only something outside
+-- that doesn't come first (a tracked quest's hand-in, a /way of TomTom's) - EverArrow leads to the nearest open
+-- objective of the quests in your log that is in this instance: ForeverDB's spawns of its creatures / objects /
+-- the ones that drop its item. It stays with that one until it's done or counts up, then the next nearest.
+-- A guide's step (Questicus, 60), your own pin, /way or focused quest, or a target inside this instance lead instead.
+local function questIds()
+  local out = {}
+  if not (C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo) then return out end
+  local okN, n = pcall(C_QuestLog.GetNumQuestLogEntries)
+  if not okN or type(n) ~= "number" then return out end
+  for i = 1, n do
+    local okI, info = pcall(C_QuestLog.GetInfo, i)
+    if okI and type(info) == "table" and not plain(info.isHeader) then
+      local qid = plain(info.questID)
+      if type(qid) == "number" then out[#out + 1] = qid end
+    end
+  end
+  return out
+end
+local function openLines(qid)
+  if not (C_QuestLog and C_QuestLog.GetQuestObjectives) then return nil end
+  local ok, list = pcall(C_QuestLog.GetQuestObjectives, qid)
+  if not (ok and type(list) == "table") then return nil end
+  local open, any = {}, false
+  for oi, o in ipairs(list) do
+    if type(o) == "table" and not plain(o.finished) then open[oi] = true; any = true end
+  end
+  return open, any
+end
+local function questTitle(qid)
+  if C_QuestLog and C_QuestLog.GetTitleForQuestID then
+    local ok, tt = pcall(C_QuestLog.GetTitleForQuestID, qid)
+    tt = ok and plain(tt) or nil
+    if type(tt) == "string" then return tt end
+  end
+  return "Quest"
+end
+-- every open objective spot of your quests in this instance: { qid, e }
+function DG.QuestSpots()
+  local out = {}
+  local O = I.Objectives
+  if not (S and O and O.ForeverSpots) then return out end
+  for _, qid in ipairs(questIds()) do
+    local open, any = openLines(qid)
+    if any ~= false then
+      local entries = spotsCache[qid]
+      if entries == nil then
+        -- (this instance's own spawns of a creature / object: ForeverDB's spawns in here)
+        local ix = index(S.inst)
+        local inst = S.inst
+        local function points(key)
+          local out = {}
+          for _, p in ipairs(ix.keys[key] or {}) do out[#out + 1] = { i = inst, x = p.x, y = p.y } end
+          return out
+        end
+        local ok, list = pcall(O.ForeverSpots, qid, points)
+        entries = ok and list or false
+        spotsCache[qid] = entries
+      end
+      for _, e in ipairs(entries or {}) do
+        if e.pt and e.pt.i == S.inst and (not open or (e.obj and open[e.obj]) or (not e.obj and any)) then
+          out[#out + 1] = { qid = qid, e = e }
+        end
+      end
+    end
+  end
+  return out
+end
+local function dropQuest()
+  qcur = nil
+  if I.ClearTarget then I:ClearTarget(QSRC, true) end
+end
+local function leadQuests()
+  if not S then return end
+  if not (I.ready and I.db and I.db.follow) then return dropQuest() end
+  -- (you stopped it yourself: it stays stopped until you resume it or leave)
+  local mine = I.TargetOf and I:TargetOf(QSRC)
+  if mine and mine.done and mine.doneWhy == "you" then return end
+  local okD, dead = pcall(UnitIsDeadOrGhost, "player")
+  if okD and plain(dead) then return dropQuest() end
+  local other = I.BestTargetExcept and I:BestTargetExcept(QSRC)
+  if other and ((other.pt and other.pt.i == S.inst) or I:TargetPriority(other) >= 60) then return dropQuest() end
+  local spots = DG.QuestSpots()
+  if #spots == 0 then return dropQuest() end
+  -- (the one being led to stays while it's open)
+  local pick
+  if qcur then
+    for _, s in ipairs(spots) do
+      if s.qid == qcur.qid and s.e.key == qcur.key and math.abs(s.e.pt.x - qcur.x) < 1 and math.abs(s.e.pt.y - qcur.y) < 1 then pick = s; break end
+    end
+  end
+  if not pick then
+    local from = DG.Estimate()
+    if not from then
+      local a = arrival(S.inst)
+      from = a and { x = a[1], y = a[2] } or nil
+    end
+    local bd
+    for _, s in ipairs(spots) do
+      local d = from and dist(from, s.e.pt) or 0
+      if not bd or d < bd then pick, bd = s, d end
+    end
+  end
+  local e = pick.e
+  qcur = { qid = pick.qid, key = e.key, x = e.pt.x, y = e.pt.y, obj = e.obj }
+  local title = questTitle(pick.qid) .. (e.name and (": " .. e.name) or "")
+  I:SetTarget({ source = QSRC, pt = { i = e.pt.i, x = e.pt.x, y = e.pt.y }, title = title, nopin = true, stay = true,
+    quiet = true, priority = QPRIO, data = pick.qid })
+end
+DG.LeadQuests = leadQuests
+local function leadSoon() if S and I.Throttle then I.Throttle("eadgq", 0.5, function() pcall(leadQuests) end) end end
+DG.LeadSoon = leadSoon
+for _, ev in ipairs({ "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "PLAYER_ALIVE", "PLAYER_UNGHOST" }) do
+  I:On(ev, leadSoon)
+end
+if I.RegisterCallback then
+  I:RegisterCallback("TARGET_CHANGED", function(t)
+    if S and not (t and t.source == QSRC) then leadSoon() end
+  end)
+end
+-- (a target taken away with nothing after it says nothing: looked at every 2 s while nothing in here leads)
+local leadAt = 0
+local looker = CreateFrame("Frame")
+looker:SetScript("OnUpdate", function()
+  if not S then return end
+  local tn = now()
+  if tn - leadAt < 2 then return end
+  leadAt = tn
+  local t = I.GetTarget and I:GetTarget()
+  if not t or not (t.pt and t.pt.i == S.inst) then leadSoon() end
+end)
+I:On("IN_DUNGEON", function()
+  -- (an objective counted up where you are: the next nearest from here)
+  if qcur and S and S.anchor and type(S.anchor.why) == "string" and S.anchor.why:find("^quest: ") then qcur = nil end
+  leadSoon()
+end)
+
 -- your speed, added up: how far you've come since the last landmark
 local acc, saveAt = 0, 0
 local mover = CreateFrame("Frame")
@@ -460,10 +854,14 @@ mover:SetScript("OnUpdate", function(_, el)
   if now() - saveAt > 5 then saveAt = now(); save() end
 end)
 
-I:Command("dungeon", "inside a dungeon: where EverArrow takes you to be and the way from there", function()
+I:Command("dungeon", "inside a dungeon: where EverArrow takes you to be and the way from there ('log': what put you where)", function(arg)
+  if arg == "log" then
+    for _, l in ipairs(I.db and I.db.dglog or {}) do I:Print(l) end
+    return
+  end
   if not S then I:Print("Not in a dungeon."); return end
   I:Print((S.name or "Dungeon") .. " (map " .. S.inst .. ")")
-  if not S.anchor then I:Print("Where you are isn't known yet - talk to someone, fight a boss, or right-click where you are on the dungeon map (/everarrow dmap).") return end
+  if not S.anchor then I:Print("Where you are isn't known yet - it's picked up as you go: the room you walk into, a boss, someone you pass, talk to or target. (Right-click on the dungeon map to set it yourself.)") return end
   local a = S.anchor
   I:Print(string.format("Last known: %s, %.0f yd moved since; within about %.0f yd.", tostring(a.why), S.moved, (DG.Estimate() or a).r or 0))
   local t = DG.ArrowText()

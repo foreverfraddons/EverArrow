@@ -192,7 +192,9 @@ local function fromQuestie(qid, out)
   O.questieWhy = ("Questie: %d spots (%d of its lists filled in, %d places it has that the map couldn't place)"):format(n, lists, noMap)
   return n
 end
-local function fromForeverDB(qid, out)
+local function fromForeverDB(qid, out, points)
+  -- (points: a creature's / object's spots by key - D:Points, the open world's; a dungeon's own from Dungeon.lua)
+  points = points or function(key) return D:Points(key) end
   local qx = D.db and D.db.qx and D.db.qx[qid]
   if type(qx) ~= "table" then return 0 end
   local n, oi = 0, 0
@@ -205,7 +207,7 @@ local function fromForeverDB(qid, out)
         local known = type(id) == "number" and D.db[prefix == "c" and "npc" or "obj"] and D.db[prefix == "c" and "npc" or "obj"][id]
         if known and (gi == 1 or type(e) ~= "table" or #group > 2) then
           local key = prefix .. id
-          for _, pt in ipairs(D:Points(key)) do
+          for _, pt in ipairs(points(key)) do
             if n < MAX_SPOTS then
               n = n + 1
               out[#out + 1] = { obj = oi, key = key, name = type(known) == "table" and known[1] or nil, pt = pt }
@@ -232,7 +234,7 @@ local function fromForeverDB(qid, out)
       if k == 1 or s.ch == 0 or s.ch >= src[1].ch * 0.2 then
         local known = D.db[names] and D.db[names][s.id]
         local key = prefix .. s.id
-        for _, pt in ipairs(D:Points(key)) do
+        for _, pt in ipairs(points(key)) do
           if n < MAX_SPOTS then
             n = n + 1
             out[#out + 1] = { key = key, name = type(known) == "table" and known[1] or nil, match = iname, pt = pt }
@@ -251,12 +253,36 @@ local function fromForeverDB(qid, out)
   -- (extra objective targets: "c123" / "o45")
   for _, key in ipairs(type(qx[23]) == "table" and qx[23] or {}) do
     if type(key) == "string" then
-      for _, pt in ipairs(D:Points(key)) do
+      for _, pt in ipairs(points(key)) do
         if n < MAX_SPOTS then n = n + 1; out[#out + 1] = { key = key, pt = pt } end
       end
     end
   end
   return n
+end
+
+-- which line of the quest log each ForeverDB spot belongs to: the line that names its creature / object / item
+local function tie(qid, entries)
+  local list = objectives(qid)
+  for _, e in ipairs(entries) do
+    e.obj = nil
+    local word = e.match or e.name
+    if list and word then
+      for oi, ob in ipairs(list) do
+        local text = type(ob) == "table" and ob.text
+        if type(text) == "string" and not I.Secret(text) and text:find(word, 1, true) then e.obj = oi break end
+      end
+    end
+  end
+end
+-- (inside a dungeon - Dungeon.lua: ForeverDB's spots, in the instance's own coordinates - points(key) gives them;
+-- Questie puts a dungeon's mobs at its entrance outside) -> entries { key, name, pt, obj } or nil
+function O.ForeverSpots(qid, points)
+  if not D:Load() then return nil end
+  local entries = {}
+  if fromForeverDB(qid, entries, points) == 0 then return nil end
+  tie(qid, entries)
+  return entries
 end
 
 local st                       -- what is being followed: { qid, entries, from, cur, title, prog = { [oi] = n }, ... }
@@ -269,17 +295,7 @@ local function build(qid)
     from = "ForeverDB"
     n = fromForeverDB(qid, entries)
     -- (which line of the quest log a spot belongs to: the line that names its creature / object)
-    local list = objectives(qid)
-    for _, e in ipairs(entries) do
-      e.obj = nil
-      local word = e.match or e.name
-      if list and word then
-        for oi, ob in ipairs(list) do
-          local text = type(ob) == "table" and ob.text
-          if type(text) == "string" and not I.Secret(text) and text:find(word, 1, true) then e.obj = oi break end
-        end
-      end
-    end
+    tie(qid, entries)
   end
   if n == 0 then return nil end
   local title = "Quest"

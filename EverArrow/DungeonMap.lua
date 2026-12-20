@@ -1,15 +1,18 @@
--- EverArrow: the dungeon map - the instance's walking map drawn from its edges (walls, ledges), the way to your
--- target, where you're taken to be (with how far off it may be), the bosses, and the target (user 2026-12-14: "Add
--- position tracking for dungeon, using our navmesh and questicus maps"). The game gives no position inside, so
--- right-click where you are and EverArrow goes from there (Dungeon.lua). Opens by itself in a dungeon (off in
--- /everarrow dmap auto), else /everarrow dmap. North is up.
+-- EverArrow: the dungeon map - the instance's rooms as the game's own minimap draws them (Rooms.lua, r80; user
+-- 2026-12-19: "update landmark mode to look better, with actual maps"), the walking map's edges where there's no
+-- room picture (open caves, the Deadmines' cove), the way to your target, where you're taken to be (with how far off
+-- it may be) and the room it's in, the bosses, and the target (user 2026-12-14: "Add position tracking for dungeon,
+-- using our navmesh and questicus maps"). The game gives no position inside: Dungeon.lua picks it up as you go;
+-- right-click where you are only to correct it. Your floor is drawn bright, the others dim. Opens by itself in a
+-- dungeon (off in /everarrow dmap auto), else /everarrow dmap. North is up.
 local I = EverArrow
 local T = I.T
 local DG = I.Dungeon
 local DM = {}
 I.DungeonMap = DM
 
-local W, H = 340, 300
+local W, H = 420, 360
+local MAX_PICS = 500
 local ZOOMS = { 0.5, 0.75, 1, 1.5, 2, 3 }     -- yards per pixel
 local MAX_LINES = 1400
 local CELL = 40                              -- yards: the edges' grid
@@ -18,7 +21,8 @@ local function cfg()
   return I.db.dmap
 end
 
-local f, canvas, lines, nLines, marks
+local f, canvas, lines, nLines, marks, nPics
+local byPic, free = {}, {}                    -- [room picture] = texture; textures not in use
 local view = { cx = 0, cy = 0, zoom = 3, panX = 0, panY = 0 }
 local outlines = {}                           -- [inst] = edges (NavMesh M.Outline), once per instance
 
@@ -70,10 +74,94 @@ end
 
 local function inView(px, py, m) m = m or 20 return math.abs(px) <= W / 2 + m and math.abs(py) <= H / 2 + m end
 
+-- one room picture: its texture box is the turned picture's upright bounding box, and its 4 corners' texture
+-- coords put the picture in it turned (affine SetTexCoord - no SetRotation, which only turns the image inside an
+-- upright box, scaled down); what falls outside the picture is clamped to clear
+local function pic(p, px, py, s, same)
+  if nPics >= MAX_PICS then return end
+  nPics = nPics + 1
+  local tx = byPic[p]
+  if not tx then
+    tx = table.remove(free) or canvas:CreateTexture(nil, "BORDER")
+    byPic[p] = tx
+    tx._s, tx._same = nil, nil
+    tx:SetTexture(p.f, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+  end
+  tx._used = true
+  if tx._s ~= s then
+    local w, h = p.w / s, p.h / s
+    local ca, sa = math.cos(p.a), math.sin(p.a)
+    local bw, bh = w * math.abs(ca) + h * math.abs(sa), w * math.abs(sa) + h * math.abs(ca)
+    tx:SetSize(math.max(1, bw), math.max(1, bh))
+    -- (a box corner (ex right, ny up, px from the middle) -> into the picture's own axes -> u, v (v down))
+    local function uv(ex, ny)
+      local lu, lv = ex * ca + ny * sa, -ex * sa + ny * ca
+      return lu / w + 0.5, 0.5 - lv / h
+    end
+    local ulx, uly = uv(-bw / 2, bh / 2)
+    local llx, lly = uv(-bw / 2, -bh / 2)
+    local urx, ury = uv(bw / 2, bh / 2)
+    local lrx, lry = uv(bw / 2, -bh / 2)
+    tx:SetTexCoord(ulx, uly, llx, lly, urx, ury, lrx, lry)
+    tx._s = s
+  end
+  if tx._same ~= same then
+    if tx.SetDrawLayer then tx:SetDrawLayer("BORDER", same and 3 or 0) end
+    if tx.SetDesaturated then tx:SetDesaturated(not same) end
+    tx:SetVertexColor(same and 1 or 0.6, same and 1 or 0.6, same and 1 or 0.7, same and 1 or 0.4)
+    tx._same = same
+  end
+  tx:ClearAllPoints()
+  tx:SetPoint("CENTER", canvas, "CENTER", px, py)
+  tx:Show()
+end
+-- the rooms in view; your floor (where you're taken to be) first - bright and on top
+local function drawRooms(S, ez)
+  local R = DG.Rooms and DG.Rooms(S.inst)
+  if not R then return false end
+  local s = scale()
+  for pass = 1, 2 do
+    for _, g in ipairs(R.groups) do
+      local same = not ez or (ez >= g.z0 - 4 and ez <= g.z1 + 2)
+      if (pass == 1) == same then
+        for _, p in ipairs(g.pics) do
+          local px, py = toPx(p.x, p.y)
+          if inView(px, py, math.max(p.w, p.h) / s) then pic(p, px, py, s, same) end
+        end
+      end
+    end
+  end
+  return true
+end
+-- the walking map's cells a room picture covers (its edges aren't drawn there: the picture shows the walls)
+local function covered(inst)
+  local R = DG.Rooms and DG.Rooms(inst)
+  local out = {}
+  if not R then return out end
+  for _, g in ipairs(R.groups) do
+    for cx = math.floor(g.x0 / CELL), math.floor(g.x1 / CELL) do
+      for cy = math.floor(g.y0 / CELL), math.floor(g.y1 / CELL) do
+        local k = cx * 100000 + cy
+        if not out[k] then
+          local x, y = (cx + 0.5) * CELL, (cy + 0.5) * CELL
+          for _, p in ipairs(g.pics) do
+            local dx, dy = x - p.x, y - p.y
+            local ca, sa = math.cos(p.a), math.sin(p.a)
+            local e, n = -dy, dx
+            local u, v = e * ca + n * sa, -e * sa + n * ca
+            if math.abs(u) <= p.w / 2 and math.abs(v) <= p.h / 2 then out[k] = true; break end
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+
 function DM.Draw()
   if not (f and f:IsShown()) then return end
   local S = DG.State()
-  nLines = 0
+  nLines, nPics = 0, 0
   for _, m in pairs(marks) do m.used = nil end
   if not S then
     f.foot:SetText("Not in a dungeon.")
@@ -97,6 +185,7 @@ function DM.Draw()
           l[#l + 1] = k
         end
         edges.grid = grid
+        edges.cover = covered(S.inst)
       end
       outlines[S.inst] = edges
       if edges and not c then
@@ -108,14 +197,17 @@ function DM.Draw()
     c = c or (edges and edges.mid)
     if c then view.cx, view.cy = c.x, c.y end
     local ez = e and e.z
-    -- the place's edges: your level bright, the ones above and below faint
+    -- the rooms, as the game's minimap draws them
+    local hasRooms = drawRooms(S, ez)
+    -- the place's edges: your level bright, the ones above and below faint (not where a room picture shows it)
     if edges and edges.grid then
       -- (the cells the view covers: half its size in yards each way from the middle, and the pan)
       local x0, y0 = toWorld(0, 0)
       local half = (math.max(W, H) / 2 + 30) * scale()
       for cx = math.floor((x0 - half) / CELL), math.floor((x0 + half) / CELL) do
         for cy = math.floor((y0 - half) / CELL), math.floor((y0 + half) / CELL) do
-          for _, k in ipairs(edges.grid[cx * 100000 + cy] or {}) do
+          local cell = cx * 100000 + cy
+          for _, k in ipairs((not (edges.cover and edges.cover[cell])) and edges.grid[cell] or {}) do
             if nLines >= MAX_LINES then break end
             local ed = edges[k]
             local x1, y1 = toPx(ed[1], ed[2])
@@ -128,7 +220,7 @@ function DM.Draw()
           end
         end
       end
-    elseif edges == false or not (Mh and Mh.Has and Mh.Has(S.inst)) then
+    elseif not hasRooms and (edges == false or not (Mh and Mh.Has and Mh.Has(S.inst))) then
       f.foot:SetText("No walking map for this place.")
     end
     -- the bosses and named elites (ForeverDB: rank 3, or an elite with one spawn) - landmarks to say "I'm here" by
@@ -171,12 +263,19 @@ function DM.Draw()
       mark("ring", I.MEDIA .. "qg_ring_soft", rpx, px, py, 0.3, 0.8, 1, 0.5)
       mark("you", I.MEDIA .. "disc", 10, px, py, 0.3, 0.85, 1, 1)
       local a = S.anchor
-      f.foot:SetText(string.format("Last known: %s - %.0f yd moved since (within ~%.0f yd)\nRight-click where you are to set it.", tostring(a and a.why or "?"), S.moved or 0, e.r or 0))
+      local room = DG.RoomAt and DG.RoomAt(S.inst, e.x, e.y, e.z)
+      f.foot:SetText(string.format("%sLast known: %s - %.0f yd moved since (within ~%.0f yd)", room and room.name and ("In " .. room.name .. ". ") or "",
+        tostring(a and a.why or "?"), S.moved or 0, e.r or 0) .. "\nPicked up as you go; right-click to correct it.")
     elseif S then
-      f.foot:SetText("Where you are isn't known yet: right-click on the map where you are.")
+      f.foot:SetText("Where you are isn't known yet - it's picked up as you go (a room, a boss, someone you pass).\nOr right-click on the map where you are.")
     end
+    if f.title and f.title.SetText and S.name then f.title:SetText(S.name) end
   end
   for k = nLines + 1, #lines do lines[k]:Hide() end
+  for p, tx in pairs(byPic) do
+    if tx._used then tx._used = nil
+    else tx:Hide(); byPic[p] = nil; free[#free + 1] = tx end
+  end
   for _, m in pairs(marks) do if not m.used then m:Hide(); m.label:Hide() end end
 end
 
@@ -189,8 +288,8 @@ local function build()
   canvas:SetPoint("TOP", 0, -32)
   if canvas.SetClipsChildren then canvas:SetClipsChildren(true) end
   local bg = canvas:CreateTexture(nil, "BACKGROUND")
-  bg:SetAllPoints(); bg:SetColorTexture(0, 0, 0, 0.45)
-  lines, nLines, marks = {}, 0, {}
+  bg:SetAllPoints(); bg:SetColorTexture(0.05, 0.04, 0.03, 0.88)
+  lines, nLines, marks, nPics = {}, 0, {}, 0
   f.foot = T.Text(f, 10, T.c.dim)
   f.foot:SetPoint("TOPLEFT", canvas, "BOTTOMLEFT", 2, -6)
   f.foot:SetPoint("RIGHT", canvas, "RIGHT", 0, 0)

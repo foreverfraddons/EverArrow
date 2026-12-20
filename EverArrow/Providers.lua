@@ -243,6 +243,19 @@ function I:ClearTarget(source, now)
   return true
 end
 function I:GetTarget() return current end
+-- (Dungeon.lua: what would lead if `source` had nothing - the quest objectives inside a dungeon step aside for a
+-- target that is in the dungeon too, or one that comes first anyway)
+function I:BestTargetExcept(source)
+  local best
+  for s, t in pairs(targets) do
+    if s ~= source and not t.done then
+      if not best or prio(t) > prio(best) or (prio(t) == prio(best) and t.seq > best.seq) then best = t end
+    end
+  end
+  return best
+end
+function I:TargetPriority(t) return type(t) == "table" and prio(t) or 0 end
+function I:TargetOf(source) return targets[tostring(source)] end
 -- what the target being led to says about itself (Questicus hands its step: number, kind, quests,
 -- objectives, why) -> { step, kind, title, text, quests = { names }, objectives = { lines }, why = { lines } }
 function I:TargetInfo()
