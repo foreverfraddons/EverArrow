@@ -120,7 +120,10 @@ DG.Index = index
 local function save()
   if not I.char then return end
   if not S then I.char.dgState = nil; return end
-  I.char.dgState = { inst = S.inst, anchor = S.anchor, moved = S.moved, at = time and time() or 0 }
+  -- (followed by a ping: where you are now, not where it began)
+  local a, p = S.anchor, I.Ping and I.Ping.At()
+  if a and p then a = { x = p.x, y = p.y, z = p.z or a.z, r = p.r, why = a.why, t = a.t } end
+  I.char.dgState = { inst = S.inst, anchor = a, moved = S.moved, at = time and time() or 0 }
 end
 
 local function spawnZ(x, y)
@@ -129,6 +132,12 @@ end
 -- r: yards it may be off; why: what told it
 function DG.SetAnchor(x, y, z, r, why)
   if not S then return false end
+  -- (followed by a minimap ping: a landmark that agrees changes nothing but its name - Ping.lua)
+  if I.Ping and I.Ping.Keep(x, y, z or spawnZ(x, y), r, why) then
+    if S.anchor then S.anchor.why = why end
+    I:Fire("IN_DUNGEON", S.anchor)
+    return true
+  end
   S.anchor = { x = x, y = y, z = z or spawnZ(x, y), r = r or 10, why = why, t = now() }
   S.moved = 0
   S.route, S.routeKey = nil, nil
@@ -233,7 +242,28 @@ function DG.Estimate()
   if not (S and S.anchor) then return nil end
   local route = DG.Route()
   local a = S.anchor
+  -- (followed by a minimap ping - Ping.lua: where you really are, and the leg of the way that is on)
+  local p = I.Ping and I.Ping.At()
+  if p then
+    local _, k = DG.OffRoute(p.x, p.y)
+    return { x = p.x, y = p.y, z = p.z or a.z, r = p.r, k = k or 1, onRoute = route ~= nil, live = true }
+  end
   return { x = a.x, y = a.y, z = a.z, r = a.r + (S.moved or 0), k = 1, onRoute = route ~= nil }
+end
+-- how far a spot is off the way, and the leg of it nearest -> yards, leg (nil: no way)
+function DG.OffRoute(x, y)
+  local r = S and S.route
+  if not r then return nil end
+  local bd, bk
+  for k = 1, #r - 1 do
+    local a, b = r[k], r[k + 1]
+    local dx, dy = b.x - a.x, b.y - a.y
+    local l2 = dx * dx + dy * dy
+    local u = l2 > 0 and math.max(0, math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2)) or 0
+    local d = math.sqrt((x - a.x - dx * u) ^ 2 + (y - a.y - dy * u) ^ 2)
+    if not bd or d < bd then bd, bk = d, k end
+  end
+  return bd, bk
 end
 
 -- ------------------------------------------------------------------ the way in words
@@ -291,6 +321,7 @@ function DG.Where()
   if not S then return nil end
   local sub = S.sub
   if type(sub) == "string" and sub ~= "" and sub ~= S.name then return "You're in " .. sub, sub end
+  if I.Ping and I.Ping.At() then return "The map is following you", nil end
   local why = S.anchor and S.anchor.why
   if type(why) ~= "string" then return nil end
   local far = (S.moved or 0) >= 40
@@ -569,7 +600,7 @@ local function roomName(why)
         local k = S.lastNamed .. ">" .. sub
         d.go[k] = (d.go[k] or 0) + 1
       end
-      if not S.doorDone and S.anchor and S.anchor.why == "came in at the door" and (S.moved or 0) < 40 then
+      if not S.doorDone and not (I.Ping and I.Ping.At()) and S.anchor and S.anchor.why == "came in at the door" and (S.moved or 0) < 40 then
         S.doorDone = true
         d.door[sub] = (d.door[sub] or 0) + 1
       end

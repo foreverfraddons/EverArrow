@@ -826,7 +826,10 @@ I:On("PLAYER_DEAD", function()
     local okS, st = pcall(I.Dungeon.State)
     local a = okS and type(st) == "table" and st.inst == deathInst and st.anchor or nil
     -- (walked far since that spot: it says little - the door you came in by then, when that's known)
-    local far = okS and type(st) == "table" and (tonumber(st.moved) or 0) >= 200 and I.CameInBy and I.CameInBy(deathInst)
+    -- (followed by a minimap ping: where you really died - Ping.lua)
+    local p = okS and type(st) == "table" and st.inst == deathInst and I.Ping and I.Ping.At() or nil
+    if p then a = { x = p.x, y = p.y, why = "followed" } end
+    local far = not p and okS and type(st) == "table" and (tonumber(st.moved) or 0) >= 200 and I.CameInBy and I.CameInBy(deathInst)
     if type(a) == "table" and a.x and a.y and not far then deathInside = { x = a.x, y = a.y, why = a.why } end
   end
   keepDeath()

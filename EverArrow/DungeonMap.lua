@@ -28,6 +28,7 @@ local SIDE = 216                             -- the side panel's width
 -- the minimap's width in yards (the game's zoom steps, indoors and out)
 local MINI_YARDS = { [0] = 300, 240, 180, 120, 80, 50 }
 local MINI_YARDS_OUT = { [0] = 466.67, 400, 333.33, 266.67, 200, 133.33 }
+local MINI_STEPS = 12                         -- yd walked since, not followed
 local MINI_KNOWN = 40                         -- yd: markers over the minimap only while you're known this closely
 local DISC, DIAMOND = I.MEDIA .. "disc", I.MEDIA .. "wp_diamond"
 local ARROW_TEX = "Interface\\Buttons\\UI-MicroStream-Yellow"   -- (points down; turned half round for up)
@@ -740,7 +741,7 @@ function draw(V)
       z = okZ and tonumber(z) or 0
       local okI, indoors = pcall(IsIndoors)
       local out = okI and indoors == false
-      V.yards = ((out and MINI_YARDS_OUT or MINI_YARDS)[z] or 180) / math.max(50, V.w)
+      V.yards = (I.Ping and 2 * I.Ping.Radius() or (out and MINI_YARDS_OUT or MINI_YARDS)[z] or 180) / math.max(50, V.w)
     elseif V.follow and e then
       V.cx, V.cy = e.x, e.y
       V.fitted = nil
@@ -1194,7 +1195,10 @@ function DM.SyncMini()
   V.bg:SetShown(V.full)
   local e = DG.State() and DG.Estimate()
   -- (markers only: while where you are is known closely - else they'd sit in the wrong place on the real minimap)
-  local known = V.full or (e and (e.r or 1e9) <= MINI_KNOWN)
+  -- (user 2026-12-22: "Routes in dungeons should stay in a fixed location on the minimap": followed by a ping they do -
+  -- Ping.lua. Not followed, the minimap moves on under them as you walk: only shown until you've gone a few steps)
+  local S = DG.State()
+  local known = V.full or (e and (e.live and e.r <= 60 or ((e.r or 1e9) <= MINI_KNOWN and (S.moved or 0) < MINI_STEPS)))
   if DG.State() and miniOn() and Minimap:IsVisible() and known then
     if not V.frame:IsShown() then V.frame:Show() end
     draw(V)
@@ -1259,7 +1263,7 @@ function DM.Frame() local V = DM.Main(); return V and (V.win or V.frame) end
 
 -- ------------------------------------------------------------------ keeping them up to date (4 a second)
 local ticker = CreateFrame("Frame")
-local acc = 0
+local acc, miniAcc = 0, 0
 ticker:SetScript("OnUpdate", function(_, el)
   local dragging
   for _, V in pairs(views) do
@@ -1276,6 +1280,13 @@ ticker:SetScript("OnUpdate", function(_, el)
     end
   end
   acc = acc + el
+  -- (followed: the minimap's drawing keeps up with the minimap itself, 25 times a second)
+  miniAcc = miniAcc + el
+  if miniAcc >= 0.04 then
+    miniAcc = 0
+    local V = views.mini
+    if V and V.frame:IsShown() and I.Ping and I.Ping.At() then pcall(DM.SyncMini) end
+  end
   if acc < (dragging and 0.03 or 0.25) then return end
   acc = 0
   if not DG.State() then
