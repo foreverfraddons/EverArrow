@@ -678,7 +678,18 @@ end)
 -- While you're a ghost EverArrow leads you back to your body itself - before any guide's step, and walking only
 -- (a ghost can't take a flight, a boat or the hearth). Ticket T-0030: "arrow doesn't lead to corpse when dead it
 -- sends you to the next quest objective" - it only came from Questicus' hand-over, and through the trip planner.
-local deathAt, deathInst, deathInside   -- where you died; the instance it was in (map id), if one; where in it
+local deathAt, deathInst                 -- where you died; the instance it was in (map id), if one
+local deathInside                        -- where in it you were last placed ({ x, y, why }), for the door back
+-- (kept across a /reload or a crash while you're a ghost)
+local function keepDeath()
+  if I.char then I.char.death = deathInst and { inst = deathInst, x = deathInside and deathInside.x, y = deathInside and deathInside.y, why = deathInside and deathInside.why, at = time and time() or 0 } or nil end
+end
+local function backDeath()
+  local k = I.char and I.char.death
+  if deathInst or type(k) ~= "table" then return end
+  if (time and time() or 0) - (k.at or 0) > 21600 then I.char.death = nil return end
+  deathInst, deathInside = k.inst, k.x and { x = k.x, y = k.y, why = k.why } or nil
+end
 local function UnitIsDeadOrGhost_safe()
   local ok, d = pcall(UnitIsDeadOrGhost, "player")
   return ok and d == true
@@ -689,6 +700,7 @@ local function ghost()
 end
 function P.CorpseSpot()
   if not ghost() then return nil end
+  backDeath()
   -- (died inside an instance, released outside: its entrance - a ghost reaching it comes back to life inside.
   -- User 2026-12-19: "Workout dungeon entrances for death runs")
   if deathInst then
@@ -697,7 +709,7 @@ function P.CorpseSpot()
     if not (here and here.i == deathInst) then
       -- (r85: a dungeon with more doors - the one for the part you died in: user 2026-12-22)
       local e = I.Entrance and I.Entrance(deathInst, here, deathInside)
-      if e then return { i = e.i, x = e.x, y = e.y, title = "Your corpse - " .. e.name .. " entrance" } end
+      if e then return { i = e.i, x = e.x, y = e.y, title = "Your corpse - " .. e.name .. (I.DOORS and I.DOORS[deathInst] and "" or " entrance") } end
     end
   end
   if C_DeathInfo and C_DeathInfo.GetCorpseMapPosition and C_Map and C_Map.GetBestMapForUnit then
@@ -741,7 +753,10 @@ local function corpse()
     end
   else
     if targets.corpse then I:ClearTarget("corpse", true) end
-    if not ghost() and not UnitIsDeadOrGhost_safe() then deathAt, deathInst, deathInside = nil, nil, nil end
+    if not ghost() and not UnitIsDeadOrGhost_safe() then
+      if deathInst or (I.char and I.char.death) then deathInst, deathInside = nil, nil; keepDeath() end
+      deathAt = nil
+    end
   end
 end
 P.Corpse = corpse
@@ -757,8 +772,11 @@ I:On("PLAYER_DEAD", function()
   if deathInst and I.Dungeon and I.Dungeon.State then
     local okS, st = pcall(I.Dungeon.State)
     local a = okS and type(st) == "table" and st.inst == deathInst and st.anchor or nil
-    if type(a) == "table" and a.x and a.y then deathInside = { x = a.x, y = a.y, why = a.why } end
+    -- (walked far since that spot: it says little - the door you came in by then, when that's known)
+    local far = okS and type(st) == "table" and (tonumber(st.moved) or 0) >= 200 and I.CameInBy and I.CameInBy(deathInst)
+    if type(a) == "table" and a.x and a.y and not far then deathInside = { x = a.x, y = a.y, why = a.why } end
   end
+  keepDeath()
 end)
 for _, ev in ipairs({ "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
   I:On(ev, function() I.After(0.5, corpse) end)

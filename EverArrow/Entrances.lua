@@ -50,17 +50,17 @@ I.ENTRANCES = {
 -- for routes. Same goes for when you die, should lead you to the correct entrance based on where you were when you
 -- died"). Each door: where it stands in the world (the game's AreaTrigger table, classic era) and where it puts you
 -- inside (`inx`, `iny`: the world database's areatrigger_teleport targets - AzerothCore's, GPL-2.0, as DG.ARRIVE).
---   [instance] = { { name, continent, x, y, z, inx, iny }, ... }
+--   [instance] = { { name, continent, x, y, z, inx, iny, inz }, ... }
 I.DOORS = {
-  [189] = { { "Graveyard", 0, 2924.4, -798.4, 161.6, 1688.99, 1053.48 }, { "Cathedral", 0, 2925.2, -820.5, 161.6, 855.68, 1321.50 },
-            { "Armory", 0, 2878.0, -839.3, 163.0, 1610.83, -323.43 }, { "Library", 0, 2859.7, -824.9, 162.1, 255.35, -209.09 } },
-  [70]  = { { "Main entrance", 0, -6053.7, -2954.6, 213.7, -226.80, 49.09 }, { "Back door", 0, -6606.5, -3762.2, 266.9, -214.02, 383.61 } },
-  [90]  = { { "Front door", 0, -5161.3, 939.6, 258.3, -332.22, -2.28 }, { "Train Depot (back door)", 0, -4858.3, 785.0, 241.1, -736.51, 2.71 } },
-  [329] = { { "Main gate (Scarlet side)", 0, 3392.5, -3379.3, 143.0, 3395.09, -3380.25 }, { "Service entrance (Undead side)", 0, 3237.5, -4060.6, 112.0, 3593.15, -3646.56 } },
-  [349] = { { "Orange (Foulspore Cavern)", 1, -1484.1, 2617.6, 75.7, 1019.69, -458.31 }, { "Purple (The Wicked Grotto)", 1, -1182.0, 2861.9, 85.3, 752.91, -616.53 } },
-  [429] = { { "East wing - west door", 1, -3730.5, 934.0, 161.0, 44.45, -154.82 }, { "East wing - south door", 1, -3981.6, 771.2, 161.0, -201.11, -328.66 },
-            { "East wing - east door", 1, -4028.2, 124.0, 26.8, 9.31, -837.09 }, { "West wing - south door", 1, -3837.8, 1250.2, 160.2, -62.97, 159.87 },
-            { "West wing - north door", 1, -3742.0, 1249.2, 160.2, 31.56, 159.45 }, { "North wing", 1, -3520.6, 1068.7, 161.1, 255.25, -16.06 } },
+  [189] = { { "Graveyard", 0, 2924.4, -798.4, 161.6, 1688.99, 1053.48, 18.7 }, { "Cathedral", 0, 2925.2, -820.5, 161.6, 855.68, 1321.50, 18.7 },
+            { "Armory", 0, 2878.0, -839.3, 163.0, 1610.83, -323.43, 18.7 }, { "Library", 0, 2859.7, -824.9, 162.1, 255.35, -209.09, 18.7 } },
+  [70]  = { { "Main entrance", 0, -6053.7, -2954.6, 213.7, -226.80, 49.09, -46.0 }, { "Back door", 0, -6606.5, -3762.2, 266.9, -214.02, 383.61, -38.8 } },
+  [90]  = { { "Front door", 0, -5161.3, 939.6, 258.3, -332.22, -2.28, -150.9 }, { "Train Depot (back door)", 0, -4858.3, 785.0, 241.1, -736.51, 2.71, -250.0 } },
+  [329] = { { "Main gate (Scarlet side)", 0, 3392.5, -3379.3, 143.0, 3395.09, -3380.25, 142.7 }, { "Service entrance (Undead side)", 0, 3237.5, -4060.6, 112.0, 3593.15, -3646.56, 138.5 } },
+  [349] = { { "Orange (Foulspore Cavern)", 1, -1484.1, 2617.6, 75.7, 1019.69, -458.31, -43.4 }, { "Purple (The Wicked Grotto)", 1, -1182.0, 2861.9, 85.3, 752.91, -616.53, -33.1 } },
+  [429] = { { "East wing - west door", 1, -3730.5, 934.0, 161.0, 44.45, -154.82, -2.7 }, { "East wing - south door", 1, -3981.6, 771.2, 161.0, -201.11, -328.66, -2.7 },
+            { "East wing - east door", 1, -4028.2, 124.0, 26.8, 9.31, -837.09, -32.5 }, { "West wing - south door", 1, -3837.8, 1250.2, 160.2, -62.97, 159.87, -3.5 },
+            { "West wing - north door", 1, -3742.0, 1249.2, 160.2, 31.56, 159.45, -3.5 }, { "North wing", 1, -3520.6, 1068.7, 161.1, 255.25, -16.06, -2.6 } },
 }
 -- (Molten Core's own door - "The Molten Core Window Entrance", low in Blackrock Mountain - not Blackrock Spire's)
 I.ENTRANCES[409] = { name = "Molten Core", { 0, -7510.9, -1035.9 } }
@@ -71,7 +71,7 @@ function I.Doors(inst)
   local d = I.DOORS[inst]
   if d then
     local out = {}
-    for k, v in ipairs(d) do out[k] = { name = v[1], i = v[2], x = v[3], y = v[4], z = v[5], inx = v[6], iny = v[7], door = k } end
+    for k, v in ipairs(d) do out[k] = { name = v[1], i = v[2], x = v[3], y = v[4], z = v[5], inx = v[6], iny = v[7], inz = v[8], door = k } end
     return out
   end
   local e = I.ENTRANCES[inst]

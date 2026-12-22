@@ -1289,8 +1289,11 @@ path = function(inst, ax, ay, bx, by, opts)
   local function relax(id, u, k2, x1, y1, x2, y2, lk)
     if closed[id] then return end
     local mx, my = crossAt(fromx, fromy, x1, y1, x2, y2)
-    if lk or not (opts.wall and (opts.wall(fromx, fromy, mx, my) or opts.wall(mx, my, u.cx[k2], u.cy[k2]))) then
+    local hit = not lk and opts.wall and (opts.wall(fromx, fromy, mx, my) or opts.wall(mx, my, u.cx[k2], u.cy[k2]))
+    if not hit or opts.wallCost then
       local ng = gc + sqrt((mx - fromx) ^ 2 + (my - fromy) ^ 2) * ck
+      -- (a hand-drawn wall when they shut every way: passable, but dear - only the ones that must be are gone past)
+      if hit then ng = ng + opts.wallCost end
       -- (through a link: its length; you come out at its far end)
       if lk then ng = ng + lk[3] * cmin; mx, my = lk[4], lk[5] end
       if not g[id] or ng < g[id] then

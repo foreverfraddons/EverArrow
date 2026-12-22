@@ -679,21 +679,45 @@ local function meshPath(from, to, roads)
   -- (what the last search was given - /everarrow route shows it)
   N.last = { t = now, from = { x = from.x, y = from.y, fz = from.fz, z = from.z }, to = { x = to.x, y = to.y, fz = to.fz, z = to.z },
     az = az, bz = bz, aLoose = aLoose, bLoose = bLoose, followed = from.Ac and #from.Ac or nil, src = "mesh" }
-  local p, len, share = Mh.Path(inst, from.x, from.y, to.x, to.y, {
+  -- (hand-drawn walls are flat lines from before the walking map: with floors over floors one drawn for the level above
+  -- shut the only ramp down to Ragefire Chasm, and the old grid then led straight through the rock - user 2026-12-20:
+  -- "Still trying to take me through this wall instead of around and down inside that area". The walking map knows the
+  -- real walls: a drawn one turns the way, but when it leaves no way at all, the walking map's own is taken)
+  local walled = false
+  local o = {
     az = az, bz = bz, aLoose = aLoose, bLoose = bLoose, Ac = Ac,
     -- (one end below, the other not: that one is on the ground above, not on the level below)
     aAbove = (bLow and not az) and bz + 25 or topAbove,
     bAbove = (aLow and not bz) and az + 25 or nil,
     roads = roads,
-    wall = function(ax, ay, bx, by) return hitsWall(inst, ax, ay, bx, by) ~= nil end,
+    wall = function(ax, ay, bx, by)
+      if hitsWall(inst, ax, ay, bx, by) == nil then return false end
+      walled = true
+      return true
+    end,
     tick = tick,
-  })
+  }
+  local p, len, share = Mh.Path(inst, from.x, from.y, to.x, to.y, o)
+  local through = false
+  if not p and walled then
+    -- (a drawn wall costs 300 yd now, instead of being shut: only the one in the way is gone past, the rest still turn it)
+    o.wallCost = 300
+    p, len, share = Mh.Path(inst, from.x, from.y, to.x, to.y, o)
+    through = p ~= nil
+    if N.last then N.last.src = through and "mesh (past drawn walls)" or N.last.src end
+  end
   if N.last then N.last.found, N.last.len = p and #p or 0, len end
   if not p then
     meshFails[fk] = { t = GetTime and GetTime() or 0, from = { i = from.i, x = from.x, y = from.y } }
     return nil
   end
-  for _, q in ipairs(p) do q.i = inst end
+  local px, py = from.x, from.y
+  for _, q in ipairs(p) do
+    q.i = inst
+    -- (also where pulling the way straight took a corner over a drawn wall: it held you at that corner)
+    if hitsWall(inst, px, py, q.x, q.y) then q.pastWall = true end
+    px, py = q.x, q.y
+  end
   return p, len, share
 end
 N.MeshPath = meshPath
@@ -1969,8 +1993,10 @@ function N:Route(here, to)
     local keepZ = myZ and function(z) return math.abs(z - myZ) < 2.5 end or nil
     return Mh.Clear(here.i, here.x, here.y, n.x, n.y, keepZ, n.z)
   end
+  -- (a way that goes past drawn walls - they left no other: they don't hold its corners up either)
+  local function wallTo(q) return not q.pastWall and hitsWall(here.i, here.x, here.y, q.x, q.y) ~= nil end
   while p and #p > 1 and D.Dist(here, p[1]) < (meshed and 2.5 or reach) and onLevel(p[1]) and not atLift(p[1])
-    and not hitsWall(here.i, here.x, here.y, p[2].x, p[2].y) and walkable(p[2]) do
+    and not wallTo(p[2]) and walkable(p[2]) do
     table.remove(p, 1)
   end
   -- corners already behind you (the way was worked out a little way back - in the background, or before
@@ -2007,7 +2033,7 @@ function N:Route(here, to)
     for k = 2, math.min(#p, 7) do
       if atLift(p[k - 1]) or D.Dist(here, p[k]) > 150 then break end
       local c = p[k]
-      if Mh.Clear(here.i, here.x, here.y, c.x, c.y, keep, c.z) and not hitsWall(here.i, here.x, here.y, c.x, c.y) then far = k - 1 end
+      if Mh.Clear(here.i, here.x, here.y, c.x, c.y, keep, c.z) and not wallTo(c) then far = k - 1 end
     end
     for _ = 1, far do table.remove(p, 1) end
     local first = p[1]

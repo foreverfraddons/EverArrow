@@ -285,27 +285,52 @@ local function phrase(s)
   return "~" .. round5(s.d) .. " yd, then " .. s.turn .. h
 end
 -- what the arrow says inside a dungeon (nil: not in one)
+-- where you are, in plain words (r85, user 2026-12-22: "more user friendly and feel less like a dev tool"): the room the
+-- game names; else what you last did and where -> text, and the place alone ("the entrance", "Oggleflint")
+function DG.Where()
+  if not S then return nil end
+  local sub = S.sub
+  if type(sub) == "string" and sub ~= "" and sub ~= S.name then return "You're in " .. sub, sub end
+  local why = S.anchor and S.anchor.why
+  if type(why) ~= "string" then return nil end
+  local far = (S.moved or 0) >= 40
+  local function creature(key)
+    local kind, id = key:match("^([co])(%d+)$")
+    local rec = id and D.db and ((kind == "c" and D.db.npc or D.db.obj) or {})[tonumber(id)]
+    return rec and rec[1] or nil
+  end
+  if why == "came in at the door" then return far and "You came in at the entrance" or "You're at the entrance", "the entrance" end
+  local room = why:match("^in (.+)$") or why:match("^walked into (.+)$")
+  if room then return (far and "You were in " or "You're in ") .. room, room end
+  local who = why:match("^fighting (.+)$") or why:match("^at (.+)$") or why:match("^pointed at (.+)$") or why:match("^quest: (.+)$")
+    or why:match("^passed (.+)$") or why:match("^targeted (.+)$")
+  if not who then local key = why:match("^looted (.+)$"); who = key and (creature(key) or nil) end
+  if who then return (far and "Last seen near " or "You're near ") .. who, who end
+  return nil
+end
+
 function DG.ArrowText()
   if not S then return nil end
   local name = S.name or "this dungeon"
   if not S.anchor then
-    return name .. ": where you are isn't known yet\nit's picked up as you go - a room, a boss,\nsomeone you pass or talk to"
+    return name .. "\nFinding where you are -\nkeep going, it picks you up as you play"
   end
   if not target() then
     local t = I.GetTarget and I:GetTarget()
-    if t and t.pt then return name .. ":\nyour target is outside - leave the dungeon" end
+    if t and t.pt then return name .. "\nWhat you're after is outside:\nleave the dungeon" end
     return nil
   end
   local steps, total = DG.Steps()
   if not steps then return nil end
-  if total < 8 then return (S.moved or 0) >= 15 and "it was right by your last known spot - look around" or "about here - look around" end
+  if total < 8 then return (S.moved or 0) >= 15 and "It's close to where you last were -\nlook around" or "It's right here - look around" end
   local l1 = phrase(steps[1])
   local s2 = steps[2]
   local l2 = s2 and (s2.arrive and ("then ~" .. round5(s2.d) .. " yd to it")
     or ("after ~" .. round5(s2.d) .. " yd, " .. s2.turn .. ((s2.dz <= -4 and " and go down") or (s2.dz >= 4 and " and go up") or ""))) or nil
   -- (from the last confirmed spot: said so once you've moved off it)
-  local from = (S.moved or 0) >= 15 and string.format("from %s (%d yd walked since):\n", tostring(S.anchor.why or "the last known spot"), math.floor(S.moved + 0.5)) or ""
-  return from .. l1 .. (l2 and ("\n" .. l2) or "") .. "\n(" .. round5(total) .. " yd in all - not live inside)"
+  local _, place = DG.Where()
+  local from = (S.moved or 0) >= 15 and ("From " .. (place or "where you last were") .. ":\n") or ""
+  return from .. l1 .. (l2 and ("\n" .. l2) or "") .. "\n(" .. round5(total) .. " yd in all)"
 end
 
 -- ------------------------------------------------------------------ landmarks
@@ -436,7 +461,11 @@ function DG.Rooms(inst)
   local out = { groups = {}, byName = {} }
   local names = src.names or {}
   for _, g in ipairs(src) do
-    local r = { z0 = g[1], z1 = g[2], name = (g[3] or 0) > 0 and names[g[3]] or nil, pics = {} }
+    -- (+1000: an outdoor part - Stratholme's streets)
+    local ni = g[3] or 0
+    local outdoor = ni >= 1000
+    if outdoor then ni = ni - 1000 end
+    local r = { z0 = g[1], z1 = g[2], name = ni > 0 and names[ni] or nil, out = outdoor or nil, pics = {} }
     for j = 4, #g - 5, 6 do
       local p = { f = g[j], x = g[j + 1], y = g[j + 2], w = g[j + 3], h = g[j + 4], a = g[j + 5] }
       -- (the data's 3 decimals of a quarter turn: an exact quarter turn, so its corners sit on the picture's)
@@ -461,10 +490,15 @@ function DG.Rooms(inst)
     end
   end
   for name, n in pairs(out.byName) do
-    -- (a name over the whole place - "The Deadmines" on 25 rooms - says nothing about where in it you are)
+    -- (a name over the whole place - "The Deadmines" on 25 rooms - says nothing about where in it you are; a big one -
+    -- Stratholme's Gauntlet, 350 yd - says what it says: somewhere in it. r85: up to 420 yd, its margin its real half)
     local span = math.max(n.x1 - n.x0, n.y1 - n.y0)
-    n.r = math.min(60, math.max(8, span / 2))
-    n.useful = span <= 260
+    n.r = math.max(8, span / 2)
+    n.useful = span <= 420 and (#n.groups <= 3 or #n.groups <= #out.groups * 0.6)
+  end
+  out.ground, out.open = {}, src.open == true
+  for j = 1, #(src.ground or {}) - 2, 3 do
+    out.ground[#out.ground + 1] = { f = src.ground[j], x = src.ground[j + 1], y = src.ground[j + 2], w = 1600 / 3, h = 1600 / 3, a = 0 }
   end
   rooms[inst] = out
   return out
@@ -686,7 +720,69 @@ if GameTooltip and GameTooltip.HookScript then
 end
 
 -- the way in: the door you came through
-local function arrival(inst)
+-- (r85, user 2026-12-22: "when dead should point to right entrance if dungeon has more then one entrance") The spot you
+-- stood at outside just before the loading screen is the door you came in by - whichever of several, and for dungeons
+-- nobody has listed: you're placed at that door inside, and it's shared (EverArrowCollect.dg doors). (The death run's own
+-- memory of the door is Entrances.lua's: I.CameInBy.)
+-- Not when it's far from every known door of that dungeon: a summon or a teleport put you inside.
+local lastOut                                   -- { i, x, y, t } outside, looked at twice a second
+local outFrame, outAcc = CreateFrame("Frame"), 0
+local function lookOut()
+  local ok, h = pcall(D.PlayerPos, D)
+  if ok and type(h) == "table" and type(h.x) == "number" and type(h.y) == "number" then
+    lastOut = { i = h.i, x = h.x, y = h.y, t = now() }
+  end
+end
+outFrame:SetScript("OnUpdate", function(_, el)
+  outAcc = outAcc + el
+  if outAcc < 0.5 then return end
+  outAcc = 0
+  if S then return end
+  local okI, inside = pcall(IsInInstance)
+  if okI and not plain(inside) then lookOut() end
+end)
+-- the door just come in by -> { i, x, y, name (nil: not one of several), inside = { x, y, z } } or nil
+local function cameBy(inst)
+  local o = lastOut
+  if not o or now() - o.t > 180 then return nil end
+  local best, bd
+  local doors = I.DOORS and I.DOORS[inst] and I.Doors and I.Doors(inst) or {}
+  for _, d in ipairs(doors) do
+    if d.i == o.i then
+      local dd = math.sqrt((d.x - o.x) ^ 2 + (d.y - o.y) ^ 2)
+      if not bd or dd < bd then best, bd = d, dd end
+    end
+  end
+  if best then
+    -- (far from all of them: summoned in)
+    if bd > 80 then return nil end
+    return { i = best.i, x = best.x, y = best.y, name = best.name, inside = best.inx and { best.inx, best.iny, best.inz } or nil }
+  end
+  local e = I.Entrance and I.Entrance(inst, o)
+  -- (nothing listed to compare with: can't tell a door from a summoning)
+  if not e then return nil end
+  if e.i ~= o.i or math.sqrt((e.x - o.x) ^ 2 + (e.y - o.y) ^ 2) > 200 then return nil end
+  return { i = o.i, x = o.x, y = o.y }
+end
+DG.CameBy = cameBy
+local function keepDoor(inst)
+  local d = cameBy(inst)
+  -- (a dungeon nobody has listed a door for: where you stood is kept too, marked "?" - it may have been a summoning)
+  local guess = not d and lastOut and now() - lastOut.t <= 180 and I.Doors and not I.Doors(inst) and lastOut or nil
+  if d or guess then
+    local L = learnRoot()
+    if L then
+      local q = d or guess
+      L.doors = type(L.doors) == "table" and L.doors or {}
+      local k = (d and "" or "?") .. string.format("%d:%d:%d", q.i, math.floor(q.x / 5 + 0.5) * 5, math.floor(q.y / 5 + 0.5) * 5)
+      L.doors[k] = (L.doors[k] or 0) + 1
+    end
+  end
+  return d
+end
+
+local function arrival(inst, by)
+  if by and by.inside then return by.inside end
   local list = DG.ARRIVE[inst]
   if not list then return nil end
   local ways = {}
@@ -756,7 +852,7 @@ local function enter(isLogin, isReload)
     and nowT - (saved.at or 0) < 1800 then
     S.anchor, S.moved = saved.anchor, tonumber(saved.moved) or 0
   elseif not (isLogin or isReload) then
-    local a = arrival(inst)
+    local a = arrival(inst, keepDoor(inst))
     if a then note("came in at the door"); DG.SetAnchor(a[1], a[2], a[3], 6, "came in at the door") end
   end
   save()
@@ -770,17 +866,30 @@ I:On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
 end)
 
 -- a boss fight starting / ending (encounter events give the boss's name)
-local function boss(_, name)
-  if not S then return end
-  if secret(name) then sig("encounter: name hidden") return end
+-- (its name as Bosses.lua has it: by the encounter's id - the event's own name is in the player's language)
+local function encounter(id, name)
+  if DG.Bosses then DG.Bosses() end
+  id = tonumber(plain(id) or nil)
+  local known = id and DG.EncounterName and DG.EncounterName(id)
+  if known then return known end
   name = plain(name)
-  sig("encounter", name)
-  if type(name) == "string" then landmark(name, { "c" }, 25, "fighting") end
+  return type(name) == "string" and name or nil
 end
-I:On("ENCOUNTER_START", function(id, name) boss(id, name); local n = plain(name); if type(n) == "string" and DG.Alive then DG.Alive(n) end end)
-I:On("BOSS_KILL", function(id, name) boss(id, name); if DG.Killed then DG.Killed(plain(name)) end end)
+local function boss(id, name)
+  if not S then return end
+  local n = encounter(id, name)
+  if not n then sig("encounter: name hidden") return end
+  sig("encounter", n)
+  -- (where it stands: its own creature's spawn - Balnazzar is fought as Dathrohan)
+  local b = DG.BossNamed and DG.BossNamed(n)
+  local list = b and b.key and index(S.inst).keys[b.key]
+  if list and #list > 0 then sure(list, 25, "fighting " .. n, "n:" .. n) else landmark(n, { "c" }, 25, "fighting") end
+end
+I:On("ENCOUNTER_START", function(id, name) if not S then return end; boss(id, name); local n = encounter(id, name); if n and DG.Alive then DG.Alive(n) end end)
+I:On("BOSS_KILL", function(id, name) if not S then return end; boss(id, name); if DG.Killed then DG.Killed(encounter(id, name)) end end)
 I:On("ENCOUNTER_END", function(id, name, _, _, ok)
-  if plain(ok) == 1 or plain(ok) == true then boss(id, name); if DG.Killed then DG.Killed(plain(name)) end end
+  if not S then return end
+  if plain(ok) == 1 or plain(ok) == true then boss(id, name); if DG.Killed then DG.Killed(encounter(id, name)) end end
 end)
 
 -- ------------------------------------------------------------------ the bosses of this run (r81)
@@ -790,33 +899,87 @@ end)
 -- is forbidden to addons on this client, T-0022), their best loot.
 -- A run's kills are kept through a /reload, a corpse run, leaving and coming back (2 hours) - until the game says the
 -- instance was reset (its own "<name> has been reset." message), or /everarrow dungeon reset.
-local bossCache = {}
+local bossCache, rareCache = {}, {}
+local encName = {}                              -- [encounter id] = the boss's name (Bosses.lua)
+-- (r85: the game's own list of each dungeon's bosses, in their order - Bosses.lua; before, a guess from elites with one
+-- spawn listed quest givers and left out summoned bosses) -> { name, id, x, y (nil: where isn't known), order, approx }
 function DG.Bosses()
   if not S then return {} end
   if bossCache[S.inst] then return bossCache[S.inst] end
   local out = {}
   local ix = index(S.inst)
   local db = D.db
-  if not (db and db.npc) then return out end
-  for name, list in pairs(ix.c) do
-    local p = list[1]
-    local id = p and tonumber(p.key:sub(2))
-    local rec = id and db.npc[id]
-    if rec and (rec[5] == 3 or ((rec[5] or 0) >= 1 and #list == 1)) then
-      out[#out + 1] = { name = name, id = id, key = p.key, x = p.x, y = p.y, rank = rec[5] }
+  local src = I.DBOSSES and I.DBOSSES[S.inst]
+  if src then
+    for k, b in ipairs(src) do
+      local r = { name = b[1], id = b[2] ~= 0 and b[2] or nil, key = b[2] ~= 0 and ("c" .. b[2]) or nil, rank = 3, order = k }
+      for j = 3, #b do encName[b[j]] = b[1] end
+      local list = r.key and ix.keys[r.key]
+      if list and list[1] then r.x, r.y, r.spots = list[1].x, list[1].y, #list end
+      out[#out + 1] = r
     end
+  elseif db and db.npc then
+    for name, list in pairs(ix.c) do
+      local p = list[1]
+      local id = p and tonumber(p.key:sub(2))
+      local rec = id and db.npc[id]
+      if rec and rec[5] == 3 then out[#out + 1] = { name = name, id = id, key = p.key, x = p.x, y = p.y, spots = #list, rank = 3 } end
+    end
+    table.sort(out, function(x, y) return x.name < y.name end)
+    while #out > 40 do table.remove(out) end
   end
-  -- (bosses first, then by name; at most 40 - the same ones every time)
-  table.sort(out, function(a, b)
-    if (a.rank == 3) ~= (b.rank == 3) then return a.rank == 3 end
-    return a.name < b.name
-  end)
-  while #out > 40 do table.remove(out) end
   bossCache[S.inst] = out
   return out
 end
+-- a boss nobody has recorded a spot for (summoned: Ramstein, Timmy): the named room its fight was seen in (the
+-- collector's own notes) - somewhere in there
+function DG.BossSpot(b)
+  if b.x then return b.x, b.y, false end
+  local d = S and EverArrowCollect and type(EverArrowCollect.dg) == "table" and EverArrowCollect.dg[S.inst]
+  local R = S and DG.Rooms(S.inst)
+  if not (R and type(d) == "table" and type(d.at) == "table") then return nil end
+  local best, bn
+  for room, seen in pairs(d.at) do
+    local c = type(seen) == "table" and tonumber(seen["n:" .. b.name])
+    local n = R.byName[room]
+    if c and n and n.useful and (not bn or c > bn or (c == bn and room < best)) then best, bn = room, c end
+  end
+  if not best then return nil end
+  local n = R.byName[best]
+  return (n.x0 + n.x1) / 2, (n.y0 + n.y1) / 2, best
+end
 local bossByName = function(name)
   for _, b in ipairs(DG.Bosses()) do if b.name == name then return b end end
+end
+DG.BossNamed = bossByName
+function DG.EncounterName(id) return encName[id] end
+-- the other named ones worth a look: rares, and elites with one spot that drop something rare (not quest givers)
+local function candidates()
+  local out, isBoss = {}, {}
+  for _, b in ipairs(DG.Bosses()) do isBoss[b.name] = true; if b.id then isBoss[b.id] = true end end
+  local db = D.db
+  for name, list in pairs(index(S.inst).c) do
+    local id = list[1] and tonumber(list[1].key:sub(2))
+    local rec = id and db and db.npc and db.npc[id]
+    local rk = rec and tonumber(rec[5]) or 0
+    if rec and not isBoss[name] and not isBoss[id] and (rk == 2 or rk == 4 or (rk >= 1 and #list == 1)) then
+      out[#out + 1] = { name = name, id = id, key = list[1].key, x = list[1].x, y = list[1].y, spots = #list, rank = rk, rare = true }
+    end
+  end
+  return out
+end
+function DG.Rares()
+  if not S then return {} end
+  if rareCache[S.inst] then return rareCache[S.inst] end
+  local out = {}
+  for _, r in ipairs(candidates()) do
+    local best = DG.Loot(r.id)[1]
+    if r.rank == 2 or r.rank == 4 or (best and best.q >= 3) then out[#out + 1] = r end
+  end
+  table.sort(out, function(a, b) return a.name < b.name end)
+  while #out > 25 do table.remove(out) end
+  rareCache[S.inst] = out
+  return out
 end
 -- (r84, user 2026-12-19: "Need to work on detecting reset dungeons better") What says a run is the same one, saved
 -- with its kills: who you're grouped with (a copy of a dungeon belongs to a group - a group with none of the same
@@ -922,7 +1085,11 @@ function DG.Killed(name)
   if not (S and type(name) == "string" and name ~= "") then return end
   S.dead = S.dead or {}
   if S.dead[name] then return end
-  if not bossByName(name) then return end
+  if not bossByName(name) then
+    local rare
+    for _, r in ipairs(DG.Rares()) do if r.name == name then rare = true; break end end
+    if not rare then return end
+  end
   S.dead[name] = true
   note("killed " .. name)
   deadSave()
@@ -1006,7 +1173,8 @@ function DG.Loot(npcId)
   if not c then
     c = {}
     local want = {}
-    for _, b in ipairs(DG.Bosses()) do want[b.id] = true; c[b.id] = {} end
+    for _, b in ipairs(DG.Bosses()) do if b.id then want[b.id] = true; c[b.id] = {} end end
+    for _, b in ipairs(candidates()) do want[b.id] = true; c[b.id] = c[b.id] or {} end
     local db = D.db
     for item, list in pairs(db and db.drop or {}) do
       for j = 1, #list - 1, 2 do
@@ -1064,18 +1232,60 @@ function DG.Edges(inst)
   return o or nil
 end
 function DG.ForgetEdges() wipe(edgeCache); wipe(transCache); wipe(levelCache) end
+-- (r85: only where rooms lie over each other - a long slope isn't floors: two rooms' pictures overlapping by a third
+-- of the smaller, 10 yd or more apart in height; the floors 15 yd or more apart)
+local function stackedOver(a, b)
+  if a.out or b.out or math.abs(a.z0 - b.z0) < 10 then return false end
+  local over, small = 0, math.huge
+  for _, p in ipairs(a.pics) do
+    for _, q in ipairs(b.pics) do
+      local hp, hq = math.max(p.w, p.h) / 2, math.max(q.w, q.h) / 2
+      local ox = math.min(p.x + hp, q.x + hq) - math.max(p.x - hp, q.x - hq)
+      local oy = math.min(p.y + hp, q.y + hq) - math.max(p.y - hp, q.y - hq)
+      if ox > 0 and oy > 0 then over = over + ox * oy end
+    end
+  end
+  small = math.min((a.x1 - a.x0) * (a.y1 - a.y0), (b.x1 - b.x0) * (b.y1 - b.y0))
+  return over > 0.35 * small
+end
+DG.StackedOver = stackedOver
 function DG.Levels(inst)
   if levelCache[inst] then return levelCache[inst] end
   local R = DG.Rooms(inst)
-  local zs = {}
-  for _, g in ipairs(R and R.groups or {}) do zs[#zs + 1] = g.z0 end
+  local G = R and R.groups or {}
+  local zs, st = {}, {}
+  for i = 1, #G do
+    for j = i + 1, #G do
+      if not (st[i] and st[j]) and G[i].x0 < G[j].x1 and G[i].x1 > G[j].x0 and G[i].y0 < G[j].y1 and G[i].y1 > G[j].y0
+        and stackedOver(G[i], G[j]) then st[i], st[j] = true, true end
+    end
+  end
+  local over, all = 0, 0
+  for i, g in ipairs(G) do
+    local a = (g.x1 - g.x0) * (g.y1 - g.y0)
+    all = all + a
+    if st[i] then over = over + a end
+  end
+  -- (a cellar or two under a whole city are no floors: Stratholme)
+  if over > 0.1 * all then
+    for i in pairs(st) do zs[#zs + 1] = G[i].z0 end
+  end
   table.sort(zs)
   local out = {}
   for _, z in ipairs(zs) do
-    if #out == 0 or z - out[#out] >= 8 then out[#out + 1] = z end
+    if #out == 0 or z - out[#out] >= 15 then out[#out + 1] = z end
   end
+  if #out < 2 then out = {} end
   levelCache[inst] = out
   return out
+end
+-- which of them height z is on (1 = the lowest)
+function DG.LevelAt(inst, z)
+  local L, k = DG.Levels(inst), nil
+  if #L == 0 or not z then return nil, #L end
+  k = 1
+  for i, lz in ipairs(L) do if z >= lz - 4 then k = i end end
+  return k, #L
 end
 -- the next floor up / down from height z (nil: none)
 function DG.NextLevel(inst, z, dir)
@@ -1233,6 +1443,7 @@ I:On("LOOT_OPENED", function()
   sawGuid(guid)
   if kind == "Creature" and DG.Bosses then
     for _, b in ipairs(DG.Bosses()) do if b.key == key then DG.Killed(b.name) end end
+    for _, b in ipairs(DG.Rares()) do if b.key == key then DG.Killed(b.name) end end
   end
 end)
 
@@ -1504,7 +1715,7 @@ I:Command("dungeon", "inside a dungeon: where EverArrow takes you to be and the 
   end
   if not S then I:Print("Not in a dungeon."); return end
   I:Print((S.name or "Dungeon") .. " (map " .. S.inst .. ")")
-  if not S.anchor then I:Print("Where you are isn't known yet - it's picked up as you go: the room you walk into, a boss, someone you pass, talk to or target.") return end
+  if not S.anchor then I:Print("Where you are isn't known yet - it's picked up as you go: an area you walk into, a boss, someone you talk to or loot.") return end
   local a = S.anchor
   I:Print(string.format("Last known: %s, %.0f yd moved since; within about %.0f yd.", tostring(a.why), S.moved, (DG.Estimate() or a).r or 0))
   local t = DG.ArrowText()
