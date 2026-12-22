@@ -388,11 +388,12 @@ function GA.Tick()
   passBy(here)
   if GA.rest and now() < GA.rest then return end
   -- right at the step: no bend now
-  if D.Dist(here, cur.pt) < 20 then return end
+  local to = I.Patrol and I.Patrol.Spot(cur) or cur.pt         -- (along a patrol route: the way on)
+  if D.Dist(here, to) < 20 then return end
   -- working a kill / collect step's area: no bends - the mobs are what you're there for (only a node the game
   -- picks right by you, above). User 2026-12-14: "struggling to guide me to mobs" (Eastern Plaguelands)
   if type(cur.data) == "table" and cur.data.type == "complete" and D.Dist(here, cur.pt) < GA.WORK then return end
-  local s = GA.Pick(here, cur.pt)
+  local s = GA.Pick(here, to)
   if s then nearTo(s, cur) end
 end
 

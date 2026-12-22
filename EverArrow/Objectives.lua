@@ -377,7 +377,8 @@ local function point(s, e, quiet)
   local label = e.name and (s.title .. ": " .. e.name) or s.title
   -- (no creature key on the target: Track.lua lights and measures the name plate of a target creature,
   -- which is only allowed for friendly NPCs - quest mobs are hostile and their plates restricted)
-  I:SetTarget({ source = "quest", pt = e.pt, title = label, nopin = true, stay = true, quiet = quiet, data = s.qid })
+  I:SetTarget({ source = "quest", pt = e.pt, title = label, nopin = true, stay = true, quiet = quiet, data = s.qid,
+    mob = type(e.key) == "string" and e.key:sub(1, 1) == "c" and e.key or nil })      -- (Patrol.lua: one that walks a route)
 end
 
 -- ------------------------------------------------------------------ is it there?
@@ -704,7 +705,8 @@ local function tick()
   if calTick(here) then return end             -- (timing a respawn: the arrow stays there)
   local cur = st.cur
   local tnow = GetTime and GetTime() or 0
-  if cur and here.i == cur.pt.i then
+  -- (along a patrol route: its spot in the data being empty says nothing - Patrol.lua)
+  if cur and here.i == cur.pt.i and not t.patrol then
     local d = D.Dist(here, cur.pt)
     local isC = type(cur.key) == "string" and cur.key:sub(1, 1) == "c"
     -- a cooled spot seen with its mob back: that is how long it takes
@@ -743,6 +745,8 @@ local function tick()
     if I.Providers then I.Providers:ReadGame() end
     return
   end
+  -- (another spot of the same patrolling creature is no other place to go)
+  if t.patrol and st.cur and e ~= st.cur and e.key == st.cur.key then return end
   if e ~= st.cur then point(st, e, true) end
 end
 

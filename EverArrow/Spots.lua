@@ -53,7 +53,7 @@ local function point(e, quiet)
   sp.cur, sp.at, sp.stillAt = e, nil, nil
   local label = sp.title .. (e.name and (": " .. e.name) or "")
   I:SetTarget({ source = sp.source, pt = e.pt, title = label, nopin = true, stay = true, quiet = quiet, data = sp.data,
-    priority = sp.priority, mode = "waypoint" })
+    priority = sp.priority, mode = "waypoint", mob = type(e.key) == "string" and e.key:sub(1, 1) == "c" and e.key or nil })
 end
 
 function I:FollowSpots(spec)
@@ -102,7 +102,7 @@ local function tick()
   local o = O()
   local cur = sp.cur
   local tnow = GetTime and GetTime() or 0
-  if cur and o and here.i == cur.pt.i and not cool(cur) then
+  if cur and o and here.i == cur.pt.i and not cool(cur) and not t.patrol then          -- (a patrol: Patrol.lua)
     local d = D.Dist(here, cur.pt)
     local isC = type(cur.key) == "string" and cur.key:sub(1, 1) == "c"
     local speed = GetUnitSpeed and GetUnitSpeed("player") or 0
@@ -120,6 +120,7 @@ local function tick()
     end
   end
   local e = choose(here)
+  if t.patrol and e and cur and e.key == cur.key and not cool(cur) then return end
   if e and e ~= sp.cur then point(e, true) end
 end
 
@@ -135,6 +136,10 @@ local function used(key)
       if d <= NEAR and (not bd or d < bd) then best, bd = e, d end
     end
   end
+  -- (killed somewhere along its patrol route: the spot you were led to is its)
+  local t = I:GetTarget()
+  if not best and ours(t) and t.patrol and sp.cur and sp.cur.key == key and not cool(sp.cur) then best = sp.cur end
+  if best and I.Patrol then I.Patrol.Forget(key) end
   if best and O() then O().Cool(best, "progress"); if O().MaybeCalibrate then pcall(O().MaybeCalibrate, best, time and time() or 0) end end
   pcall(tick)
 end

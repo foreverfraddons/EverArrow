@@ -120,6 +120,20 @@ local function lead(t)
   -- (a guide's step to do objectives - kill / loot - leads to spots in a camp: its pin marks the area)
   c.area = t.area or (type(t.data) == "table" and t.data.type == "complete") or nil
   local mode = t.mode or I.db.mode or "smart"
+  -- (a creature that walks a long route: to the nearer end of it first, then along the whole of it - Patrol.lua)
+  local spot, phase = nil, nil
+  if t.patrol and I.Patrol then spot, phase = I.Patrol.Lead(t) end
+  if spot then
+    c.pt, c.area = spot, nil
+    c.stay = t.stay or "patrol"
+    if phase == "walk" then mode, c.quiet = "waypoint", true end
+    -- (its name plate is lit as for anyone you're led to - only a friendly one: Track.lua's friendlyAim)
+    if not c.key and t.mob then
+      local f = D:Faction(tonumber(t.mob:sub(2)))
+      local me = I.player and I.player.faction
+      if type(f) == "string" and me and f:find(me, 1, true) then c.key = t.mob end
+    end
+  end
   if mode == "smart" then
     mode = "waypoint"
     local here = D:PlayerPos()
@@ -147,6 +161,14 @@ function P:Refresh()
     leading = nil
   end
   tell("TARGET_CHANGED", best)
+end
+
+-- (Patrol.lua: the end of the route reached - now along it)
+function P.Relead()
+  local t = current
+  if t and not t.done then
+    lead(t)
+  end
 end
 
 I:On("IN_STOPPED", function(why)
@@ -181,7 +203,7 @@ function I:SetTarget(t)
   local source = tostring(t.source or "addon")
   local old = targets[source]
   if pendingClear[source] then pendingClear[source] = nil; if source == "Questicus" then qlog("back within the wait", t) end end
-  if old and samePlace(old.pt, pt) and old.title == t.title and old.key == t.key then
+  if old and samePlace(old.pt, pt) and old.title == t.title and old.key == t.key and (old.mob == t.mob or not t.mob) then
     -- the same place again: keep leading as is (a finished one stays finished), but take what it says
     -- about it now (Questicus sends a new step / objectives with the same spot and title)
     -- (stopped by you, and the addon has moved on to another step there: lead again)
@@ -198,11 +220,22 @@ function I:SetTarget(t)
     if old == current then I:Fire("IN_TARGET_INFO", old) end
     return true
   end
+  local mob = t.mob or t.key
+  local patrol = I.Patrol and source ~= "corpse" and I.Patrol.For(mob, pt) or nil
+  -- (the same patrolling creature, only its spot in the data is another one now: the walk along its route goes on)
+  if patrol and old and old.patrol and old.patrol.key == patrol.key and old.patrol.lane == patrol.lane and not old.done and old == current
+    and old.title == t.title then
+    old.pt, old.data, old.icon = pt, t.data, t.icon
+    old.key, old.mob, old.npcName, old.priority = t.key, t.mob, t.npcName, t.priority
+    I:Fire("IN_TARGET_INFO", old)
+    P:Refresh()
+    return true
+  end
   if source == "Questicus" then qlog("set", { title = t.title, pt = pt }) end
   seq = seq + 1
   targets[source] = { source = source, pt = pt, title = t.title, key = t.key, npcName = t.npcName,
     mode = t.mode, priority = t.priority, nopin = t.nopin, keeppin = t.keeppin, icon = t.icon, data = t.data, seq = seq,
-    stay = t.stay, quiet = t.quiet }
+    stay = t.stay, quiet = t.quiet, mob = t.mob, patrol = patrol }
   if current and current.source == source then current = nil end
   P:Refresh()
   return true
@@ -441,6 +474,23 @@ local function questTitle(qid)
   return "Tracked quest"
 end
 
+-- nothing left to do but hand it in?
+local function handIn(qid)
+  if not C_QuestLog then return false end
+  if C_QuestLog.IsComplete then
+    local ok, done = pcall(C_QuestLog.IsComplete, qid)
+    if ok and done == true then return true end
+  end
+  if C_QuestLog.GetQuestObjectives then
+    local ok, list = pcall(C_QuestLog.GetQuestObjectives, qid)
+    if ok and type(list) == "table" then
+      for _, o in ipairs(list) do if type(o) == "table" and not o.finished then return false end end
+      return true
+    end
+  end
+  return false
+end
+
 function P:ReadGame()
   -- (on a flight the game's quest marker moves about under you: nothing is re-read until you land, or
   -- the way would be planned again in mid-air)
@@ -478,7 +528,10 @@ function P:ReadGame()
     if not (I.Objectives and I.Objectives:Follow(qid)) then
       local qm, qx, qy = questSpot(qid)
       if qm then
-        I:SetTarget({ source = "quest", map = qm, x = qx, y = qy, title = questTitle(qid), nopin = true, data = qid })
+        -- (handed in to someone who walks a route: along it - Patrol.lua)
+        local at = I.Patrol and D:Load() and pointOf({ map = qm, x = qx, y = qy })
+        I:SetTarget({ source = "quest", map = qm, x = qx, y = qy, title = questTitle(qid), nopin = true, data = qid,
+          mob = at and handIn(qid) and I.Patrol.Ender(qid, at) or nil })
       end
     end
   else

@@ -34,10 +34,18 @@ function TK:Path(here)
   local now = GetTime and GetTime() or 0
   if pathList and pathFor == aim.pt and now - pathAt < 0.1 then return pathList end
   local list
+  local function route(to)
+    I.Nav.lead = to                      -- (searched before every other way: see Nav.Background)
+    local ok, p = pcall(I.Nav.Route, I.Nav, here, to)
+    if ok and type(p) == "table" and #p > 0 then return p elseif not ok then I:Debug(p) end
+  end
   if I.Nav and not I.OnTaxi() then
-    I.Nav.lead = aim.pt                  -- (searched before every other way: see Nav.Background)
-    local ok, p = pcall(I.Nav.Route, I.Nav, here, aim.pt)
-    if ok and type(p) == "table" and #p > 0 then list = p elseif not ok then I:Debug(p) end
+    -- (along a creature's patrol route: what is left of it - Patrol.lua)
+    if I.Patrol and I.Patrol.Walking() then
+      local ok, p = pcall(I.Patrol.Way, here, route)
+      if ok then list = p else I:Debug(p) end
+    end
+    list = list or route(aim.pt)
   end
   pathList, pathFor, pathAt = list or { aim.pt }, aim.pt, now
   return pathList
@@ -431,6 +439,16 @@ local function updateArrowCore(here)
       return
     end
   end
+  -- the patrolling creature you're looking for has come in sight (Patrol.lua): no direction - an addon can't tell where
+  -- it stands, only that it's there
+  local PA = I.Patrol
+  local seen = PA and PA.Seen()
+  if seen then
+    arrow.tex:Hide(); arrow.here:Show()
+    arrow.dist:SetText(seen .. "\nin sight")
+    return
+  end
+  local walking = PA and PA.Walking()
   if not here then
     arrow.tex:Hide(); arrow.here:Hide()
     -- (inside a dungeon the game gives no position, nor which way you face: the way in words - Dungeon.lua)
@@ -445,7 +463,7 @@ local function updateArrowCore(here)
     return
   end
   local d = D.Dist(here, aim.pt)
-  if d < 5 and not (I.Floors and I.Floors.Elsewhere(here, aim.pt)) then
+  if d < 5 and not walking and not (I.Floors and I.Floors.Elsewhere(here, aim.pt)) then
     arrow.tex:Hide(); arrow.here:Show()
     arrow.dist:SetText("here")
     return
@@ -458,7 +476,7 @@ local function updateArrowCore(here)
   -- up stairs - so it is followed close by too; the old walk map only knew open ground, so there a target
   -- in sight was pointed at straight)
   local meshed = rawget(_G, "ForeverDBNav") and ForeverDBNav[here.i] ~= nil
-  local p = (d > 80 or walled or meshed) and TK:Path(here)
+  local p = (d > 80 or walled or meshed or walking) and TK:Path(here)
   -- (the way not found yet: no direction till it is - a straight line to the target would point through walls)
   if p and p.pending then
     arrow.tex:Hide(); arrow.here:Hide()
@@ -477,9 +495,10 @@ local function updateArrowCore(here)
   end
   local facing = GetPlayerFacing and GetPlayerFacing()
   local pitch, updown, d3 = TK.Tilt(here, p, wp)
+  local far = PA and PA.Text(here, aim.pt) or (I.Yards(d) .. updown)
   if not facing or I.Secret(facing) then
     TK.Point(arrow.tex, 0, pitch, d3)
-    arrow.dist:SetText(ls == "off" and "Exit lift" or (I.Yards(d) .. updown))
+    arrow.dist:SetText(ls == "off" and "Exit lift" or far)
     return
   end
   local rel = atan2(wp.y - here.y, wp.x - here.x) - facing
@@ -491,7 +510,7 @@ local function updateArrowCore(here)
   else arrow.tex:SetVertexColor(1, 1 - (k - 0.5) * 1.4, 0.2) end
   if ls == "off" then arrow.dist:SetText("Exit lift"); return end
   local hint = I.Floors and I.Floors.Hint()
-  arrow.dist:SetText(hint and (I.Yards(d) .. "\n" .. hint) or (I.Yards(d) .. updown))
+  arrow.dist:SetText(hint and not walking and (I.Yards(d) .. "\n" .. hint) or far)
 end
 
 -- the heads up (HeadsUp.lua) says what the arrow says, after every update
@@ -605,6 +624,19 @@ function TK:RefreshMap()
       if px and x then
         n = n + 1
         wmLine(n, canvas, px, py, x, y, cw, ch, thick, T.c.teal)
+      end
+      px, py = x, y
+    end
+  end
+  -- (on the way to where a creature's patrol starts: the patrol itself, fainter)
+  if I.db.line and I.Patrol and not I.Patrol.Walking() and here then
+    local okW, _, run = pcall(I.Patrol.Way, here)
+    local px, py
+    for _, p in ipairs(okW and run or {}) do
+      local x, y = mapXY(p, mapID, true)
+      if px and x then
+        n = n + 1
+        wmLine(n, canvas, px, py, x, y, cw, ch, thick * 0.7, T.c.gold)
       end
       px, py = x, y
     end
@@ -1089,8 +1121,10 @@ driver:SetScript("OnUpdate", function(_, el)
   local d = D.Dist(here, aim.pt)
   -- close: friendly name plates on so the target's can be lit
   if I.db.glow and I.db.plates ~= false and friendlyAim(aim) then
-    if d < 45 and not wantPlates then setPlates(true); I.After(0.5, relight)
-    elseif d > 70 and wantPlates then setPlates(false) end
+    -- (along its patrol route it can be anywhere: all the way)
+    local along = I.Patrol and I.Patrol.Walking() or false
+    if (d < 45 or along) and not wantPlates then setPlates(true); I.After(0.5, relight)
+    elseif d > 70 and not along and wantPlates then setPlates(false) end
   elseif wantPlates then setPlates(false) end
 
   -- (right above or below it on another floor isn't there yet: Floors.lua)
