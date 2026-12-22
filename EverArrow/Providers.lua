@@ -678,7 +678,7 @@ end)
 -- While you're a ghost EverArrow leads you back to your body itself - before any guide's step, and walking only
 -- (a ghost can't take a flight, a boat or the hearth). Ticket T-0030: "arrow doesn't lead to corpse when dead it
 -- sends you to the next quest objective" - it only came from Questicus' hand-over, and through the trip planner.
-local deathAt, deathInst                 -- where you died; the instance it was in (map id), if one
+local deathAt, deathInst, deathInside   -- where you died; the instance it was in (map id), if one; where in it
 local function UnitIsDeadOrGhost_safe()
   local ok, d = pcall(UnitIsDeadOrGhost, "player")
   return ok and d == true
@@ -695,7 +695,8 @@ function P.CorpseSpot()
     local okH, here = pcall(D.PlayerPos, D)
     here = okH and here or nil
     if not (here and here.i == deathInst) then
-      local e = I.Entrance and I.Entrance(deathInst, here)
+      -- (r85: a dungeon with more doors - the one for the part you died in: user 2026-12-22)
+      local e = I.Entrance and I.Entrance(deathInst, here, deathInside)
       if e then return { i = e.i, x = e.x, y = e.y, title = "Your corpse - " .. e.name .. " entrance" } end
     end
   end
@@ -740,7 +741,7 @@ local function corpse()
     end
   else
     if targets.corpse then I:ClearTarget("corpse", true) end
-    if not ghost() and not UnitIsDeadOrGhost_safe() then deathAt, deathInst = nil, nil end
+    if not ghost() and not UnitIsDeadOrGhost_safe() then deathAt, deathInst, deathInside = nil, nil, nil end
   end
 end
 P.Corpse = corpse
@@ -751,6 +752,13 @@ I:On("PLAYER_DEAD", function()
   local okI, inst = false, nil
   if I.Dungeon and I.Dungeon.Inst then okI, inst = pcall(I.Dungeon.Inst) end
   deathInst = okI and inst or nil
+  -- (where EverArrow last placed you inside it - Dungeon.lua's landmarks)
+  deathInside = nil
+  if deathInst and I.Dungeon and I.Dungeon.State then
+    local okS, st = pcall(I.Dungeon.State)
+    local a = okS and type(st) == "table" and st.inst == deathInst and st.anchor or nil
+    if type(a) == "table" and a.x and a.y then deathInside = { x = a.x, y = a.y, why = a.why } end
+  end
 end)
 for _, ev in ipairs({ "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
   I:On(ev, function() I.After(0.5, corpse) end)

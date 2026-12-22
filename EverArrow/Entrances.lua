@@ -46,11 +46,37 @@ I.ENTRANCES = {
   [369] = { name = "Deeprun Tram", { 0, -8349.2, 517.3 } },
 }
 
--- the entrance of an instance nearest you (world: { i, x, y, name }), nil when not known
-function I.Entrance(inst, here)
-  local e = I.ENTRANCES[tonumber(inst) or -1]
+-- Dungeons with more than one door (user 2026-12-22: "Dungeons with multiple entrances should have multiple options
+-- for routes. Same goes for when you die, should lead you to the correct entrance based on where you were when you
+-- died"). Each door: where it stands in the world (the game's AreaTrigger table, classic era) and where it puts you
+-- inside (`inx`, `iny`: the world database's areatrigger_teleport targets - AzerothCore's, GPL-2.0, as DG.ARRIVE).
+--   [instance] = { { name, continent, x, y, z, inx, iny }, ... }
+I.DOORS = {
+  [189] = { { "Graveyard", 0, 2924.4, -798.4, 161.6, 1688.99, 1053.48 }, { "Cathedral", 0, 2925.2, -820.5, 161.6, 855.68, 1321.50 },
+            { "Armory", 0, 2878.0, -839.3, 163.0, 1610.83, -323.43 }, { "Library", 0, 2859.7, -824.9, 162.1, 255.35, -209.09 } },
+  [70]  = { { "Main entrance", 0, -6053.7, -2954.6, 213.7, -226.80, 49.09 }, { "Back door", 0, -6606.5, -3762.2, 266.9, -214.02, 383.61 } },
+  [90]  = { { "Front door", 0, -5161.3, 939.6, 258.3, -332.22, -2.28 }, { "Train Depot (back door)", 0, -4858.3, 785.0, 241.1, -736.51, 2.71 } },
+  [329] = { { "Main gate (Scarlet side)", 0, 3392.5, -3379.3, 143.0, 3395.09, -3380.25 }, { "Service entrance (Undead side)", 0, 3237.5, -4060.6, 112.0, 3593.15, -3646.56 } },
+  [349] = { { "Orange (Foulspore Cavern)", 1, -1484.1, 2617.6, 75.7, 1019.69, -458.31 }, { "Purple (The Wicked Grotto)", 1, -1182.0, 2861.9, 85.3, 752.91, -616.53 } },
+  [429] = { { "East wing - west door", 1, -3730.5, 934.0, 161.0, 44.45, -154.82 }, { "East wing - south door", 1, -3981.6, 771.2, 161.0, -201.11, -328.66 },
+            { "East wing - east door", 1, -4028.2, 124.0, 26.8, 9.31, -837.09 }, { "West wing - south door", 1, -3837.8, 1250.2, 160.2, -62.97, 159.87 },
+            { "West wing - north door", 1, -3742.0, 1249.2, 160.2, 31.56, 159.45 }, { "North wing", 1, -3520.6, 1068.7, 161.1, 255.25, -16.06 } },
+}
+-- (Molten Core's own door - "The Molten Core Window Entrance", low in Blackrock Mountain - not Blackrock Spire's)
+I.ENTRANCES[409] = { name = "Molten Core", { 0, -7510.9, -1035.9 } }
+
+-- an instance's doors: { { name, i, x, y, z, inx, iny }, ... } (one door: its single spot), nil when not known
+function I.Doors(inst)
+  inst = tonumber(inst) or -1
+  local d = I.DOORS[inst]
+  if d then
+    local out = {}
+    for k, v in ipairs(d) do out[k] = { name = v[1], i = v[2], x = v[3], y = v[4], z = v[5], inx = v[6], iny = v[7], door = k } end
+    return out
+  end
+  local e = I.ENTRANCES[inst]
   if not e then return nil end
-  local best, bd
+  local out = {}
   for _, s in ipairs(e) do
     local p
     if s.map then
@@ -59,11 +85,84 @@ function I.Entrance(inst, here)
     else
       p = { i = s[1], x = s[2], y = s[3] }
     end
-    if p then
+    if p then p.name = e.name; out[#out + 1] = p end
+  end
+  return #out > 0 and out or nil
+end
+
+-- the door you came in through, per instance: the one nearest the last spot you stood on outside (kept a day)
+local lastOut
+local function rememberDoor()
+  local okI, inside = pcall(IsInInstance)
+  if not (okI and inside) then
+    local ok, p = pcall(I.Data.PlayerPos, I.Data)
+    if ok and p and p.i then lastOut = { i = p.i, x = p.x, y = p.y } end
+    return
+  end
+  if not (lastOut and I.Dungeon and I.Dungeon.Inst) then return end
+  local okD, inst = pcall(I.Dungeon.Inst)
+  local d = okD and inst and I.DOORS[inst]
+  if d and I.char then
+    local best, bd
+    for k, v in ipairs(d) do
+      if v[2] == lastOut.i then
+        local dd = (v[3] - lastOut.x) ^ 2 + (v[4] - lastOut.y) ^ 2
+        if not bd or dd < bd then best, bd = k, dd end
+      end
+    end
+    I.char.doors = I.char.doors or {}
+    -- (summoned in from far away: no door - an older one isn't kept)
+    I.char.doors[inst] = (best and bd < 300 * 300) and { door = best, t = time and time() or 0 } or nil
+  end
+  lastOut = nil
+end
+I.RememberDoor = rememberDoor
+local dacc = 0
+local dframe = CreateFrame("Frame")
+dframe:SetScript("OnUpdate", function(_, el)
+  dacc = dacc + el
+  if dacc < 1 then return end
+  dacc = 0
+  rememberDoor()
+end)
+for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do I:On(ev, rememberDoor) end
+function I.CameInBy(inst)
+  local c = I.char and I.char.doors and I.char.doors[tonumber(inst) or -1]
+  if c and (time and time() or 0) - (c.t or 0) < 86400 then return c.door end
+end
+
+-- the entrance of an instance to go back to (world: { i, x, y, name }), nil when not known. `inside` (where you
+-- were inside, instance coords): the door that puts you nearest it - the wing you were in; else the door you came
+-- in through; else the one nearest you (`here`).
+function I.Entrance(inst, here, inside)
+  local doors = I.Doors(inst)
+  if not doors then return nil end
+  local e = I.ENTRANCES[tonumber(inst) or -1]
+  local base = (e and e.name) or ""
+  local best
+  -- (still at "came in at the door": that spot is a guess of Dungeon.lua's when there are more doors - the door you
+  -- did come in by knows better)
+  local came = #doors > 1 and I.CameInBy(inst)
+  if came and inside and inside.why == "came in at the door" then inside = nil end
+  if #doors > 1 and inside and inside.x and inside.y then
+    local bd
+    for _, p in ipairs(doors) do
+      if p.inx then
+        local d = (p.inx - inside.x) ^ 2 + (p.iny - inside.y) ^ 2
+        if not bd or d < bd then best, bd = p, d end
+      end
+    end
+  end
+  if not best and came then best = doors[came] end
+  if not best then
+    local bd
+    for _, p in ipairs(doors) do
       local d = (here and here.i == p.i) and ((p.x - here.x) ^ 2 + (p.y - here.y) ^ 2) or math.huge
       if not best or d < bd then best, bd = p, d end
     end
   end
-  if best then best.name = e.name end
-  return best
+  if not best then return nil end
+  local out = { i = best.i, x = best.x, y = best.y, z = best.z }
+  out.name = (#doors > 1 and base ~= "") and (base .. " - " .. best.name) or (base ~= "" and base or best.name)
+  return out
 end
