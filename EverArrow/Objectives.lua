@@ -298,6 +298,28 @@ local function build(qid)
     tie(qid, entries)
   end
   if n == 0 then return nil end
+  -- (spots your characters found somebody at that the data hasn't got: Sightings.lua)
+  local SI = I.Sightings
+  local done = {}
+  for k = 1, SI and #entries or 0 do
+    local e = entries[k]
+    local id = tostring(e.key) .. ":" .. tostring(e.obj)
+    if type(e.key) == "string" and not done[id] then
+      done[id] = true
+      for _, p in ipairs(SI.New(e.key)) do
+        local known = false
+        for _, o in ipairs(entries) do
+          if o.key == e.key and o.obj == e.obj and o.pt.i == p.i and (o.pt.x - p.x) ^ 2 + (o.pt.y - p.y) ^ 2 <= 900 then known = true break end
+        end
+        if not known then entries[#entries + 1] = { obj = e.obj, key = e.key, name = e.name, o = e.o, pt = { i = p.i, x = p.x, y = p.y } } end
+      end
+    end
+  end
+  -- (a spot several characters found nobody at is left out - never his last one)
+  for k = SI and #entries or 0, 1, -1 do
+    local e = entries[k]
+    if O.Fixed(e.key) and not O.OnlySpot(entries, e) and SI.Removed(e.key, e.pt) then table.remove(entries, k) end
+  end
   local title = "Quest"
   if C_QuestLog and C_QuestLog.GetTitleForQuestID then
     local ok, t = pcall(C_QuestLog.GetTitleForQuestID, qid)
@@ -435,6 +457,10 @@ function O.OnlySpot(entries, e)
     if o ~= e and (o.key == e.key or (e.obj and o.obj == e.obj)) then return false end
   end
   return true
+end
+-- his only spot: there he stays, unless several characters have found nobody at it (Sightings.lua)
+function O.Stays(entries, e)
+  return O.OnlySpot(entries, e) and not (I.Sightings and I.Sightings.Removed(e.key, e.pt))
 end
 -- O.Fixed, as far as this list goes: with this many spots it's a mob ForeverDB has on the wrong side (Dreamwater Vicejaw
 -- is "Horde" in its data), judged like any other
@@ -779,7 +805,7 @@ local function tick()
       local onIt = d <= reach or (isC and d <= STUCK and st.stillAt and tnow - st.stillAt >= 2)
       -- (one of the quest's creatures in sight anywhere: this isn't an empty place)
       if onIt and not (I.InCombat() and isC) and not busy() and not O.Sight()
-        and not (fixed and (O.OnlySpot(st.entries, cur) or O.Beside(cur.key))) then
+        and not (fixed and (O.Beside(cur.key) or O.Stays(st.entries, cur))) then
         st.at = st.at or tnow
         if tnow - st.at >= wait and not O.OnCooldown(cur) then
           O.Cool(cur, "empty")                -- nothing here: on to the next one

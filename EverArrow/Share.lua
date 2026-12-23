@@ -6,6 +6,8 @@
 --   dg (inside dungeons: which landmarks show up in which named room, how the rooms join, the room at the door -
 --   Dungeon.lua, r83),
 --   ship (when a boat or zeppelin was where in its round, from your rides: Ships.lua),
+--   npcmiss (NPCs nobody was found at, by character: Sightings.lua; with it go npcok = who was seen where, nspawn = the
+--   spots found twice that the data hasn't got),
 --   froute (EyeKneed's farming loops set by hand; EyeKneed reads them, EverArrow only passes them on).
 -- 1. Brought over once and kept topped up from where it was drawn before: Questicus (QuesticusCollect),
 --    EyeKneed (EyeKneedCollect, IneedCollect) and the seed shipped with EverArrow. Nothing is lost: the
@@ -15,7 +17,7 @@ local I = EverArrow
 local S = {}
 I.Share = S
 
-local KEYS = { "walls", "fpath", "zbord", "zcross", "zcrossDel", "avoid", "pathk", "trail", "ftime", "floors", "links", "resp", "hz", "dg", "froute", "ship" }
+local KEYS = { "walls", "fpath", "zbord", "zcross", "zcrossDel", "avoid", "pathk", "trail", "ftime", "floors", "links", "resp", "hz", "dg", "froute", "ship", "npcmiss" }
 S.KEYS = KEYS
 
 local function copy(v)
@@ -150,6 +152,10 @@ function S:Hand()
   local nav = { v = 1, by = "EverArrow", ver = I.version, at = time and time() or 0 }
   for _, k in ipairs(KEYS) do
     if type(EverArrowCollect[k]) == "table" and next(EverArrowCollect[k]) ~= nil then nav[k] = EverArrowCollect[k] end
+  end
+  if I.Sightings then
+    local ok, seen, spots = pcall(I.Sightings.Hand)
+    if ok then nav.npcok, nav.nspawn = seen, spots end
   end
   d.nav = nav
   local C = rawget(_G, "DBCollector")

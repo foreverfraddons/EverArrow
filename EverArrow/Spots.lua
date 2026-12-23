@@ -115,7 +115,7 @@ local function tick()
     local wait = fixed and o.FIXED_WAIT or plates and SCAN_SEE or SCAN_C
     local onIt = d <= reach or (d <= STUCK and sp.stillAt and tnow - sp.stillAt >= 2)
     if onIt and not I.InCombat() and not o.Busy() and not o.Sight() and not (isC and o.Present(cur.key))
-      and not (fixed and (o.OnlySpot(sp.entries, cur) or o.Beside(cur.key))) then
+      and not (fixed and (o.Beside(cur.key) or o.Stays(sp.entries, cur))) then
       sp.at = sp.at or tnow
       if tnow - sp.at >= wait then o.Cool(cur, "empty"); sp.at = nil end
     else
