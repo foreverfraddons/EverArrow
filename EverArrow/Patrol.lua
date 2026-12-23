@@ -8,7 +8,8 @@
 --   * it comes in sight (name plate, target, mouse): the arrow says so and waits; out of sight again, it goes on.
 --   * the whole route still to walk is drawn on the world map and the minimap.
 -- The routes: ForeverDB wpath["c123"] = { { continent, loop (0 there and back / 1 a round), x, y, z, x, y, z, ... }, ... }
--- (the server databases' own), and before it ptl (recorded in the game with Questicus' /qc patrol).
+-- (the server databases' own); before it the lines Questie draws, when Questie is there (user 2026-12-22: "Not routing
+-- rexxar properly still look how questie is drawing it"); before both ptl (recorded in the game with /qc patrol).
 -- Where you are on it is kept per creature (also over a /reload), so a detour doesn't start it over.
 local I = EverArrow
 local D = I.Data
@@ -28,6 +29,7 @@ local function now() return GetTime and GetTime() or 0 end
 local function clock() return time and time() or 0 end
 
 -- ------------------------------------------------------------------ the routes
+local loadedAt = now()
 local lanes = {}             -- key -> { { i, loop, p = { { i, x, y, z } }, len } }
 local function lane(i, loop, pts)
   if #pts < 2 then return nil end
@@ -36,6 +38,175 @@ local function lane(i, loop, pts)
   if len < MIN_LEN then return nil end
   return { i = i, loop = loop, p = pts, len = len }
 end
+-- Questie's lines are pieces: one or more per zone, each in any direction, some there and back in one. Made one again:
+-- marks every STEP yd along all of them, one mark where several lie on each other, the marks joined to the nearest ones,
+-- and the longest way through that - from one end of the route to the other (a round: once round it).
+local STEP, SAME, GAP, MOST = 15, 14, 260, 500
+local ARM = 40               -- yd: a side arm of the route longer than this is walked too, there and back
+-- (points not needed: less than tol off the line without them)
+local function thin(p, tol)
+  local keep, todo = { [1] = true, [#p] = true }, { { 1, #p } }
+  while #todo > 0 do
+    local s = table.remove(todo)
+    local a, b = p[s[1]], p[s[2]]
+    local bd, bk = tol, nil
+    local dx, dy = b.x - a.x, b.y - a.y
+    local l2 = dx * dx + dy * dy
+    for k = s[1] + 1, s[2] - 1 do
+      local u = l2 > 0 and math.max(0, math.min(1, ((p[k].x - a.x) * dx + (p[k].y - a.y) * dy) / l2)) or 0
+      local d = math.sqrt((p[k].x - a.x - dx * u) ^ 2 + (p[k].y - a.y - dy * u) ^ 2)
+      if d > bd then bd, bk = d, k end
+    end
+    if bk then keep[bk] = true; todo[#todo + 1] = { s[1], bk }; todo[#todo + 1] = { bk, s[2] } end
+  end
+  local out = {}
+  for k = 1, #p do if keep[k] then out[#out + 1] = p[k] end end
+  return out
+end
+local function join(lines)
+  local out = {}
+  local byInst = {}
+  for _, l in ipairs(lines) do
+    local i = l[1].i
+    byInst[i] = byInst[i] or {}
+    table.insert(byInst[i], l)
+  end
+  for i, ls in pairs(byInst) do
+    local total = 0
+    for _, l in ipairs(ls) do for k = 2, #l do total = total + D.Dist(l[k - 1], l[k]) end end
+    local step = math.max(STEP, total / MOST)
+    local same = step * SAME / STEP
+    local m = {}
+    local function mark(x, y)
+      for _, q in ipairs(m) do if (q.x - x) ^ 2 + (q.y - y) ^ 2 < same * same then return end end
+      m[#m + 1] = { i = i, x = x, y = y }
+    end
+    for _, l in ipairs(ls) do
+      mark(l[1].x, l[1].y)
+      local left = step
+      for k = 2, #l do
+        local a, b = l[k - 1], l[k]
+        local d = D.Dist(a, b)
+        local at = left
+        while at <= d do mark(a.x + (b.x - a.x) * at / d, a.y + (b.y - a.y) * at / d); at = at + step end
+        left = at - d
+      end
+      mark(l[#l].x, l[#l].y)
+    end
+    -- the marks joined to their nearest (a tree); pieces farther apart than GAP are routes of their own
+    local n = #m
+    local inTree, best, from, near = {}, {}, {}, {}
+    for k = 1, n do near[k] = {} end
+    for s = 1, n do
+      if not inTree[s] then
+        local group, cur = { s }, s
+        inTree[s] = true
+        for k = 1, n do best[k], from[k] = nil, nil end
+        while cur do
+          for k = 1, n do
+            if not inTree[k] then
+              local d = (m[k].x - m[cur].x) ^ 2 + (m[k].y - m[cur].y) ^ 2
+              if d <= GAP * GAP and (not best[k] or d < best[k]) then best[k], from[k] = d, cur end
+            end
+          end
+          local nx
+          for k = 1, n do if not inTree[k] and best[k] and (not nx or best[k] < best[nx]) then nx = k end end
+          if nx then
+            inTree[nx] = true
+            local d = math.sqrt(best[nx])
+            table.insert(near[nx], { from[nx], d }); table.insert(near[from[nx]], { nx, d })
+            group[#group + 1] = nx
+          end
+          cur = nx
+        end
+        -- the two marks farthest apart along it
+        local function farthest(a)
+          local dist, prev, todo = { [a] = 0 }, {}, { a }
+          local bk = a
+          while #todo > 0 do
+            local k = table.remove(todo)
+            if dist[k] > dist[bk] then bk = k end
+            for _, e in ipairs(near[k]) do
+              if not dist[e[1]] then dist[e[1]] = dist[k] + e[2]; prev[e[1]] = k; todo[#todo + 1] = e[1] end
+            end
+          end
+          return bk, prev
+        end
+        if #group >= 2 then
+          local a = farthest(s)
+          local b, prev = farthest(a)
+          local p, on = {}, {}
+          local main, k = {}, b
+          while k do main[#main + 1] = k; on[k] = true; k = prev[k] end
+          -- (how far an arm reaches, from mark v away from u)
+          local function reach(v, u)
+            local far, todo = 0, { { v, u, 0 } }
+            while #todo > 0 do
+              local s2 = table.remove(todo)
+              far = math.max(far, s2[3])
+              for _, e in ipairs(near[s2[1]]) do if e[1] ~= s2[2] then todo[#todo + 1] = { e[1], s2[1], s2[3] + e[2] } end end
+            end
+            return far
+          end
+          local function arm(v, u, deep)
+            p[#p + 1] = m[v]
+            for _, e in ipairs(near[v]) do
+              if e[1] ~= u and deep < 150 and (e[2] + reach(e[1], v) > ARM or #near[v] == 2) then arm(e[1], v, deep + 1); p[#p + 1] = m[v] end
+            end
+          end
+          for _, v in ipairs(main) do
+            p[#p + 1] = m[v]
+            for _, e in ipairs(near[v]) do
+              if not on[e[1]] and e[2] + reach(e[1], v) > ARM then arm(e[1], v, 0); p[#p + 1] = m[v] end
+            end
+          end
+          -- (its ends side by side: a round, cut open at one place)
+          local loop = #p > 8 and D.Dist(p[1], p[#p]) < step * 3
+          out[#out + 1] = lane(i, loop, thin(p, 4))
+        end
+      end
+    end
+  end
+  return out
+end
+PT.Join = join
+-- is Questie there, and has it loaded its data? -> its database, zones ; nil, true: there but not ready yet
+local function questie()
+  local Q, QL = rawget(_G, "Questie"), rawget(_G, "QuestieLoader")
+  if not (type(QL) == "table" and QL.ImportModule) then return nil end
+  if type(Q) == "table" and type(Q.API) == "table" and not Q.API.isReady then return nil, true end
+  local ok, q = pcall(QL.ImportModule, QL, "QuestieDB")
+  local ok2, z = pcall(QL.ImportModule, QL, "ZoneDB")
+  if ok and ok2 and type(q) == "table" and type(z) == "table" and q.QueryNPCSingle and z.GetUiMapIdByAreaId then return q, z end
+end
+local function fromQuestie(id)
+  local q, z = questie()
+  if not q then return nil, z end
+  local ok, way = pcall(q.QueryNPCSingle, id, "waypoints")
+  if not ok or type(way) ~= "table" then return nil end
+  local lines = {}
+  for area, list in pairs(way) do
+    local okM, map = pcall(z.GetUiMapIdByAreaId, z, area)
+    if okM and type(map) == "number" and type(list) == "table" then
+      for _, l in ipairs(list) do
+        local pts = {}
+        for _, c in ipairs(type(l) == "table" and l or {}) do
+          local x, y = type(c) == "table" and c[1], type(c) == "table" and c[2]
+          if type(x) == "number" and type(y) == "number" and x >= 0 and y >= 0 then
+            local i, wx, wy = D:WorldPos(map, x / 100, y / 100)
+            -- (the open world only: no battlegrounds)
+            if i and D:World()[i] and (not pts[1] or pts[1].i == i) then pts[#pts + 1] = { i = i, x = wx, y = wy } end
+          end
+        end
+        if #pts >= 2 then lines[#lines + 1] = pts end
+      end
+    end
+  end
+  return #lines > 0 and join(lines) or nil
+end
+-- (one of many of its kind is found at its camp - only a creature that stands in a few places is looked for this way)
+local function few(key) return #D:Points(key) <= 3 end
+
 function PT.Lanes(key)
   if type(key) ~= "string" or key:sub(1, 1) ~= "c" or not D.db then return nil end
   local c = lanes[key]
@@ -53,6 +224,15 @@ function PT.Lanes(key)
     local loop = n > 3 and D.Dist(pts[1], pts[n]) < 60
     c[#c + 1] = n > 1 and lane(pts[1].i, loop, pts) or nil
   end
+  local waiting
+  if #c == 0 and few(key) then
+    local q, soon = fromQuestie(tonumber(key:sub(2)))
+    if q then c = q end
+    waiting = soon
+  end
+  -- (Questie still loading: no route yet - half a minute at most - or a walk kept over a /reload would start over on
+  -- another line of the same route)
+  if waiting and now() - loadedAt < 30 then return nil end
   if #c == 0 then
     for _, r in ipairs(D.db.wpath and D.db.wpath[key] or {}) do
       local pts = {}
@@ -95,6 +275,26 @@ function PT.Ender(qid, pt)
   local l = D.db and D.db.qe and D.db.qe[qid]
   for _, key in ipairs(type(l) == "table" and l or {}) do
     if PT.For(key, pt) then return key end
+  end
+end
+
+-- a waypoint with only a name (Questie's icons and lines, Ctrl-clicked: "Rexxar") -> the creature of that name whose
+-- route passes there
+local byName
+function PT.Named(name, pt)
+  if type(name) ~= "string" or name == "" or not (pt and D.db and D.db.npc) then return nil end
+  if not byName then
+    byName = {}
+    for id, r in pairs(D.db.npc) do
+      local n = type(r) == "table" and r[1]
+      if type(n) == "string" then
+        local l = byName[n]
+        if l then l[#l + 1] = id else byName[n] = { id } end
+      end
+    end
+  end
+  for _, id in ipairs(byName[name] or {}) do
+    if PT.For("c" .. id, pt) then return "c" .. id end
   end
 end
 
@@ -351,6 +551,19 @@ for _, ev in ipairs({ "GOSSIP_SHOW", "MERCHANT_SHOW", "TRAINER_SHOW", "QUEST_GRE
     end
   end)
 end
+-- (Questie has loaded its data: what is being led to may have a route now)
+I:On("IN_READY", function()
+  local Q = rawget(_G, "Questie")
+  local api = type(Q) == "table" and type(Q.API) == "table" and Q.API or nil
+  if api and api.RegisterOnReady and not api.isReady then
+    pcall(api.RegisterOnReady, function()
+      I.After(1, function()
+        lanes = {}
+        if I.Providers and I.Providers.Repatrol then pcall(I.Providers.Repatrol) end
+      end)
+    end)
+  end
+end)
 I:On("IN_READY", function()
   if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(0.25, function() pcall(tick) end) end
 end)

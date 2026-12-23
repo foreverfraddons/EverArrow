@@ -171,6 +171,20 @@ function P.Relead()
   end
 end
 
+-- (Patrol.lua: routes known now that weren't when the target was given)
+function P.Repatrol()
+  -- (nothing is planned in the air)
+  if I.OnTaxi() then I.After(5, P.Repatrol) return end
+  for _, t in pairs(targets) do
+    if not t.patrol and t.source ~= "corpse" then
+      if t.source == "tomtom" and not t.mob and I.Patrol then t.mob = I.Patrol.Named(t.title, t.pt) end
+      t.patrol = I.Patrol and I.Patrol.For(t.mob or t.key, t.pt) or nil
+      if t.patrol and t == current and not t.done then lead(t) end
+    end
+  end
+  P:ReadGame()
+end
+
 I:On("IN_STOPPED", function(why)
   if I.IsHandIn and I:IsHandIn() then I.handInSeen = GetTime and GetTime() or 0 end
   if leading or why == "new" then return end
@@ -221,6 +235,8 @@ function I:SetTarget(t)
     return true
   end
   local mob = t.mob or t.key
+  -- (a waypoint that is only a name: Questie's, Ctrl-clicked)
+  if not mob and source == "tomtom" and I.Patrol then t.mob = I.Patrol.Named(t.title, pt); mob = t.mob end
   local patrol = I.Patrol and source ~= "corpse" and I.Patrol.For(mob, pt) or nil
   -- (the same patrolling creature, only its spot in the data is another one now: the walk along its route goes on)
   if patrol and old and old.patrol and old.patrol.key == patrol.key and old.patrol.lane == patrol.lane and not old.done and old == current
@@ -491,6 +507,14 @@ local function handIn(qid)
   return false
 end
 
+-- a quest with nothing to kill, use or collect: only somebody to go to
+local function noObjectives(qid)
+  local q = D.db and D.db.qx and D.db.qx[qid]
+  if type(q) ~= "table" then return false end
+  for _, k in ipairs({ 8, 9, 10 }) do if type(q[k]) == "table" and next(q[k]) ~= nil then return false end end
+  return true
+end
+
 function P:ReadGame()
   -- (on a flight the game's quest marker moves about under you: nothing is re-read until you land, or
   -- the way would be planned again in mid-air)
@@ -531,7 +555,7 @@ function P:ReadGame()
         -- (handed in to someone who walks a route: along it - Patrol.lua)
         local at = I.Patrol and D:Load() and pointOf({ map = qm, x = qx, y = qy })
         I:SetTarget({ source = "quest", map = qm, x = qx, y = qy, title = questTitle(qid), nopin = true, data = qid,
-          mob = at and handIn(qid) and I.Patrol.Ender(qid, at) or nil })
+          mob = at and (handIn(qid) or noObjectives(qid)) and I.Patrol.Ender(qid, at) or nil })
       end
     end
   else
@@ -696,7 +720,12 @@ function P:HookTomTom()
     end)
   end
   if type(t.RemoveWaypoint) == "function" then
-    hooksecurefunc(t, "RemoveWaypoint", function(_, uid) if sameUid(uid, P.ttUid) then ttRemove(uid) end end)
+    hooksecurefunc(t, "RemoveWaypoint", function(_, uid)
+      -- (TomTom takes a waypoint off as you pass it: along a creature's route that's no end - Patrol.lua)
+      local c = targets.tomtom
+      if c and c == current and c.patrol and I.Patrol and I.Patrol.Walking() then return end
+      if sameUid(uid, P.ttUid) then ttRemove(uid) end
+    end)
   end
 end
 -- (before PLAYER_LOGIN, so addons that look for TomTom when they start find it)
