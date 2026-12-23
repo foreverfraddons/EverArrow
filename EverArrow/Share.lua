@@ -5,6 +5,7 @@
 --   hz (where you stood and how high, interacting with an NPC / object: Heights.lua),
 --   dg (inside dungeons: which landmarks show up in which named room, how the rooms join, the room at the door -
 --   Dungeon.lua, r83),
+--   ship (when a boat or zeppelin was where in its round, from your rides: Ships.lua),
 --   froute (EyeKneed's farming loops set by hand; EyeKneed reads them, EverArrow only passes them on).
 -- 1. Brought over once and kept topped up from where it was drawn before: Questicus (QuesticusCollect),
 --    EyeKneed (EyeKneedCollect, IneedCollect) and the seed shipped with EverArrow. Nothing is lost: the
@@ -14,7 +15,7 @@ local I = EverArrow
 local S = {}
 I.Share = S
 
-local KEYS = { "walls", "fpath", "zbord", "zcross", "zcrossDel", "avoid", "pathk", "trail", "ftime", "floors", "links", "resp", "hz", "dg", "froute" }
+local KEYS = { "walls", "fpath", "zbord", "zcross", "zcrossDel", "avoid", "pathk", "trail", "ftime", "floors", "links", "resp", "hz", "dg", "froute", "ship" }
 S.KEYS = KEYS
 
 local function copy(v)

@@ -102,6 +102,12 @@ local function build()
   f.sub:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 64, 9)
   f.sub:SetPoint("RIGHT", f, "RIGHT", -138, 0)
   f.sub:SetWordWrap(false)
+  -- when the boat or zeppelin is there (Ships.lua): a line of its own, the card a little taller for it
+  f.ship = T.Text(f, 12, T.c.text)
+  f.ship:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 64, 30)
+  f.ship:SetPoint("RIGHT", f, "RIGHT", -10, 0)
+  f.ship:SetWordWrap(false)
+  f.ship:Hide()
   local close = CreateFrame("Button", nil, f)
   close:SetSize(18, 18)
   close:SetPoint("TOPRIGHT", -6, -6)
@@ -157,9 +163,30 @@ local function paint()
   placeHearth()
 end
 local function clock(s) s = math.max(0, math.floor(s + 0.5)); return string.format("%d:%02d", math.floor(s / 60), s % 60) end
+-- the ship: how long till it's there, and whether you make it (the short words go under the arrow too, card or none)
+local function shipLine()
+  local s = cur and cur.route.steps[cur.idx]
+  if not s then return nil end
+  local here = D:PlayerPos()
+  local line, how, short
+  local ship = s.ship
+  if not ship then local nx = cur.route.steps[cur.idx - 1]; ship = I.Ships and I.Ships.Aboard() and nx and nx.ship or nil end
+  if ship and I.Ships and not I.OnTaxi() then
+    local walk
+    if s.type == "walk" and s.ship and here and here.i == s.to.i then
+      local d = D.Dist(here, s.to)
+      walk = d > 25 and d * 1.25 / TR.Speed() or nil
+    end
+    local ok, a, b, c = pcall(I.Ships.Line, ship, walk)
+    if ok then line, how, short = a, b, c end
+  end
+  local a = TK:Current()
+  if a then a.note = short end
+  return line, how
+end
 -- the line under the step: how far, or what the step says to do
 local function paintSub()
-  if not (card and card:IsShown() and cur) then return end
+  if not (card and card:IsShown() and cur) then if cur then shipLine() end return end
   local s = cur.route.steps[cur.idx]
   if not s then return end
   local here = D:PlayerPos()
@@ -199,6 +226,17 @@ local function paintSub()
     txt = s.sub or ""
   end
   card.sub:SetText(txt)
+  local line, how = shipLine()
+  if (line ~= nil) ~= card.ship:IsShown() then
+    card.ship:SetShown(line ~= nil)
+    card:SetHeight(line and 102 or 84)
+    placeHearth()
+  end
+  if line then
+    card.ship:SetText(line)
+    local c = how == 1 and T.c.good or how == 3 and T.c.dim or T.c.text
+    if c then card.ship:SetTextColor(T.rgba(c)) end
+  end
 end
 
 -- ------------------------------------------------------------------ steps
@@ -412,7 +450,8 @@ local function tick()
   if taxi or not here or not cur then return end
   s = cur.route.steps[cur.idx]
   if s.type == "ride" then
-    if near(here, s.to, 180) or (s.from and s.from.i ~= s.to.i and here.i == s.to.i) then G:Next() end
+    -- (a ship that calls somewhere else first: over there isn't yet where you get off)
+    if near(here, s.to, 180) or (not s.stayOn and s.from and s.from.i ~= s.to.i and here.i == s.to.i) then G:Next() end
   elseif s.type == "hearth" then
     if near(here, s.to, 200) then G:Next() end
   elseif s.type == "walk" and not s.final and here.i ~= s.to.i then

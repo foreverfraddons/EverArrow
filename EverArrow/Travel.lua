@@ -102,6 +102,7 @@ local function placeName(pt)
   if best then return best.name:match("^(.-),") or best.name end
   return D:ZoneName(pt)
 end
+TR.PlaceName = placeName
 
 -- ------------------------------------------------------------------ what you know
 TR.version = 0
@@ -549,6 +550,42 @@ end)
 -- ------------------------------------------------------------------ ships, the tram, portals (ForeverDB)
 -- spf.Routes: { kind = boat / zeppelin / tram / lift, faction, period (ms), stops = { { dock, arrive,
 -- depart }, ... }, frames = { { t, t, map, x, y }, ... } }; spf.Docks[n] = { map, x, y, walk = { map, x, y } }.
+-- the ships that still sail: Menethil - Auberdine has a stop at Southshore in WoW Forever, the old boat without one is still
+-- in the tables. A route whose every dock another one of its kind calls at too, with more besides, is such an old one.
+function TR.ShipRoutes()
+  local all = D.db and D.db.spf and D.db.spf.Routes
+  local out = {}
+  for id, rt in pairs(all or {}) do
+    if (rt.kind == "boat" or rt.kind == "zeppelin" or rt.kind == "tram") and type(rt.stops) == "table" then
+      local old = false
+      for id2, r2 in pairs(all) do
+        if id2 ~= id and r2.kind == rt.kind and rt.kind ~= "tram" and type(r2.stops) == "table" and #r2.stops > #rt.stops then
+          local has, every = {}, true
+          for _, s in ipairs(r2.stops) do has[s.dock or 0] = true end
+          for _, s in ipairs(rt.stops) do if not has[s.dock or -1] then every = false end end
+          if every then old = true end
+        end
+      end
+      if not old then out[id] = rt end
+    end
+  end
+  return out
+end
+-- where you wait for it
+function TR.StopPoint(rt, st)
+  local d = ((D.db and D.db.spf and D.db.spf.Docks) or {})[st.dock]
+  if d then
+    local w = d.walk or d
+    return { i = w.map, x = w.x, y = w.y }
+  end
+  -- (no dock entry - the tram's platforms: where the vehicle is when it arrives)
+  local best, bt
+  for _, f in ipairs(rt.frames or {}) do
+    local dt = math.abs((f[1] or 0) - (st.arrive or 0))
+    if not bt or dt < bt then best, bt = f, dt end
+  end
+  if best then return { i = best[3], x = best[4], y = best[5] } end
+end
 local links                      -- { { a = pt, b = pt, t = seconds, kind, toName, name }, ... } one way each
 local function spellName(id)
   if C_Spell and C_Spell.GetSpellName then
@@ -561,35 +598,25 @@ local function buildLinks()
   if links then return links end
   links = {}
   local spf = (D.db and D.db.spf) or {}
-  local docks = spf.Docks or {}
-  local function stopPoint(rt, st)
-    local d = docks[st.dock]
-    if d then
-      local w = d.walk or d
-      return { i = w.map, x = w.x, y = w.y }
-    end
-    -- (no dock entry - the tram's platforms: where the vehicle is when it arrives)
-    local best, bt
-    for _, f in ipairs(rt.frames or {}) do
-      local dt = math.abs((f[1] or 0) - (st.arrive or 0))
-      if not bt or dt < bt then best, bt = f, dt end
-    end
-    if best then return { i = best[3], x = best[4], y = best[5] } end
-  end
-  for _, rt in pairs(spf.Routes or {}) do
+  local stopPoint = TR.StopPoint
+  for id, rt in pairs(TR.ShipRoutes()) do
     local kind = rt.kind
     if (kind == "boat" or kind == "zeppelin" or kind == "tram") and myFaction(rt.faction) and type(rt.stops) == "table" then
       local n = #rt.stops
       local period = (rt.period or 0) / 1000
-      for k = 1, n do
-        local a, b = rt.stops[k], rt.stops[k % n + 1]
+      -- (every stop from every other: with three, staying on board past the one between)
+      for kk = 0, n * (n - 1) - 1 do
+        local k = math.floor(kk / (n - 1)) + 1
+        local kb = (k - 1 + kk % (n - 1) + 1) % n + 1
+        local a, b = rt.stops[k], rt.stops[kb]
         local pa, pb = stopPoint(rt, a), stopPoint(rt, b)
         if pa and pb and a.dock ~= b.dock and period > 0 then
           local ride = (((b.arrive or 0) - (a.depart or 0)) / 1000) % period
           -- (you get there at any moment of its round: half a round's wait on average)
           local t = ride + period / 2 + ((pa.i ~= pb.i) and LOAD or 0)
           pa.place = (kind == "tram") and "the Deeprun Tram platform" or ("the " .. kind .. " to " .. (placeName(pb) or "the other side"))
-          links[#links + 1] = { a = pa, b = pb, t = t, kind = kind, toName = placeName(pb), ride = ride, period = period }
+          links[#links + 1] = { a = pa, b = pb, t = t, kind = kind, toName = placeName(pb), ride = ride, period = period,
+            ship = kind ~= "tram" and { id = id, from = k, to = kb } or nil, past = kb ~= k % n + 1 and placeName(stopPoint(rt, rt.stops[k % n + 1])) or nil }
         end
       end
     end
@@ -790,7 +817,7 @@ function TR:Route(here, to, label, opts)
         local l = b.link
         -- (a portal: walking up to it and going through it are one step - the "ride" below)
         if not (l.kind == "portal" or l.kind == "passage") or not (chain[k + 1] and chain[k + 1].how == "ride") then
-          steps[#steps + 1] = { type = "walk", to = b.pt, text = "Go to " .. (b.pt.place or "the dock"), dockStep = true }
+          steps[#steps + 1] = { type = "walk", to = b.pt, text = "Go to " .. (b.pt.place or "the dock"), dockStep = true, ship = l.ship }
         end
       else
         steps[#steps + 1] = { type = "walk", to = b.pt, final = true, text = final }
@@ -815,7 +842,8 @@ function TR:Route(here, to, label, opts)
       else
         steps[#steps + 1] = { type = "ride", to = b.pt, from = l.a,
           text = (RIDE_TEXT[l.kind] or "Ride to %s"):format(l.toName or "the other side"),
-          sub = ("Leaves about every %s; the crossing takes about %s"):format(I.Time(l.period or 0), I.Time(l.ride)) }
+          sub = (l.past and ("Stay on past " .. l.past .. "; the") or l.ship and "The" or ("Leaves about every " .. I.Time(l.period or 0) .. "; the"))
+            .. " crossing takes about " .. I.Time(l.ride), ship = l.ship, stayOn = l.past }
       end
     elseif e.how == "hearth" then
       steps[#steps + 1] = { type = "hearth", to = b.pt, text = "Use your Hearthstone" .. (b.pt.name and (" to " .. b.pt.name) or "") .. " or follow the arrow" }

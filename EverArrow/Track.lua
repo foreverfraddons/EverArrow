@@ -410,6 +410,16 @@ local function updateArrowCore(here)
     arrow.dist:SetText("in flight")
     return
   end
+  -- on a boat or zeppelin under way: nothing to walk to till it docks (Ships.lua)
+  local SH = I.Ships
+  if SH then
+    local on, r, left, sure = SH.Aboard()
+    if on then
+      arrow.tex:Hide(); arrow.here:Hide()
+      arrow.dist:SetText("on board" .. (aim.note and aim.note ~= "on board" and ("\n" .. aim.note) or r and left and ("\ndocks in " .. (sure and SH.Clock(left) or ("about " .. I.Time(left / 1000)))) or ""))
+      return
+    end
+  end
   -- one of the tracked quest's creatures in sight or targeted (Objectives.lua): it is marked with a green
   -- arrow above it, so this one stops pointing (an addon can't tell where it stands, only that it's there)
   local O = I.Objectives
@@ -459,13 +469,13 @@ local function updateArrowCore(here)
   end
   if here.i ~= aim.pt.i then
     arrow.tex:Hide(); arrow.here:Hide()
-    arrow.dist:SetText(aim.far or "somewhere else - follow the step")
+    arrow.dist:SetText(aim.far or aim.note or "somewhere else - follow the step")
     return
   end
   local d = D.Dist(here, aim.pt)
   if d < 5 and not walking and not (I.Floors and I.Floors.Elsewhere(here, aim.pt)) then
     arrow.tex:Hide(); arrow.here:Show()
-    arrow.dist:SetText("here")
+    arrow.dist:SetText("here" .. (aim.note and ("\n" .. aim.note) or ""))
     return
   end
   arrow.here:Hide(); arrow.tex:Show()
@@ -496,6 +506,7 @@ local function updateArrowCore(here)
   local facing = GetPlayerFacing and GetPlayerFacing()
   local pitch, updown, d3 = TK.Tilt(here, p, wp)
   local far = PA and PA.Text(here, aim.pt) or (I.Yards(d) .. updown)
+  if aim.note then far = far .. "\n" .. aim.note end          -- (the ship you're off to: Ships.lua)
   if not facing or I.Secret(facing) then
     TK.Point(arrow.tex, 0, pitch, d3)
     arrow.dist:SetText(ls == "off" and "Exit lift" or far)
