@@ -195,11 +195,22 @@ function N.WallsChanged() wallVer = wallVer + 1; wipe(wallSegs); N:Forget() end
 -- Floors (Floors.lua): a wall with no floor is a bottom-floor wall - it counts unless you are on an upper
 -- floor of the place it stands in; wl.f = "<area>:<floor>" puts it on one floor of a place; wl.f = "*" is
 -- a uniwall: never crossed, whatever floor you are on. all = true: every wall (the editors).
+-- Walls drawn before the walking map (it came with December 10th) are gone: flat lines without a height, so one round the
+-- Cleft of Shadow also shut the bridge over it - 599 yd round the Drag instead of 278 over the bridge (user 2026-12-23:
+-- "trying to take me the long way aroun and up the spiral when I can just go straight ... across the connecting bridge";
+-- "we can remove all of my manual wall I've place as we don't need them anymore"). The walking map knows the real walls,
+-- doors and floors. One drawn or moved since then counts. (Share.lua takes them out of the recordings, ForeverDB with it.)
+local WALKMAP = 1796860800
+function N.OldWall(id, wl)
+  local t = tonumber(wl.t) or 0
+  if t == 0 then t = (tonumber(tostring(id):match("^w(%d+)$")) or 0) / 1000 end      -- (ForeverDB's copies: the id is when)
+  return t > 0 and t < WALKMAP
+end
 local function wallList(i, all)
   local out = {}
   local function add(t, own)
     for id, wl in pairs(type(t) == "table" and t or {}) do
-      if type(wl) == "table" and wl.n and not wl.del and #wl.n >= 4 and (all or not N.WallCounts or N.WallCounts(wl, i)) then
+      if type(wl) == "table" and wl.n and not wl.del and #wl.n >= 4 and (all or not N.WallCounts or N.WallCounts(wl, i)) and not N.OldWall(id, wl) then
         if own or not (out[id]) then out[id] = wl end
       end
     end

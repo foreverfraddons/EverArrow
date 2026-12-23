@@ -103,7 +103,14 @@ function S:Import(loud)
     if I.char.hearth == nil and type(ec.hearth) == "table" then I.char.hearth = copy(ec.hearth) end
     if I.char.mountSpeed == nil then I.char.mountSpeed = ec.mountSpeed end
   end
-  if total > 0 and I.Nav then
+  -- the walls drawn before the walking map: out (Nav.lua OldWall) - kept as removed, so ForeverDB's go too
+  local gone = 0
+  for _, ws in pairs(type(EverArrowCollect.walls) == "table" and I.Nav and I.Nav.OldWall and EverArrowCollect.walls or {}) do
+    for id, wl in pairs(type(ws) == "table" and ws or {}) do
+      if type(wl) == "table" and not wl.del and I.Nav.OldWall(id, wl) then ws[id] = { del = true, t = time and time() or 0 }; gone = gone + 1 end
+    end
+  end
+  if (total > 0 or gone > 0) and I.Nav then
     -- the pathing keeps what it built from the old data: start over with the new
     if I.Nav.WallsChanged then pcall(I.Nav.WallsChanged) end
     if I.Floors and I.Floors.Changed then pcall(I.Floors.Changed) end
