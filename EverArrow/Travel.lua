@@ -107,6 +107,14 @@ end
 TR.version = 0
 function TR:Known(id) return I.char ~= nil and I.char.taxi[id] == true end
 function TR:KnownCount() local n = 0; for _ in pairs(I.char and I.char.taxi or {}) do n = n + 1 end return n end
+-- (is this flight point one of your own? The open flight map's slots say so in the game's words; a "DISTANT" one a
+-- flight only passes over isn't yours)
+local function slotMine(slot)
+  if not (slot and TaxiNodeGetType) then return true end
+  local ok, tp = pcall(TaxiNodeGetType, slot)
+  if not ok or type(tp) ~= "string" or I.Secret(tp) then return true end
+  return tp == "CURRENT" or tp == "REACHABLE"
+end
 local function setKnown(id)
   if not id or I.char.taxi[id] then return end
   I.char.taxi[id] = true
@@ -128,7 +136,7 @@ function TR:ReadTaxiMap()
     local ok, list = pcall(C_TaxiMap.GetAllTaxiNodes, map)
     for _, t in ipairs(ok and list or {}) do
       local n = byId[t.nodeID] or (t.name and byName[t.name:lower()])
-      if n and (t.state == 0 or t.state == 1) then
+      if n and (t.state == 0 or t.state == 1) and slotMine(t.slotIndex) then
         setKnown(n.id); seen = seen + 1
         if t.state == 0 then from = n.id else price(n, t.slotIndex) end
       end
@@ -280,31 +288,71 @@ watch:SetScript("OnUpdate", function(s, el)
   onTaxi = now
 end)
 
--- the world map's flight points (Kalimdor 1414, Eastern Kingdoms 1415): where the game says plainly whether
--- you've found one (isUndiscovered / state), those count as known without opening a flight map.
--- Only an explicit answer is trusted; nothing is assumed.
+-- the world map's flight points (Kalimdor 1414, Eastern Kingdoms 1415): NOT used to know your flight paths any more.
+-- WoW Forever calls every one of them found, learned or not (T-0023 "Wants me to hearth to UC and fly to EPL. I don't
+-- have flightpath": each of the user's 9 characters "knew" all of them). Only the answer is noted, for /everarrow flights.
 TR.mapProbe = nil
 function TR:ReadWorldMap()
   if not (C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap) then TR.mapProbe = "no API" return 0 end
   load()
-  local v, got, flagged = TR.version, 0, 0
+  local got, found, hidden = 0, 0, 0
   for _, map in ipairs({ 1414, 1415 }) do
     local ok, list = pcall(C_TaxiMap.GetTaxiNodesForMap, map)
     for _, t in ipairs(ok and type(list) == "table" and list or {}) do
       got = got + 1
-      local found
-      if type(t.isUndiscovered) == "boolean" and not I.Secret(t.isUndiscovered) then found = not t.isUndiscovered
-      elseif type(t.state) == "number" and not I.Secret(t.state) then found = (t.state == 0 or t.state == 1) end
-      if found ~= nil then flagged = flagged + 1 end
-      local n = found and (byId[t.nodeID] or (type(t.name) == "string" and not I.Secret(t.name) and byName[t.name:lower()]))
+      if type(t) == "table" and type(t.isUndiscovered) == "boolean" and not I.Secret(t.isUndiscovered) then
+        if t.isUndiscovered then hidden = hidden + 1 else found = found + 1 end
+      end
+    end
+  end
+  TR.mapProbe = got .. " points, " .. found .. " called found, " .. hidden .. " not"
+  return 0
+end
+
+-- a flight master you just met ("New flight path discovered!"): his is yours now
+function TR:Discovered()
+  local here = D:PlayerPos()
+  if not here then return end
+  load()
+  local best, bd
+  for _, n in ipairs(nodes) do
+    if n.i == here.i and TR.Mine(n) then
+      local d = math.min(D.Dist(here, n), D.Dist(here, TR.MasterPoint(n)))
+      if d < 60 and (not bd or d < bd) then best, bd = n, d end
+    end
+  end
+  if not best then return end
+  local v = TR.version
+  setKnown(best.id)
+  if TR.version ~= v then I:Fire("IN_TAXI_LEARNED") end
+  return best
+end
+I:On("UI_INFO_MESSAGE", function(_, msg)
+  if type(msg) ~= "string" or I.Secret(msg) or type(ERR_NEWTAXIPATH) ~= "string" then return end
+  if msg == ERR_NEWTAXIPATH then pcall(TR.Discovered, TR) end
+end)
+-- what Questicus has seen on this character's own flight maps (it never went by the world map): its route planner's
+-- list, and its map's (by name)
+function TR:FromQuesticus()
+  if not I.char then return 0 end
+  load()
+  local v = TR.version
+  local qc = rawget(_G, "QuesticusChar")
+  for id, on in pairs(type(qc) == "table" and type(qc.taxi) == "table" and qc.taxi or {}) do
+    if on == true and byId[id] then setKnown(id) end
+  end
+  local mc = rawget(_G, "QuesticusMapCharDB")
+  mc = type(mc) == "table" and type(mc.worldmap) == "table" and mc.worldmap or nil
+  if mc and mc.flightsKnownV == 2 and type(mc.flightsKnown) == "table" then
+    for name, on in pairs(mc.flightsKnown) do
+      local n = on == true and type(name) == "string" and byName[name:lower()]
       if n then setKnown(n.id) end
     end
   end
-  TR.mapProbe = got .. " points, " .. flagged .. " with a found / not found answer"
   if TR.version ~= v then I:Fire("IN_TAXI_LEARNED") end
   return TR.version - v
 end
-I:On("PLAYER_ENTERING_WORLD", function() I.After(2, function() pcall(TR.ReadWorldMap, TR) end) end)
+I:On("PLAYER_ENTERING_WORLD", function() I.After(2, function() pcall(TR.FromQuesticus, TR) end) end)
 
 -- your own side's flight master nearest a point (any you know or not)
 function TR:NearestMine(pt)
@@ -321,7 +369,12 @@ end
 
 I:Command("flights", "the flight paths EverArrow knows for this character", function()
   pcall(TR.ReadWorldMap, TR)
-  I:Print("Flight paths known: " .. TR:KnownCount() .. " (world map: " .. tostring(TR.mapProbe) .. "). Open any flight master's map to fill them in.")
+  load()
+  local names = {}
+  for id in pairs(I.char and I.char.taxi or {}) do names[#names + 1] = byId[id] and byId[id].name or ("#" .. tostring(id)) end
+  table.sort(names)
+  I:Print("Flight paths known: " .. #names .. (#names > 0 and (" - " .. table.concat(names, "; ")) or "") .. ". Open a flight master's map on each continent to fill them in.")
+  I:Print("(the world map: " .. tostring(TR.mapProbe) .. " - not used, it calls paths found that you don't have)")
 end)
 
 -- ------------------------------------------------------------------ a planned flight

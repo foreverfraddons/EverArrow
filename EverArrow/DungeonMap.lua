@@ -43,6 +43,7 @@ DM.Cfg = cfg
 local COL = {
   you = { 0.3, 0.8, 1 }, route = { 0.95, 0.76, 0.3 }, target = { 1, 0.82, 0.2 }, boss = { 0.72, 0.1, 0.08 }, rare = { 0.62, 0.62, 0.7 },
   quest = { 1, 0.82, 0.1 }, stairs = { 0.45, 0.9, 1 }, door = { 0.25, 0.75, 0.4 }, area = { 0.96, 0.88, 0.68 }, land = { 0.45, 0.55, 0.3 },
+  stop = { 1, 0.8, 0.3 },
 }
 local LEGEND = {
   { key = "you", label = "You", tex = DISC, c = COL.you },
@@ -55,6 +56,8 @@ local LEGEND = {
   { key = "names", label = "Area names", text = "Aa", c = COL.area },
   { key = "floors", label = "Other floors", text = "=", c = COL.rare },
   { key = "land", label = "Surroundings", tex = DISC, c = COL.land },
+  -- (only there while an addon - Questicus - has numbered your run: last, so the others stay where they are)
+  { key = "stops", label = "Run order", text = "1", c = COL.stop },
 }
 DM.LEGEND = LEGEND
 local function shown(key)
@@ -351,6 +354,8 @@ local function button(V, px, py, size, c, sign, rim)
     b:SetScript("OnClick", function(self, which) if self.onClick then self.onClick(self, which) end end)
     V.buttons[V.nButtons] = b
   end
+  -- (used again from the last drawing: nothing of what it was - an entrance kept a boss's click)
+  b.onEnter, b.onClick, b.boss, b.quest, b.stair, b.stop = nil, nil, nil, nil, nil, nil
   if b.SetFrameLevel and V.canvas.GetFrameLevel then b:SetFrameLevel((V.canvas:GetFrameLevel() or 1) + 5) end
   b:SetSize(size, size)
   b.icon:SetTexture(DISC)
@@ -464,16 +469,19 @@ function DM.ShowBoss(b, px, py, V)
   card:Show()
 end
 -- a boss (its number in the list) or a rare one
+-- (with a run numbered - DG.SetStops - his number is his place in it, not the list's; the next one stands out)
 local function bossMarker(V, b, px, py, room)
   local dead = DG.IsDead and DG.IsDead(b.name)
+  local st = V.stopOf and V.stopOf[b.name]
+  local nxt = st and not dead and st == V.nextStop
   if V.mini then
     local c = b.rare and COL.rare or COL.boss
     mark(V, "b:" .. b.name, DISC, b.rare and 6 or 9, px, py, dead and 0.4 or c[1], dead and 0.4 or c[2], dead and 0.4 or c[3], dead and 0.6 or 1)
     return
   end
-  local size = b.rare and 12 or 19
+  local size = nxt and 23 or st and 19 or b.rare and 12 or 19
   local btn = button(V, px, py, size, dead and { 0.28, 0.28, 0.28 } or (b.rare and { 0.35, 0.36, 0.45 } or COL.boss),
-    not b.rare and not dead and tostring(b.order or "") or "", dead and { 0.45, 0.45, 0.45 } or (b.rare and { 0.8, 0.82, 0.9 } or { 0.95, 0.78, 0.35 }))
+    dead and "" or st and tostring(st.n) or (not b.rare and not V.stopOf and tostring(b.order or "")) or "", dead and { 0.45, 0.45, 0.45 } or nxt and { 1, 1, 1 } or (b.rare and { 0.8, 0.82, 0.9 } or { 0.95, 0.78, 0.35 }))
   if dead then
     btn.icon:SetTexture(CHECK)
     btn.icon:SetVertexColor(1, 1, 1, 0.9)
@@ -483,6 +491,7 @@ local function bossMarker(V, b, px, py, room)
   claim(V, px, py, size + 4, size + 4)
   btn.onEnter = function(self)
     local l = { { b.name }, { kindOf(b, dead), 0.8, 0.8, 0.8 } }
+    if st and not dead then l[#l + 1] = { nxt and "The next stop of your run" or ("Stop " .. st.n .. " of your run"), COL.stop[1], COL.stop[2], COL.stop[3] } end
     if room then l[#l + 1] = { "Appears somewhere in " .. room, 0.8, 0.8, 0.8 } end
     if (b.spots or 1) > 1 then l[#l + 1] = { "One of " .. b.spots .. " places it can be", 0.8, 0.8, 0.8 } end
     local loot = DG.Loot and DG.Loot(b.id) or {}
@@ -577,7 +586,88 @@ local function stairMarker(V, c, px, py, vz)
   btn.onClick = function() untip(); V.vz = goes; DM.Draw() end
 end
 
+-- ------------------------------------------------------------------ the run's stops (DG.SetStops), numbered
+-- which stop each boss is (his marker carries the number); nil without a run, or with its numbers hidden
+local function stopsFor(V)
+  V.stopOf, V.nextStop, V.stopList = nil, nil, nil
+  local list = DG.Stops and DG.Stops()
+  if not list or not shown("stops") then return end
+  -- (a next step without a spot isn't in the list: then none of these is the next one)
+  V.stopOf, V.nextStop, V.stopList = {}, list[1].n == 1 and list[1] or nil, list
+  local all = {}
+  for _, b in ipairs(DG.Bosses and DG.Bosses() or {}) do all[#all + 1] = b end
+  for _, b in ipairs(DG.Rares and DG.Rares() or {}) do all[#all + 1] = b end
+  for _, s in ipairs(list) do
+    if s.kind == "boss" then
+      for _, b in ipairs(all) do
+        if not V.stopOf[b.name] and ((s.key and (s.key == b.key or (b.id and s.key == "c" .. b.id))) or (not s.key and s.title == b.name)) then V.stopOf[b.name] = s; break end
+      end
+    end
+  end
+end
+local KIND = { boss = "Boss", event = "Something to do here", quest = "Quest objective", turnin = "Hand in a quest", accept = "Pick up a quest", leave = "The way out" }
+-- the others (and a boss with no marker of his own): a badge each; those on one spot share one
+local function drawStops(V, hasMarker)
+  local groups = {}
+  for _, s in ipairs(V.stopList or {}) do
+    if not hasMarker[s] then
+      local px, py = toPx(V, s.x, s.y)
+      if inView(V, px, py, 0) then
+        local g
+        for _, o in ipairs(groups) do if math.abs(o.px - px) < 13 and math.abs(o.py - py) < 13 then g = o; break end end
+        if g then g[#g + 1] = s else groups[#groups + 1] = { s, px = px, py = py } end
+      end
+    end
+  end
+  for _, g in ipairs(groups) do
+    local s = g[1]
+    local nxt = s == V.nextStop
+    local size = nxt and 21 or 17
+    -- (beside a marker that's already there - the quest's own "!", a door - not over it)
+    local x, y = g.px, g.py
+    for _, o in ipairs({ { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } }) do
+      local tx, ty = g.px + o[1] * 19, g.py + o[2] * 19
+      if not hits(V, tx - size / 2, tx + size / 2, ty - size / 2, ty + size / 2) then x, y = tx, ty; break end
+    end
+    local picked = DG.Picked and DG.Picked()
+    local on = picked and picked.kind == "stop" and math.abs(picked.x - s.x) < 3 and math.abs(picked.y - s.y) < 3
+    local btn = button(V, x, y, size, nxt and COL.stop or { 0.16, 0.12, 0.07 }, tostring(s.n) .. (#g > 1 and "+" or ""), (nxt or on) and { 1, 1, 1 } or COL.stop)
+    if not nxt then btn.sign:SetTextColor(COL.stop[1], COL.stop[2], COL.stop[3], 1) end
+    if btn.SetFrameLevel and V.canvas.GetFrameLevel then btn:SetFrameLevel((V.canvas:GetFrameLevel() or 1) + 6) end
+    btn.stop = s
+    claim(V, x, y, size + 4, size + 4)
+    btn.onEnter = function(self)
+      local l = { { nxt and "The next stop of your run" or "Your run" } }
+      for k, q in ipairs(g) do
+        if k > 8 then l[#l + 1] = { "and " .. (#g - 8) .. " more", 0.8, 0.8, 0.8 }; break end
+        l[#l + 1] = { q.n .. ". " .. (q.title or KIND[q.kind] or "Stop"), 1, 0.92, 0.7 }
+      end
+      l[#l + 1] = { on and "Click to go back to the run's order" or "Click to be led here", 0.5, 0.9, 0.5 }
+      tip(self, l)
+    end
+    btn.onClick = function()
+      untip()
+      if on then DG.Pick(nil) else DG.Pick({ kind = "stop", stop = s.kind, key = s.key, x = s.x, y = s.y, title = s.title or KIND[s.kind] or "Next stop" }) end
+      DM.Draw()
+    end
+    if nxt and s.title then table.insert(V.first, 1, { s.title, x, y, size / 2 + 3, { size = 13, c = { 1, 0.9, 0.6 }, pa = 0.8 } }) end
+  end
+end
+
 -- ------------------------------------------------------------------ the side panel: legend and bosses
+-- (the legend's last line only while there's a run; everything under it moves with it)
+local function sideTop(V, run)
+  local p = V.side
+  if p.run == run then return end
+  p.run = run
+  local top = 32 + (#LEGEND - (run and 0 or 1)) * 19 + 8
+  p.rows.stops:SetShown(run)
+  p.rule:ClearAllPoints(); p.rule:SetPoint("TOPLEFT", 10, -top); p.rule:SetPoint("TOPRIGHT", -10, -top)
+  p.bhead:ClearAllPoints(); p.bhead:SetPoint("TOPLEFT", 12, -top - 9)
+  p.count:ClearAllPoints(); p.count:SetPoint("TOPRIGHT", -12, -top - 11)
+  p.top = top + 30
+  for k, r in pairs(p.list) do r:ClearAllPoints(); r:SetPoint("TOPLEFT", 6, -p.top - (k - 1) * 18) end
+end
 local function buildSide(V)
   if V.side then return V.side end
   local f = V.frame
@@ -614,12 +704,11 @@ local function buildSide(V)
     r:SetScript("OnEnter", function(self) self.hl:Show(); tip(self, { { L.label }, { shown(L.key) and "Click to hide" or "Click to show", 0.5, 0.9, 0.5 } }) end)
     r:SetScript("OnLeave", function(self) self.hl:Hide(); untip() end)
   end
-  local top = 32 + #LEGEND * 19 + 8
-  local rule = p:CreateTexture(nil, "ARTWORK"); rule:SetPoint("TOPLEFT", 10, -top); rule:SetPoint("TOPRIGHT", -10, -top); rule:SetHeight(1); rule:SetColorTexture(0.42, 0.29, 0.18, 1)
-  p.bhead = T.Text(p, 14, T.c.gold); p.bhead:SetPoint("TOPLEFT", 12, -top - 9); p.bhead:SetText("Bosses")
-  p.count = T.Text(p, 11, T.c.dim); p.count:SetPoint("TOPRIGHT", -12, -top - 11); p.count:SetJustifyH("RIGHT")
-  p.top = top + 30
+  p.rule = p:CreateTexture(nil, "ARTWORK"); p.rule:SetHeight(1); p.rule:SetColorTexture(0.42, 0.29, 0.18, 1)
+  p.bhead = T.Text(p, 14, T.c.gold); p.bhead:SetText("Bosses")
+  p.count = T.Text(p, 11, T.c.dim); p.count:SetJustifyH("RIGHT")
   p.list, p.off = {}, 0
+  sideTop(V, false)
   if p.EnableMouseWheel then p:EnableMouseWheel(true) end
   p:SetScript("OnMouseWheel", function(_, d) p.off = math.max(0, p.off - d * 2); draw(V) end)
   p.more = T.Text(p, 10, T.c.dim); p.more:SetPoint("BOTTOM", 0, 6)
@@ -676,6 +765,7 @@ end
 local function drawSide(V, S, n)
   local p = V.side
   if not (p and p:IsShown()) then return end
+  sideTop(V, S and DG.Stops and DG.Stops() ~= nil or false)
   for _, L in ipairs(LEGEND) do
     local r = p.rows[L.key]
     local on = shown(L.key)
@@ -683,6 +773,14 @@ local function drawSide(V, S, n)
     r.state:SetText(on and (n[L.key] and n[L.key] > 0 and tostring(n[L.key]) or "") or "hidden")
   end
   local list = S and DG.Bosses() or {}
+  -- (a run is numbered: in its order, then those not on it, the fallen last)
+  local of = S and V.stopOf
+  if of then
+    local at, sorted = {}, {}
+    for k, b in ipairs(list) do sorted[k] = b; at[b] = (DG.IsDead(b.name) and 2000 or of[b.name] and of[b.name].n or 1000) + k / 1000 end
+    table.sort(sorted, function(a, b) return at[a] < at[b] end)
+    list = sorted
+  end
   local _, h = sizeOf(V)
   local room = math.max(3, math.floor(((V.fullH or h) - p.top - 20) / ROW))
   p.off = math.max(0, math.min(p.off, #list - room))
@@ -695,7 +793,7 @@ local function drawSide(V, S, n)
     if b then
       local d = DG.IsDead(b.name)
       r.boss = b
-      r.num:SetText(d and "" or tostring(b.order or (k + p.off)))
+      r.num:SetText(d and "" or of and (of[b.name] and tostring(of[b.name].n) or "-") or tostring(b.order or (k + p.off)))
       r.check:SetShown(d and true or false)
       r.name:SetText(b.name)
       if d then r.name:SetTextColor(0.5, 0.47, 0.42, 1) else r.name:SetTextColor(0.97, 0.9, 0.78, 1) end
@@ -843,6 +941,9 @@ function draw(V)
       end
     end
     -- the bosses, then the rare ones; names once every marker has its place
+    stopsFor(V)
+    local hasMarker = {}
+    n.stops = V.stopList and #V.stopList or nil
     for _, b in ipairs(DG.Bosses and DG.Bosses() or {}) do
       if not DG.IsDead(b.name) then n.bosses = (n.bosses or 0) + 1 end
       if shown("bosses") then
@@ -851,8 +952,9 @@ function draw(V)
           local px, py = toPx(V, x, y)
           if inView(V, px, py, 0) then
             local dead = bossMarker(V, b, px, py, room or nil)
+            if V.stopOf and V.stopOf[b.name] then hasMarker[V.stopOf[b.name]] = true end
             if not V.mini then
-              table.insert(V.later, dead and #V.later + 1 or 1, { b.name, px, py, 12, dead and { size = 11, c = { 0.62, 0.6, 0.56 }, pa = 0.5 } or { size = 13, c = { 1, 0.95, 0.82 }, pa = 0.8 } })
+              table.insert(V.later, dead and #V.later + 1 or 1, { b.name, px, py, V.nextStop and V.stopOf[b.name] == V.nextStop and 14 or 12, dead and { size = 11, c = { 0.62, 0.6, 0.56 }, pa = 0.5 } or { size = 13, c = { 1, 0.95, 0.82 }, pa = 0.8 } })
             end
           end
         end
@@ -864,6 +966,7 @@ function draw(V)
         local px, py = toPx(V, b.x, b.y)
         if inView(V, px, py, 0) then
           bossMarker(V, b, px, py)
+          if V.stopOf and V.stopOf[b.name] then hasMarker[V.stopOf[b.name]] = true end
           if not V.mini and scaleOf(V) <= 1.3 then V.later[#V.later + 1] = { b.name, px, py, 8, { size = 11, c = { 0.82, 0.86, 1 }, pa = 0.6 } } end
         end
       end
@@ -879,6 +982,7 @@ function draw(V)
         end
       end
     end
+    if not V.mini then drawStops(V, hasMarker) end
     -- what you're being led to
     if t and shown("route") then
       local px, py = toPx(V, t.pt.x, t.pt.y)
@@ -940,7 +1044,7 @@ function draw(V)
   drawSide(V, S, n)
   for k = V.nLines + 1, #V.lines do V.lines[k]:Hide() end
   for k = V.nLabels + 1, #V.labels do V.labels[k].fs:Hide(); V.labels[k].plate:Hide() end
-  for k = V.nButtons + 1, #V.buttons do local b = V.buttons[k]; b:Hide(); b.onEnter, b.onClick, b.boss, b.quest, b.stair = nil, nil, nil, nil, nil end
+  for k = V.nButtons + 1, #V.buttons do local b = V.buttons[k]; b:Hide(); b.onEnter, b.onClick, b.boss, b.quest, b.stair, b.stop = nil, nil, nil, nil, nil, nil end
   -- (an open boss card follows its boss: killed, led to, moved with the view)
   local card = V.card
   if card and card:IsShown() and card.boss and not card.busy then

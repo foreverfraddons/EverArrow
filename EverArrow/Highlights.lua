@@ -932,6 +932,15 @@ local function poll()
   cur.showName, cur.showIcon = showName, showIcon
 end
 
+-- The light hangs a set way under the object's nameplate, and that way shrinks on the screen as the camera goes back:
+-- with the same one at any zoom it lay under the herb (T-0026 "Green circle needs to go up just slightly to get on the
+-- herb/node", a camera all the way out). Up to NEAR yards of camera it's the setting, further out less of it.
+local NEAR = 10
+function G.Drop(off)
+  local ok, z = pcall(GetCameraZoom)
+  if not ok or type(z) ~= "number" or S(z) or z <= NEAR then return off end
+  return off * NEAR / z
+end
 local lastPlate
 host:SetScript("OnUpdate", function(_, el)
   if not G.loggedIn then return end          -- (nothing before the login: the settings are taken over then)
@@ -949,7 +958,7 @@ host:SetScript("OnUpdate", function(_, el)
   if cur.on and plate and plate ~= lastPlate then lastPlate = plate end
   if not lastPlate then return end
   local size = G.Look(cat, "size") or 110
-  local off = G.Look(cat, "offsetY") or -90
+  local off = G.Drop(G.Look(cat, "offsetY") or -90)
   light:ClearAllPoints()
   light:SetPoint("CENTER", lastPlate, "CENTER", 0, off)
   light:SetSize(size, size)

@@ -7,8 +7,8 @@ local ADDON = ...
 local I = {}
 _G.EverArrow = I
 I.name = ADDON or "EverArrow"
-I.version = "0.6.67"
-I.REV = 89
+I.version = "0.6.68"
+I.REV = 90
 I.MEDIA = "Interface\\AddOns\\EverArrow\\Media\\"
 
 -- WoW 12 "secret" values (GUIDs / names in some situations): never touch them as strings
@@ -195,6 +195,9 @@ I.ReadPlayer = readPlayer
 function I:InitDB()
   EverArrowDB = fill(EverArrowDB or {}, DEFAULT_GLOBAL)
   EverArrowChar = fill(EverArrowChar or {}, DEFAULT_CHAR)
+  -- (r90, T-0023: before this, the world map's word was taken for which flight paths are yours, and it calls every one of
+  -- them found - the list is worthless and starts again from the flight maps you open)
+  if EverArrowChar.taxiV ~= 2 then EverArrowChar.taxi, EverArrowChar.taxiV = {}, 2 end
   -- what EverArrow learns about the ground as you walk (account): trail, zcross, pathk, avoid
   EverArrowCollect = type(EverArrowCollect) == "table" and EverArrowCollect or {}
   I.db, I.char = EverArrowDB, EverArrowChar

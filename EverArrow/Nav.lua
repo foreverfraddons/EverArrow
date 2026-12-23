@@ -206,9 +206,9 @@ local function wallList(i, all)
   end
   add(D.db and D.db.walls and D.db.walls[i], false)
   local own = EverArrowCollect and type(EverArrowCollect.walls) == "table" and EverArrowCollect.walls[i]
+  -- (yours stands for ForeverDB's copy of it: removed by you, or put on a floor where it doesn't count here, it's gone)
+  for id, wl in pairs(type(own) == "table" and own or {}) do if type(wl) == "table" and (wl.del or (wl.n and #wl.n >= 4)) then out[id] = nil end end
   add(own, true)
-  -- (removed by you: gone even if ForeverDB still has it)
-  for id, wl in pairs(type(own) == "table" and own or {}) do if type(wl) == "table" and wl.del then out[id] = nil end end
   return out
 end
 N.WallList = function(i) return wallList(i) end

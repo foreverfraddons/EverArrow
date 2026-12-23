@@ -1426,6 +1426,41 @@ function DG.Pick(p)
   return true
 end
 function DG.Picked() return S and S.pick end
+-- the stops of a run, numbered (R-5, Questicus V2 2026-12-22: "Questicus needs to work together with everarrow inside
+-- dungeons"): list = { { n, x, y, title, kind = "boss" / "event" / "quest" / "turnin" / "accept" / "leave", key }, ... }
+-- in their order, the first is the next one; nil = none. The dungeon map draws them (DungeonMap.lua).
+local run = nil                                -- { source, inst, list }
+function DG.SetStops(source, list)
+  source = tostring(source or "?")
+  if type(list) ~= "table" then
+    if run and run.source == source then run = nil end
+  else
+    local out = {}
+    for _, s in ipairs(list) do
+      if type(s) == "table" and #out < 60 and type(plain(s.x)) == "number" and type(plain(s.y)) == "number" then
+        local title = plain(s.title)
+        title = type(title) == "string" and title:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|[TA].-|[ta]", ""):gsub("^%s+", "") or nil
+        out[#out + 1] = { n = tonumber(plain(s.n)) or (#out + 1), x = s.x, y = s.y, title = title ~= "" and title or nil,
+          kind = type(s.kind) == "string" and s.kind or nil, key = type(s.key) == "string" and s.key or nil }
+      end
+    end
+    -- (handed over during the loading screen, before the dungeon is known here: it's the one you're then in)
+    run = #out > 0 and { source = source, inst = DG.Inst() or nil, list = out } or nil
+  end
+  -- (a stop you picked on the map: done or gone from the run, the run leads on)
+  local pk = S and S.pick
+  if pk and pk.kind == "stop" then
+    local there = false
+    for _, s in ipairs(run and run.list or {}) do if math.abs(s.x - pk.x) < 3 and math.abs(s.y - pk.y) < 3 and s.key == pk.key and s.kind == pk.stop then there = true break end end
+    if not there then DG.Pick(nil) end
+  end
+  return true
+end
+function DG.Stops()
+  if not (run and S) then return nil end
+  run.inst = run.inst or S.inst
+  return run.inst == S.inst and run.list or nil
+end
 -- the quest's own page in the quest log
 function DG.OpenQuest(qid)
   qid = tonumber(qid)

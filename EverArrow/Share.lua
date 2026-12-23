@@ -95,12 +95,9 @@ function S:Import(loud)
     EverArrowSeed = nil            -- (read once a session; it stays in the addon's file)
   end
   for _, name in ipairs(SOURCES) do take(name, rawget(_G, name)) end
-  -- flight masters this character knows, from EyeKneed's list (so routes use flights from the start)
+  -- (EyeKneed's hearth and mount speed. Not its flight masters: read off the world map, which calls all of them found)
   local ec = rawget(_G, "EyeKneedChar")
   if type(ec) == "table" and I.char then
-    if type(ec.taxi) == "table" then
-      for node, v in pairs(ec.taxi) do if I.char.taxi[node] == nil then I.char.taxi[node] = v end end
-    end
     if I.char.hearth == nil and type(ec.hearth) == "table" then I.char.hearth = copy(ec.hearth) end
     if I.char.mountSpeed == nil then I.char.mountSpeed = ec.mountSpeed end
   end
