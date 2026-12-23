@@ -108,11 +108,14 @@ local function tick()
     local speed = GetUnitSpeed and GetUnitSpeed("player") or 0
     if I.Secret(speed) or type(speed) ~= "number" then speed = 0 end
     if speed > 0 then sp.stillAt = nil else sp.stillAt = sp.stillAt or tnow end
-    local plates = isC and o.PlatesOn()
+    -- (a friendly one has no enemy name plate: Objectives.lua O.Fixed)
+    local fixed = isC and o.FixedAt(sp.entries, cur)
+    local plates = isC and not fixed and o.PlatesOn()
     local reach = plates and o.PlateRange() or EXACT
-    local wait = plates and SCAN_SEE or SCAN_C
+    local wait = fixed and o.FIXED_WAIT or plates and SCAN_SEE or SCAN_C
     local onIt = d <= reach or (d <= STUCK and sp.stillAt and tnow - sp.stillAt >= 2)
-    if onIt and not I.InCombat() and not o.Busy() and not o.Sight() and not (isC and o.Present(cur.key)) then
+    if onIt and not I.InCombat() and not o.Busy() and not o.Sight() and not (isC and o.Present(cur.key))
+      and not (fixed and (o.OnlySpot(sp.entries, cur) or o.Beside(cur.key))) then
       sp.at = sp.at or tnow
       if tnow - sp.at >= wait then o.Cool(cur, "empty"); sp.at = nil end
     else

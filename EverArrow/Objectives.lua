@@ -395,6 +395,57 @@ local function present(src)
   return false
 end
 
+-- Somebody who is always there: friendly to you, or neutral with a service or a quest (user 2026-12-23: "there should
+-- be a safe guard for npc that clearly will always be there"; R-12 from the Questicus chat, its rule too). He has no
+-- ENEMY name plate, so seeing none from afar says nothing: his spot is only judged standing at it, and never called
+-- empty when it is the only one he has.
+local SCAN_F = 6                   -- seconds beside it before one of his several spots counts as empty
+local givers, giversOf
+function O.Fixed(key)
+  local id = type(key) == "string" and key:sub(1, 1) == "c" and tonumber(key:sub(2))
+  local db = D.db
+  local side = id and db and db.nfac and db.nfac[id]
+  if type(side) ~= "string" then return false end
+  if side ~= "AH" then return side == (I.player and I.player.faction) end
+  if db.nsvc and db.nsvc[id] then return true end
+  if not givers or giversOf ~= db then
+    givers, giversOf = {}, db
+    for _, t in ipairs({ db.qg or {}, db.qe or {} }) do
+      for _, l in pairs(t) do
+        for _, k in ipairs(type(l) == "table" and l or { l }) do
+          local c = tonumber(tostring(k):match("^c(%d+)$"))
+          if c then givers[c] = true end
+        end
+      end
+    end
+  end
+  return givers[id] == true
+end
+O.FIXED_WAIT = SCAN_F
+-- is he in front of you: talking to him, or the one the game would let you talk to
+local TALK = { "npc", "softinteract", "softfriend" }
+function O.Beside(key)
+  for _, u in ipairs(TALK) do if I.UnitKey(u) == key then return true end end
+  return false
+end
+-- the only spot of its creature in the list, and no one else does for the same objective ("Punish 5 Deathguards":
+-- twenty of them with one spot each - on to the next when one is away)
+function O.OnlySpot(entries, e)
+  for _, o in ipairs(entries) do
+    if o ~= e and (o.key == e.key or (e.obj and o.obj == e.obj)) then return false end
+  end
+  return true
+end
+-- O.Fixed, as far as this list goes: with this many spots it's a mob ForeverDB has on the wrong side (Dreamwater Vicejaw
+-- is "Horde" in its data), judged like any other
+local MANY = 30
+function O.FixedAt(entries, e)
+  if not O.Fixed(e.key) then return false end
+  local n = 0
+  for _, o in ipairs(entries) do if o.key == e.key then n = n + 1 end end
+  return n <= MANY
+end
+
 local function platesOn()
   local f = (C_CVar and C_CVar.GetCVar) or GetCVar
   if not f then return false end
@@ -721,12 +772,14 @@ local function tick()
       -- "there": with enemy name plates on, a creature's spot is judged from as far as the game shows
       -- name plates (measured from the pin): no plate of it = not there, move on at once. With plates off (or an object, which can't be
       -- seen by an addon) you have to stand on the marker a moment.
-      local plates = isC and platesOn()
+      local fixed = isC and O.FixedAt(st.entries, cur)
+      local plates = isC and not fixed and platesOn()
       local reach = isC and (plates and plateRange() or EXACT) or EXACT_O
-      local wait = isC and (plates and SCAN_SEE or SCAN_C) or SCAN_O
+      local wait = isC and (fixed and SCAN_F or plates and SCAN_SEE or SCAN_C) or SCAN_O
       local onIt = d <= reach or (isC and d <= STUCK and st.stillAt and tnow - st.stillAt >= 2)
       -- (one of the quest's creatures in sight anywhere: this isn't an empty place)
-      if onIt and not (I.InCombat() and isC) and not busy() and not O.Sight() then
+      if onIt and not (I.InCombat() and isC) and not busy() and not O.Sight()
+        and not (fixed and (O.OnlySpot(st.entries, cur) or O.Beside(cur.key))) then
         st.at = st.at or tnow
         if tnow - st.at >= wait and not O.OnCooldown(cur) then
           O.Cool(cur, "empty")                -- nothing here: on to the next one
