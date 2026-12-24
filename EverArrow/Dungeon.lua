@@ -543,6 +543,36 @@ local function likeliest(list, fall, breathe)
   end end
   if #new == 0 then return nil end
   table.sort(new, function(x, y) return x.cost < y.cost end)
+  -- (none of them anywhere near where you were walking: better no word than a wrong one)
+  if fall and way and new[1].cost > 18 then sig("fall: none near the way") return nil end
+  -- (nobody jumps for a longer walk: of the places about as likely, the one with less of the way left. User 2026-12-24, put on the wrong side of
+  -- the bridge: "put me here but I'm on the other side")
+  local t = fall and DG.Target()
+  if t and I.Mesh and I.Mesh.Path then
+    local seen, least = {}, nil
+    for _, h in ipairs(new) do
+      if h.cost > new[1].cost + 12 then break end
+      local sp
+      for _, o in ipairs(seen) do if dist(o.p, h.p) < 15 and math.abs((o.p.z or 0) - (h.p.z or 0)) < 4 then sp = o break end end
+      if not sp and #seen < 4 then
+        sp = { p = h.p }
+        seen[#seen + 1] = sp
+        if breathe then breathe() end
+        local ok, way = pcall(I.Mesh.Path, S.inst, h.p.x, h.p.y, t.pt.x, t.pt.y, { az = h.p.z, bz = t.pt.z or t.pt.fz })
+        if ok and type(way) == "table" and #way > 0 then
+          local n, u = 0, h.p
+          for _, v in ipairs(way) do n = n + dist(u, v); u = v end
+          sp.left = n
+          least = math.min(least or n, n)
+        end
+      end
+      h.spot = sp
+    end
+    if least then
+      for _, h in ipairs(new) do h.cost = h.cost + (h.spot and h.spot.left and math.min(15, (h.spot.left - least) * 0.08) or 15); h.spot = nil end
+      table.sort(new, function(x, y) return x.cost < y.cost end)
+    end
+  end
   local lead = new[1]
   local base = lead.cost
   while #new > 25 do new[#new] = nil end
@@ -568,6 +598,21 @@ DG.Likeliest = likeliest
 -- that's where you are, and the way starts there anew.
 local GRAV, LEAP = 19.29, 7.956               -- yd/s2; how fast a jump goes up
 function DG.Drop(sec, jumped) return GRAV / 2 * sec * sec - (jumped and LEAP or 0) * sec end
+-- lava where somebody would land? Under a bridge the picture shows the bridge: lava close by, no deeper, is there too
+local function lavaLanding(x, y, z)
+  if not I.DLAVA then return false end
+  -- (a floor high over the lava has its picture too: only the lowest one lies in it)
+  local function lowest(u, v) for _, f in ipairs(I.Mesh.FloorsAt(S.inst, u, v)) do if f < z - 4 then return false end end return true end
+  if DG.LavaAt(S.inst, x, y, z) and lowest(x, y) then return true end
+  for _, r in ipairs({ 6, 12, 18 }) do for a = 0, 7 do
+    local u, v = x + r * math.cos(a * math.pi / 4), y + r * math.sin(a * math.pi / 4)
+    if DG.LavaAt(S.inst, u, v, z) and lowest(u, v) then
+      for _, f in ipairs(I.Mesh.FloorsAt(S.inst, u, v)) do if math.abs(f - z) <= 1 then return true end end
+    end
+  end end
+  return false
+end
+DG.LavaLanding = lavaLanding
 -- breathe: called now and then, to spread the search over some frames (the watcher below)
 function DG.Fell(sec, jumped, breathe)
   if not (S and S.base) or sec > 6 then return false end
@@ -594,12 +639,13 @@ function DG.Fell(sec, jumped, breathe)
       local l = math.sqrt(dx * dx + dy * dy)
       if l > 0.1 then
         -- (straight off it, either side: a step on, half a run, a run)
-        for _, far in ipairs({ 2, 3.5 * sec, 6.5 * sec }) do for side = -1, 1, 2 do
+        for _, far in ipairs({ 2, 3.5 * sec, 6.5 * sec, 7 * sec + 3 }) do for side = -1, 1, 2 do
           local x, y = mx - dy / l * far * side, my + dx / l * far * side
           for _, z in ipairs(Mh.FloorsAt(S.inst, x, y)) do
             if math.abs(mz - z - h) <= tol then
               local k = math.floor(x / 8) .. ":" .. math.floor(y / 8) .. ":" .. math.floor(z / 8)
-              if not cell[k] or #cell[k] < 3 then cell[k] = cell[k] or {}; cell[k][#cell[k] + 1] = true; list[#list + 1] = { x = x, y = y, z = z, at = { x = mx, y = my, z = mz } } end
+              if not cell[k] then cell[k] = { lava = lavaLanding(x, y, z) } end
+              if not cell[k].lava and #cell[k] < 3 then cell[k][#cell[k] + 1] = true; list[#list + 1] = { x = x, y = y, z = z, at = { x = mx, y = my, z = mz } } end
             end
           end
         end end
@@ -608,8 +654,11 @@ function DG.Fell(sec, jumped, breathe)
   end
   sig(#list > 0 and "fall: ledges found" or "fall: no ledge that high", string.format("%.2f s, %.0f yd%s", sec, h, jumped and ", jumped" or ""))
   if #list == 0 then return false end
+  local hyp0, odo0 = S.hyp, S.hypOdo
   local p, apart = likeliest(list, true, breathe)
   if not p then return false end
+  -- (it could have been anywhere: stay where you were)
+  if apart > 60 then S.hyp, S.hypOdo = hyp0, odo0; sig("fall: too many places") return false end
   if breathe then return p, apart, h end            -- (put there by the watcher, outside the search)
   return DG.Landed(p, apart, h)
 end
@@ -782,6 +831,32 @@ end
 local function inBox(g, x, y, m)
   m = m or 0
   return x >= g.x0 - m and x <= g.x1 + m and y >= g.y0 - m and y <= g.y1 + m
+end
+-- is a spot lava (Lava.lua: the squares of the rooms' pictures)? z: the floor's height there (another floor's room doesn't count)
+local HEX = { a = 10, b = 11, c = 12, d = 13, e = 14, f = 15 }
+function DG.LavaAt(inst, x, y, z)
+  local R, L = DG.Rooms(inst), I.DLAVA
+  if not (R and L) then return false end
+  for _, g in ipairs(R.groups) do
+    if inBox(g, x, y) and (not z or (z >= g.z0 - 12 and z <= g.z1 + 4)) then
+      for _, p in ipairs(g.pics) do
+        local l = L[p.f]
+        if l then
+          local ex, ny = p.y - y, x - p.x
+          local ca, sa = math.cos(p.a), math.sin(p.a)
+          local u, v = (ex * ca + ny * sa) / p.w + 0.5, 0.5 - (-ex * sa + ny * ca) / p.h
+          if u >= 0 and u < 1 and v >= 0 and v < 1 then
+            local rows = #l[2] * 4 / l[1]
+            local n = math.floor(v * rows) * l[1] + math.floor(u * l[1])
+            local ch = l[2]:sub(math.floor(n / 4) + 1, math.floor(n / 4) + 1)
+            local bits = tonumber(ch) or HEX[ch] or 0
+            if math.floor(bits / 2 ^ (3 - n % 4)) % 2 == 1 then return true end
+          end
+        end
+      end
+    end
+  end
+  return false
 end
 -- the room at a spot (the one whose floor is at that height when z is known): group or nil
 function DG.RoomAt(inst, x, y, z)
