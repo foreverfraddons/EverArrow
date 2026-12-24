@@ -23,8 +23,6 @@ local CELL = 40                              -- yards: the edges' grid (Dungeon.
 -- the minimap's width in yards (the game's zoom steps, indoors and out)
 local MINI_YARDS = { [0] = 300, 240, 180, 120, 80, 50 }
 local MINI_YARDS_OUT = { [0] = 466.67, 400, 333.33, 266.67, 200, 133.33 }
-local MINI_STEPS = 12                         -- yd walked since, not followed
-local MINI_KNOWN = 40                         -- yd: markers over the minimap only while you're known this closely
 local DISC, DIAMOND = I.MEDIA .. "disc", I.MEDIA .. "wp_diamond"
 local ARROW_TEX = "Interface\\Buttons\\UI-MicroStream-Yellow"   -- (points down; turned half round for up)
 local CHECK = "Interface\\RaidFrame\\ReadyCheck-Ready"
@@ -1596,7 +1594,7 @@ function draw(V)
       local out = okI and indoors == false
       V.yards = (I.Ping and 2 * I.Ping.Radius() or (out and MINI_YARDS_OUT or MINI_YARDS)[z] or 180) / math.max(50, V.w)
       -- (the picture over it, not followed: all of the way in the circle, as you walk off from where it began)
-      local way = V.full and cfg().miniFull == nil and DG.Route()
+      local way = V.full and DG.Route()
       if way and #way > 1 then
         local x0, x1, y0, y1 = 1e9, -1e9, 1e9, -1e9
         for _, p in ipairs(way) do x0, x1, y0, y1 = math.min(x0, p.x), math.max(x1, p.x), math.min(y0, p.y), math.max(y1, p.y) end
@@ -2278,49 +2276,80 @@ local function buildMini()
   return V
 end
 local function miniOn() return cfg().mini ~= false end
--- the way has to stay on the minimap (user 2026-12-23). Followed, it lies on the game's own. Not followed, the game's minimap moves on under
--- it - so once you've left the spot it was drawn for, the dungeon's own picture lies over the minimap with the way on it, both staying put,
--- till you're followed or there's nothing to be led to. Only with a known spot and pictures of the place; "mini full" turns it on for good or off
-local cover                                   -- the instance it lies there for
-function DM.MiniFull(e)
-  if cfg().miniFull ~= nil then return cfg().miniFull == true end
+-- the way has to stay on the minimap (user 2026-12-23: "it needs to stay ther persistantly so users can follow it"). In a dungeon the game
+-- tells no position, not even by a ping (Ping.lua), and its minimap moves on under anything drawn on it. So while you're led somewhere the
+-- dungeon's own picture lies over the minimap, all of the way on it, both staying put. A small button in its corner gives you the game's
+-- minimap with your dot, and back.
+-- the picture can lie there: you're led, your last spot is known, there are pictures of the place
+local function canCover(e)
   local S = DG.State()
-  if not (S and e and not e.live and DG.Target() and shown("route") and DG.Rooms and DG.Rooms(S.inst)) then cover = nil return false end
-  if cover == S.inst then return true end
-  cover = nil
-  if (S.moved or 0) < (I.Ping and I.Ping.State() and 40 or MINI_STEPS) then return false end
-  cover = S.inst
-  if I.db and not I.db.coverTold then
-    I.db.coverTold = true
-    I:Print("The dungeon's own map now lies over your minimap, so the way stays in place. /everarrow dmap mini full turns that off.")
-  end
-  return true
+  return S and e and not e.live and DG.Target() and shown("route") and DG.Rooms and DG.Rooms(S.inst) and true or false
+end
+function DM.MiniOn() return miniOn() and cfg().miniFull ~= false end
+function DM.SetMini(on)
+  if on then cfg().mini = nil; cfg().miniFull = nil else cfg().miniFull = false end
+  DM.SyncMini()
+end
+function DM.MiniFull(e)
+  if cfg().miniFull == true then cfg().miniFull = nil end      -- (an old "mini full": what it always does now)
+  return cfg().miniFull ~= false and canCover(e)
+end
+local function miniSwitch(V)
+  if V.switch then return V.switch end
+  local b = CreateFrame("Button", nil, Minimap)
+  V.switch = b
+  b:SetSize(22, 22)
+  local round = V.mask ~= nil
+  -- (on the round minimap: on its rim, at the lower left)
+  if round then b:SetPoint("CENTER", Minimap, "BOTTOMLEFT", 26, 26) else b:SetPoint("BOTTOMLEFT", Minimap, "BOTTOMLEFT", 3, 3) end
+  if b.SetFrameLevel then b:SetFrameLevel((V.frame:GetFrameLevel() or 1) + 40) end
+  b.rim = b:CreateTexture(nil, "BACKGROUND"); b.rim:SetTexture(DISC); b.rim:SetAllPoints(); b.rim:SetVertexColor(0.72, 0.6, 0.42, 1)
+  b.bg = b:CreateTexture(nil, "BORDER"); b.bg:SetTexture(DISC); b.bg:SetPoint("TOPLEFT", 1.5, -1.5); b.bg:SetPoint("BOTTOMRIGHT", -1.5, 1.5); b.bg:SetVertexColor(0.05, 0.035, 0.025, 1)
+  b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetPoint("CENTER")
+  if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+  b:SetScript("OnClick", function(_, which)
+    if which == "RightButton" then DM.Show() return end
+    DM.SetMini(not DM.MiniOn())
+    if GameTooltip then GameTooltip:Hide() end
+  end)
+  b:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    if DM.MiniOn() then
+      GameTooltip:SetText("Dungeon map with your way")
+      GameTooltip:AddLine("The green dot is where EverArrow last knew you to be: it moves on at a boss, something you loot, somebody you talk to, a new area.", 0.8, 0.8, 0.8, true)
+      GameTooltip:AddLine("Click: the game's minimap with your own dot", 1, 0.82, 0)
+    else
+      GameTooltip:SetText("The game's minimap")
+      GameTooltip:AddLine("Click: the dungeon map with your way", 1, 0.82, 0)
+    end
+    GameTooltip:AddLine("Right-click: the big dungeon map", 1, 0.82, 0)
+    GameTooltip:Show()
+  end)
+  b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  b:Hide()
+  return b
 end
 function DM.SyncMini()
   local V = views.mini or buildMini()
   if not V then return end
-  local e = DG.State() and DG.Estimate()
+  local e = DG.State() and DG.Estimate() or nil
   V.full = DM.MiniFull(e)
   V.bg:SetShown(V.full)
-  -- (markers only: while where you are is known closely - else they'd sit in the wrong place on the real minimap)
-  -- (user 2026-12-22: "Routes in dungeons should stay in a fixed location on the minimap": followed by a ping they do -
-  -- Ping.lua. Not followed, the minimap moves on under them as you walk: only shown until you've gone a few steps)
-  local S = DG.State()
-  local known = V.full or (e and (e.live and e.r <= 60 or ((e.r or 1e9) <= MINI_KNOWN and (S.moved or 0) < (I.Ping and I.Ping.State() and 40 or MINI_STEPS))))
-  if DG.State() and miniOn() and Minimap:IsVisible() and known then
+  local there = DG.State() ~= nil and miniOn() and Minimap:IsVisible()
+  if there and (V.full or e and e.live and e.r <= 60) then
     if not V.frame:IsShown() then V.frame:Show() end
     draw(V)
-    -- (in a group: one click of yours holds it)
-    local ask = not V.full and DG.Target() ~= nil and I.Ping ~= nil and I.Ping.AskClick ~= nil and I.Ping.AskClick()
-    if ask and not V.ask then
-      V.ask = V.frame:CreateFontString(nil, "OVERLAY")
-      V.ask:SetFont(T.FONT, 11, "OUTLINE"); V.ask:SetTextColor(0.27, 1, 0.55, 1)
-      V.ask:SetPoint("BOTTOM", Minimap, "BOTTOM", 0, 22); V.ask:SetJustifyH("CENTER")
-      V.ask:SetText("Click the minimap once:\nthe way stays in place")
-    end
-    if V.ask then V.ask:SetShown(ask and true or false) end
   else
     V.frame:Hide()
+  end
+  local b = miniSwitch(V)
+  local on = there and canCover(e) or false
+  b:SetShown(on)
+  if on then
+    -- (what a click gives you: the game's dot, or the way)
+    local full = V.full
+    b.icon:SetTexture(I.MEDIA .. (full and "arrow" or "wp_diamond")); b.icon:SetSize(full and 13 or 14, full and 13 or 14)
+    b.icon:SetVertexColor(full and 1 or COL.route[1], full and 0.85 or COL.route[2], full and 0.3 or COL.route[3], 1)
   end
 end
 
@@ -2434,7 +2463,8 @@ ticker:SetScript("OnUpdate", function(_, el)
   acc = 0
   if DG.State() and (asking or #askList > 0) then pcall(askNext) end
   if not DG.State() then
-    if views.mini and views.mini.frame:IsShown() then views.mini.frame:Hide() end
+    local m = views.mini
+    if m then m.frame:Hide(); if m.switch then m.switch:Hide() end end
     return
   end
   pcall(DM.SyncMini)
@@ -2452,7 +2482,7 @@ I:On("PLAYER_ENTERING_WORLD", function()
       pcall(DM.SyncMini)
     else
       DM.Hide()
-      if views.mini then views.mini.frame:Hide() end
+      if views.mini then views.mini.frame:Hide(); if views.mini.switch then views.mini.switch:Hide() end end
       lookCache.key = nil
     end
   end)
@@ -2460,7 +2490,7 @@ end)
 I:On("IN_DUNGEON", function() DM.Draw() end)
 I:On("IN_DUNGEON_PICK", function() I.Throttle("eadmpick", 0.05, function() DM.Draw() end) end)
 
-I:Command("dmap", "the dungeon map (in a dungeon it's in the world map, M); 'world' / 'mini' turn it on / off in the world map / over the minimap; 'mini full': the whole picture over the minimap", function(arg)
+I:Command("dmap", "the dungeon map (in a dungeon it's in the world map, M); 'world' / 'mini' turn it on / off in the world map / over the minimap; 'mini full': the game's minimap, or the dungeon map with your way over it", function(arg)
   if arg == "world" then
     cfg().world = cfg().world == false
     I:Print("Dungeon map in the world map: " .. (worldOn() and "on" or "off"))
@@ -2474,9 +2504,8 @@ I:Command("dmap", "the dungeon map (in a dungeon it's in the world map, M); 'wor
     return
   end
   if arg == "mini full" then
-    cfg().miniFull = not (views.mini and views.mini.full or false)
-    I:Print("The whole dungeon map over the minimap (not just markers): " .. (cfg().miniFull and "on" or "off"))
-    pcall(DM.SyncMini)
+    pcall(DM.SetMini, not DM.MiniOn())
+    I:Print("The dungeon map over the minimap: " .. (DM.MiniOn() and "on" or "off"))
     return
   end
   local V = DM.Main()

@@ -427,10 +427,7 @@ local function buildSettings()
   hreset:SetScript("OnClick", function() hudReset(form) end)
   form.y = form.y - 32
   form.head("Dungeon map")
-  if I.Ping and I.Ping.Mode then
-    form.dropdown("Hold the way on the minimap: ping", { { id = "alone", label = "By itself when alone" }, { id = "always", label = "Always (group hears it)" }, { id = "never", label = "When I click it" } },
-      function() return I.Ping.Mode() end, function(id) I.Ping.SetMode(id) end)
-  end
+  form.dropdown("Dungeon map over the minimap", ONOFF, function() return I.DungeonMap.MiniOn() end, function(id) I.DungeonMap.SetMini(id) end)
   form.dropdown("See-through map in dungeons", ONOFF, function() return I.DungeonGlass.On() end, function(id) I.DungeonGlass.Set(id) end)
   local gl = T.Button(f, "Size, transparency, its key", 272, 24, true)
   gl:SetPoint("TOPLEFT", 14, form.y)
