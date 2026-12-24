@@ -479,7 +479,8 @@ local function tick()
     end
   end
   -- wherever the steps are: at the target is at the target
-  if cur and near(here, cur.c.pt, 6) then G:Arrived() end
+  -- (but not right over or under it on another floor: on the grass above Lariss Pavilion's tunnel, under an innkeeper)
+  if cur and near(here, cur.c.pt, 6) and not (I.Floors and I.Floors.Elsewhere and I.Floors.Elsewhere(here, cur.c.pt)) then G:Arrived() end
 end
 I:On("IN_READY", function()
   if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(0.5, function() pcall(tick) end) end

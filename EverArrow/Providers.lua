@@ -791,7 +791,7 @@ function P.CorpseSpot()
     if not (here and here.i == deathInst) then
       -- (r85: a dungeon with more doors - the one for the part you died in: user 2026-12-22)
       local e = I.Entrance and I.Entrance(deathInst, here, deathInside)
-      if e then return { i = e.i, x = e.x, y = e.y, title = "Your corpse - " .. e.name .. (I.DOORS and I.DOORS[deathInst] and "" or " entrance") } end
+      if e then return { i = e.i, x = e.x, y = e.y, z = e.z, title = "Your corpse - " .. e.name .. (I.DOORS and I.DOORS[deathInst] and "" or " entrance") } end
     end
   end
   if C_DeathInfo and C_DeathInfo.GetCorpseMapPosition and C_Map and C_Map.GetBestMapForUnit then
@@ -830,7 +830,7 @@ local function corpse()
   if ghost() and not pvp then
     local p = P.CorpseSpot()
     if p then
-      I:SetTarget({ source = "corpse", i = p.i, wx = p.x, wy = p.y, title = p.title or "Your corpse", mode = "waypoint",
+      I:SetTarget({ source = "corpse", i = p.i, wx = p.x, wy = p.y, wz = p.z, title = p.title or "Your corpse", mode = "waypoint",
         stay = true, quiet = true, nopin = true })
     end
   else

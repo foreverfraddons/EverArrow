@@ -50,20 +50,36 @@ I.ENTRANCES = {
 -- for routes. Same goes for when you die, should lead you to the correct entrance based on where you were when you
 -- died"). Each door: where it stands in the world (the game's AreaTrigger table, classic era) and where it puts you
 -- inside (`inx`, `iny`: the world database's areatrigger_teleport targets - AzerothCore's, GPL-2.0, as DG.ARRIVE).
---   [instance] = { { name, continent, x, y, z, inx, iny, inz }, ... }
+--   [instance] = { { name, continent, x, y, z, inx, iny, inz, key }, ... }   key = the item that opens it, when it's locked
+-- (x, y, z = the portal itself. Give z on with it: Lariss Pavilion's lies in a tunnel 40 yards under the grass, and
+-- without the height the arrow led to the hill on top - user 2026-12-24 "this is not the diremaul east entrance")
 I.DOORS = {
-  [189] = { { "Graveyard", 0, 2924.4, -798.4, 161.6, 1688.99, 1053.48, 18.7 }, { "Cathedral", 0, 2925.2, -820.5, 161.6, 855.68, 1321.50, 18.7 },
-            { "Armory", 0, 2878.0, -839.3, 163.0, 1610.83, -323.43, 18.7 }, { "Library", 0, 2859.7, -824.9, 162.1, 255.35, -209.09, 18.7 } },
+  [189] = { { "Graveyard", 0, 2924.4, -798.4, 161.6, 1688.99, 1053.48, 18.7 }, { "Cathedral", 0, 2925.2, -820.5, 161.6, 855.68, 1321.50, 18.7, 7146 },
+            { "Armory", 0, 2878.0, -839.3, 163.0, 1610.83, -323.43, 18.7, 7146 }, { "Library", 0, 2859.7, -824.9, 162.1, 255.35, -209.09, 18.7 } },
   [70]  = { { "Main entrance", 0, -6053.7, -2954.6, 213.7, -226.80, 49.09, -46.0 }, { "Back door", 0, -6606.5, -3762.2, 266.9, -214.02, 383.61, -38.8 } },
-  [90]  = { { "Front door", 0, -5161.3, 939.6, 258.3, -332.22, -2.28, -150.9 }, { "Train Depot (back door)", 0, -4858.3, 785.0, 241.1, -736.51, 2.71, -250.0 } },
-  [329] = { { "Main gate (Scarlet side)", 0, 3392.5, -3379.3, 143.0, 3395.09, -3380.25, 142.7 }, { "Service entrance (Undead side)", 0, 3237.5, -4060.6, 112.0, 3593.15, -3646.56, 138.5 } },
+  [90]  = { { "Front door", 0, -5161.3, 939.6, 258.3, -332.22, -2.28, -150.9 }, { "Train Depot (back door)", 0, -4858.3, 785.0, 241.1, -736.51, 2.71, -250.0, 6893 } },
+  [329] = { { "Main gate (Scarlet side)", 0, 3392.5, -3379.3, 143.0, 3395.09, -3380.25, 142.7 }, { "Service entrance (Undead side)", 0, 3237.5, -4060.6, 112.0, 3593.15, -3646.56, 138.5, 12382 } },
   [349] = { { "Orange (Foulspore Cavern)", 1, -1484.1, 2617.6, 75.7, 1019.69, -458.31, -43.4 }, { "Purple (The Wicked Grotto)", 1, -1182.0, 2861.9, 85.3, 752.91, -616.53, -33.1 } },
-  [429] = { { "East wing - west door", 1, -3730.5, 934.0, 161.0, 44.45, -154.82, -2.7 }, { "East wing - south door", 1, -3981.6, 771.2, 161.0, -201.11, -328.66, -2.7 },
-            { "East wing - east door", 1, -4028.2, 124.0, 26.8, 9.31, -837.09, -32.5 }, { "West wing - south door", 1, -3837.8, 1250.2, 160.2, -62.97, 159.87, -3.5 },
-            { "West wing - north door", 1, -3742.0, 1249.2, 160.2, 31.56, 159.45, -3.5 }, { "North wing", 1, -3520.6, 1068.7, 161.1, 255.25, -16.06, -2.6 } },
+  [429] = { { "East wing - courtyard", 1, -3730.5, 934.0, 161.0, 44.45, -154.82, -2.7 }, { "East wing - Eldreth Row", 1, -3981.6, 771.2, 161.0, -201.11, -328.66, -2.7 },
+            { "East wing - Lariss Pavilion (back door)", 1, -4028.2, 124.0, 26.8, 9.31, -837.09, -32.5, 18249 }, { "West wing - south door", 1, -3837.8, 1250.2, 160.2, -62.97, 159.87, -3.5, 18249 },
+            { "West wing - north door", 1, -3742.0, 1249.2, 160.2, 31.56, 159.45, -3.5, 18249 }, { "North wing", 1, -3520.6, 1068.7, 161.1, 255.25, -16.06, -2.6, 18249 } },
 }
 -- (Molten Core's own door - "The Molten Core Window Entrance", low in Blackrock Mountain - not Blackrock Spire's)
 I.ENTRANCES[409] = { name = "Molten Core", { 0, -7510.9, -1035.9 } }
+
+-- a locked door you have no key for? (the key ring counts; a rogue can pick these)
+function I.DoorLocked(d)
+  if not (d and d.key) then return false end
+  local f = (C_Item and C_Item.GetItemCount) or GetItemCount
+  local ok, n = pcall(f or error, d.key)
+  return not (ok and type(n) == "number" and n > 0)
+end
+
+-- the part of the dungeon a door belongs to: doors of one part lead to the same rooms
+function I.DoorWing(inst, d)
+  if inst == 189 then return d.name end                    -- Scarlet Monastery: four dungeons of their own
+  return d.name:match("^(%a+ wing)") or "all"
+end
 
 -- an instance's doors: { { name, i, x, y, z, inx, iny }, ... } (one door: its single spot), nil when not known
 function I.Doors(inst)
@@ -71,7 +87,7 @@ function I.Doors(inst)
   local d = I.DOORS[inst]
   if d then
     local out = {}
-    for k, v in ipairs(d) do out[k] = { name = v[1], i = v[2], x = v[3], y = v[4], z = v[5], inx = v[6], iny = v[7], inz = v[8], door = k } end
+    for k, v in ipairs(d) do out[k] = { name = v[1], i = v[2], x = v[3], y = v[4], z = v[5], inx = v[6], iny = v[7], inz = v[8], key = v[9], door = k } end
     return out
   end
   local e = I.ENTRANCES[inst]
@@ -152,12 +168,26 @@ function I.Entrance(inst, here, inside)
         if not bd or d < bd then best, bd = p, d end
       end
     end
+    -- (a locked one you can't open, and not the one you came in by: another door of the same wing, if there is one)
+    if best and best.door ~= came and I.DoorLocked(best) then
+      local w, alt, ad = I.DoorWing(inst, best)
+      for _, p in ipairs(doors) do
+        if p.inx and I.DoorWing(inst, p) == w and not I.DoorLocked(p) then
+          local d = (p.inx - inside.x) ^ 2 + (p.iny - inside.y) ^ 2
+          if not ad or d < ad then alt, ad = p, d end
+        end
+      end
+      -- (every door of the wing locked: the one you did come in by, when it's this wing's)
+      local cd = came and doors[came]
+      best = (cd and I.DoorWing(inst, cd) == w and cd) or alt or best
+    end
   end
   if not best and came then best = doors[came] end
   if not best then
     local bd
     for _, p in ipairs(doors) do
       local d = (here and here.i == p.i) and ((p.x - here.x) ^ 2 + (p.y - here.y) ^ 2) or math.huge
+      if d < math.huge and I.DoorLocked(p) then d = d + 1e8 end
       if not best or d < bd then best, bd = p, d end
     end
   end
