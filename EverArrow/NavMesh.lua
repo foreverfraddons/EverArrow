@@ -1078,6 +1078,19 @@ function M.HeightAt(t, k, x, y)
   return best, false
 end
 
+-- the heights of all the floors right at a spot (none: it's off the walking map) - Dungeon.lua, where a fall can have ended
+function M.FloorsAt(inst, x, y)
+  local tx, ty = tileOf(inst, x, y)
+  local t = tx and getTile(inst, tx, ty)
+  local out = {}
+  if not t then return out end
+  local BS = t.T / 16
+  for _, k in ipairs(t.bucket[floor((t.X1 - x) / BS) * 16 + floor((t.Y1 - y) / BS)] or {}) do
+    if inside(t, k, x, y) then out[#out + 1] = M.HeightAt(t, k, x, y) end
+  end
+  return out
+end
+
 -- how long a lift's ride takes (seconds; ForeverDB spf.Routes, kind lift: from leaving one stop to reaching the
 -- other) - the shortest of its rides, 4 s when not known
 local rides

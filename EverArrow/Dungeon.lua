@@ -333,10 +333,11 @@ function DG.Where()
     return rec and rec[1] or nil
   end
   if why == "came in at the door" then return far and "You came in at the entrance" or "You're at the entrance", "the entrance" end
+  if why == "fell" then return far and "Last seen where you jumped down" or "You jumped down here", "where you jumped down" end
   local room = why:match("^in (.+)$") or why:match("^walked into (.+)$")
   if room then return (far and "You were in " or "You're in ") .. room, room end
   local who = why:match("^fighting (.+)$") or why:match("^at (.+)$") or why:match("^pointed at (.+)$") or why:match("^quest: (.+)$")
-    or why:match("^passed (.+)$") or why:match("^targeted (.+)$")
+    or why:match("^passed (.+)$") or why:match("^targeted (.+)$") or why:match("^killed (.+)$")
   if not who then local key = why:match("^looted (.+)$"); who = key and (creature(key) or nil) end
   if who then return (far and "Last seen near " or "You're near ") .. who, who end
   return nil
@@ -464,7 +465,8 @@ local PULL = 40
 DG.PULL = PULL
 -- which of them it was. Every spot of that kind could be it, so the whole chain counts: from the last spot that was sure, over the ones met
 -- since, each no farther from the one before than you've walked between them, near the way you're led and forward along it; none twice.
--- The chain that fits best says where you are now, and a wrong guess is put right by the next ones.
+-- The chain that fits best says where you are now, and a wrong guess is put right by the next ones. The way you're led is only a hint: people
+-- take shortcuts and turn round (user 2026-12-24: "just not ver yaccurately when I stopped going straight"). Weights: test/simloot.lua.
 -- -> the spawn, how far apart those about as likely lie from it
 local WPULL = 20                              -- yd: a mob dies this far from his spot, usually at most
 local function wayFrom()
@@ -477,7 +479,7 @@ local function wayFrom()
     if Mh and Mh.Has and Mh.Has(S.inst) then
       local ok, p = pcall(Mh.Path, S.inst, b.x, b.y, t.pt.x, t.pt.y, { az = b.z, bz = t.pt.z or t.pt.fz })
       if ok and type(p) == "table" and #p > 0 then
-        S.baseWay = { { x = b.x, y = b.y } }
+        S.baseWay = { { x = b.x, y = b.y, z = b.z } }
         for _, q in ipairs(p) do S.baseWay[#S.baseWay + 1] = q end
       end
     end
@@ -485,7 +487,7 @@ local function wayFrom()
   return S.baseWay
 end
 -- where along the way a spot lies -> list of { yards off it, yards along it } (it may pass him twice)
-local function onWay(way, p)
+local function onWay(way, p, floors)
   local out, done, last = {}, 0, nil
   for k = 1, #way - 1 do
     local u, v = way[k], way[k + 1]
@@ -493,6 +495,8 @@ local function onWay(way, p)
     local l = math.sqrt(dx * dx + dy * dy)
     local t = l > 0 and math.max(0, math.min(1, ((p.x - u.x) * dx + (p.y - u.y) * dy) / (l * l))) or 0
     local d, al = math.sqrt((p.x - u.x - dx * t) ^ 2 + (p.y - u.y - dy * t) ^ 2), done + l * t
+    -- (right over or under it is another floor)
+    if floors and p.z and u.z and v.z then d = d + math.max(0, math.abs(u.z + (v.z - u.z) * t - p.z) - 4) * 1.5 end
     if d <= 60 then
       if last and al - last[2] < 40 then if d < last[1] then last[1], last[2] = d, al end
       else last = { d, al }; out[#out + 1] = last end
@@ -501,7 +505,8 @@ local function onWay(way, p)
   end
   return out
 end
-local function likeliest(list)
+-- fall: where a drop can have ended (DG.Fell), each with the ledge it began at (q.at): that one lies along what you walked, not the landing
+local function likeliest(list, fall, breathe)
   if not (S and S.base) then return nil end
   local was = S.baseKey
   local way = wayFrom()
@@ -513,23 +518,27 @@ local function likeliest(list)
   -- (never one farther from the sure spot than you've walked since, and a pull)
   local reach = math.max(0, (S.odo or 0) - (S.baseOdo or 0)) + (S.base.r or 10) + PULL + 10
   for _, q in ipairs(list) do if dist(S.base, q) <= reach then
-    local places = way and onWay(way, q) or {}
-    if #places == 0 then places[1] = { 60 } end
+    if breathe then breathe() end
+    local places = way and onWay(way, q.at or q, fall) or {}
+    q.z = q.z or spawnZ(q.x, q.y)
+    if #places == 0 then places[1] = { fall and 60 or 45 } end
     for _, w in ipairs(places) do
       local best, from
       for _, h in ipairs(hyp) do
-        local d = dist(h.p, q)
+        local d = dist(h.p, q.at or q)
         local c = h.cost + math.max(0, d - walked - WPULL) * 1.5
+        -- (another floor is a walk of its own: a slope takes at least twice its height)
+        if not fall and q.z and h.p.z then c = c + math.max(0, math.abs(q.z - h.p.z) * 2 - walked - WPULL) end
         if w[2] and h.al then
           local fwd = w[2] - h.al
           c = c + math.max(0, walked * 0.5 - fwd) * 0.15 + math.max(0, fwd - walked - 5) * 0.6 + math.max(0, -fwd - 15) * 0.5
-        else c = c + math.max(0, walked * 0.6 - d) * 0.25 + 5 end
+        else c = c + math.max(0, walked * 0.5 - d) * 0.15 end
         -- (none twice)
         local b = h
         while b do if b.p == q then c = c + 40 break end b = b.from end
         if not best or c < best then best, from = c, h end
       end
-      new[#new + 1] = { p = q, al = w[2], cost = best + w[1] * 0.35, from = from }
+      new[#new + 1] = { p = q, al = not fall and w[2] or nil, cost = best + w[1] * (fall and 0.35 or 0.12), from = from }
     end
   end end
   if #new == 0 then return nil end
@@ -553,6 +562,121 @@ local function likeliest(list)
   return lead.p, apart
 end
 DG.Likeliest = likeliest
+
+-- a drop (user 2026-12-24: "I jump off the bridge to skip some walking and it was still sending me forward instead"): the game tells when you
+-- fall, and how long you did says how deep. So: which ledges within your reach have a floor that far below them? Often just one place - then
+-- that's where you are, and the way starts there anew.
+local GRAV, LEAP = 19.29, 7.956               -- yd/s2; how fast a jump goes up
+function DG.Drop(sec, jumped) return GRAV / 2 * sec * sec - (jumped and LEAP or 0) * sec end
+-- breathe: called now and then, to spread the search over some frames (the watcher below)
+function DG.Fell(sec, jumped, breathe)
+  if not (S and S.base) or sec > 6 then return false end
+  local h = DG.Drop(sec, jumped)
+  if h < 5 then return false end
+  -- (the ledges are made ready when you come in, not here: a raid's are too many)
+  local E, Mh = DG.EdgesReady and DG.EdgesReady(S.inst), I.Mesh
+  if not (E and Mh and Mh.FloorsAt) then sig("fall: no walking map") return false end
+  local from = S.hyp or { { p = S.base, cost = 0 } }
+  local walked = math.max(0, (S.odo or 0) - (S.hypOdo or S.baseOdo or 0))
+  local tol = 1.2 + 0.08 * h
+  local function near(x, y)
+    for _, q in ipairs(from) do if (q.p.x - x) ^ 2 + (q.p.y - y) ^ 2 <= (walked + WPULL + 10) ^ 2 then return true end end
+  end
+  local list, cell, tried = {}, {}, {}
+  for _, ed in ipairs(E) do
+    local mx, my, mz = (ed[1] + ed[4]) / 2, (ed[2] + ed[5]) / 2, (ed[3] + ed[6]) / 2
+    -- (one ledge in 4 yd is enough: some maps have tens of thousands of short edges)
+    local tk = math.floor(mx / 4) * 4000003 + math.floor(my / 4) * 2003 + math.floor(mz / 4)
+    if not tried[tk] and near(mx, my) then
+      tried[tk] = true
+      if breathe then breathe() end
+      local dx, dy = ed[4] - ed[1], ed[5] - ed[2]
+      local l = math.sqrt(dx * dx + dy * dy)
+      if l > 0.1 then
+        -- (straight off it, either side: a step on, half a run, a run)
+        for _, far in ipairs({ 2, 3.5 * sec, 6.5 * sec }) do for side = -1, 1, 2 do
+          local x, y = mx - dy / l * far * side, my + dx / l * far * side
+          for _, z in ipairs(Mh.FloorsAt(S.inst, x, y)) do
+            if math.abs(mz - z - h) <= tol then
+              local k = math.floor(x / 8) .. ":" .. math.floor(y / 8) .. ":" .. math.floor(z / 8)
+              if not cell[k] or #cell[k] < 3 then cell[k] = cell[k] or {}; cell[k][#cell[k] + 1] = true; list[#list + 1] = { x = x, y = y, z = z, at = { x = mx, y = my, z = mz } } end
+            end
+          end
+        end end
+      end
+    end
+  end
+  sig(#list > 0 and "fall: ledges found" or "fall: no ledge that high", string.format("%.2f s, %.0f yd%s", sec, h, jumped and ", jumped" or ""))
+  if #list == 0 then return false end
+  local p, apart = likeliest(list, true, breathe)
+  if not p then return false end
+  if breathe then return p, apart, h end            -- (put there by the watcher, outside the search)
+  return DG.Landed(p, apart, h)
+end
+function DG.Landed(p, apart, h)
+  note(string.format("fell %.0f yd (%.0f,%.0f), others within %.0f", h, p.x, p.y, apart))
+  -- (a guess like a loot: never the sure spot the rest is held to)
+  return DG.SetAnchor(p.x, p.y, p.z, 10 + apart, "fell", true)
+end
+do
+  local fell, last, jumpAt, leapt, off = nil, 0, -10, false, false
+  local job_t0 = 0
+  if hooksecurefunc and JumpOrAscendStart then hooksecurefunc("JumpOrAscendStart", function() jumpAt = now() end) end
+  -- (one that tells nothing: floating down, in water, on a taxi or a lift, thrown about by a leap spell)
+  local FLOAT = { 130, 1706, 11624, 111759 }    -- Slow Fall, Levitate
+  local function floating()
+    local get = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+    if get then for _, id in ipairs(FLOAT) do local ok, a = pcall(get, id); if ok and a ~= nil then return true end end end
+    for _, f in ipairs({ "IsSwimming", "IsFlying", "UnitOnTaxi" }) do
+      if _G[f] then local ok, v = pcall(_G[f], "player"); if not ok or secret(v) or v == true then return true end end
+    end
+    return false
+  end
+  -- (a few thousandths of a second a frame; whatever places you meanwhile wins)
+  local job
+  local function seek(sec, jumped)
+    local run, at = S, S.anchor
+    job = coroutine.create(function()
+      return DG.Fell(sec, jumped, function()
+        if debugprofilestop and debugprofilestop() - job_t0 > 4 then coroutine.yield() end
+        if S ~= run or S.anchor ~= at then error("elsewhere", 0) end
+      end)
+    end)
+  end
+  I:On("PLAYER_ENTERING_WORLD", function() fell, job = nil, nil end)
+  local f = CreateFrame("Frame")
+  f:SetScript("OnUpdate", function()
+    if not S then fell = nil return end
+    if job then
+      job_t0 = debugprofilestop and debugprofilestop() or 0
+      local j = job
+      local ok, p, apart, h = coroutine.resume(j)
+      if job == j and (not ok or coroutine.status(j) == "dead") then
+        job = nil
+        if ok and type(p) == "table" and S then pcall(DG.Landed, p, apart, h) end
+      end
+    end
+    local t = now()
+    local gap = t - last
+    last = t
+    local ok, v = pcall(IsFalling)
+    v = ok and plain(v) or false
+    if v and not fell then fell, leapt, off = t, t - jumpAt < 0.25, gap > 0.1
+    elseif fell then
+      -- (a frame that took long, or a jump pressed again while falling: two falls may look like one)
+      if gap > 0.2 or jumpAt > fell + 0.05 then off = true end
+      if not v then
+        local sec, bad = t - fell, off
+        fell = nil
+        -- (a jump on the level takes 0.83 s; one we weren't told of must not pass for a drop. A moment later it shows whether it ended in water)
+        if not bad and sec > (leapt and 1.1 or 0.95) and sec < 4 and not floating() then
+          local jumped, run = leapt, S
+          I.After(0.15, function() if S and S == run and not floating() then seek(sec, jumped) end end)
+        end
+      end
+    end
+  end)
+end
 -- one death is told up to three times (experience line, quest count, loot): only new when this way of telling is ahead of the others
 local function newDeath(key, how)
   if not (S and key) then return true end
@@ -1012,7 +1136,7 @@ local function enter(isLogin, isReload)
   -- (the room you're in by its name: where you are when nothing else says - logged in, a door not known)
   pcall(roomName, "entered")
   -- (the spawns by name, the walking map: ready out of combat)
-  I.After(1, function() if S and S.inst == inst then pcall(index, inst); if DG.Scan then pcall(DG.Scan, true) end; if DG.LeadSoon then DG.LeadSoon() end end end)
+  I.After(1, function() if S and S.inst == inst then pcall(index, inst); if DG.Scan then pcall(DG.Scan, true) end; if DG.LeadSoon then DG.LeadSoon() end; if kind == "party" and DG.Edges then pcall(DG.Edges, inst) end end end)
 end
 I:On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
   I.After(1, function() enter(isLogin, isReload) end)
@@ -1392,6 +1516,7 @@ function DG.Edges(inst)
   edgeCache[inst] = o
   return o or nil
 end
+function DG.EdgesReady(inst) return edgeCache[inst] or nil end
 function DG.ForgetEdges() wipe(edgeCache); wipe(transCache); wipe(levelCache) end
 -- (r85: only where rooms lie over each other - a long slope isn't floors: two rooms' pictures overlapping by a third
 -- of the smaller, 10 yd or more apart in height; the floors 15 yd or more apart)
