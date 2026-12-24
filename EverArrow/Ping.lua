@@ -4,8 +4,10 @@
 -- slid along with you. A ping on the minimap is a spot in the world the game itself holds still: Minimap:GetPingPosition
 -- says how far it is from you right now. One ping while EverArrow knows where you are (at the door, at a boss) gives the
 -- ping's own place - and from then on yours, wherever you go.
---   * EverArrow never pings by itself (a ping is seen and heard by the whole group): you click the minimap once, or
---     somebody else in the group pings. A newer ping takes over from the last one without losing you.
+--   * Alone, EverArrow pings by itself at the door, and again wherever it knows you closely after losing you (user 2026-12-23: "it
+--     needs to stay ther persistantly so users can follow it"). In a group everybody would see and hear it: there you click the
+--     minimap once (a line under the way says so), or choose "Always by itself" in the settings; somebody else's ping does as well.
+--     A newer ping takes over from the last one without losing you.
 --   * Nothing is taken on trust: what the ping says is used only once it has moved as fast as you run (GetUnitSpeed).
 --     A client that hides it or holds it still inside: left alone, the map works from landmarks as before.
 --   * Rotate Minimap has to be off (with it on the ping's direction depends on where you face, which isn't told inside).
@@ -101,6 +103,14 @@ local function sample()
   rec.s[#rec.s + 1] = line
 end
 
+-- this game holds no ping still in here (kept until the game itself changes)
+local function build() local ok, _, b = pcall(GetBuildInfo or error); return ok and tostring(b) or "?" end
+function PG.Broken(sure)
+  if not I.db or I.db.pingWorks ~= nil then return end      -- (it has worked: a wall you ran against, or a blink; and said once is enough)
+  I.db.pingStrikes = sure and 3 or (tonumber(I.db.pingStrikes) or 0) + 1
+  if I.db.pingStrikes >= 3 then I.db.pingWorks, I.db.pingBuild = false, build() end
+end
+
 -- ------------------------------------------------------------------ a ping
 function PG.OnPing()
   local S = DG.State()
@@ -108,7 +118,7 @@ function PG.OnPing()
   local was = live(S)
   if not n or not S then
     -- (this client doesn't tell, or not in here: not asked for again)
-    if S and I.db and (e == "secret" or e == "error" or e == "no such call") and not I.db.pingWorks then I.db.pingWorks = false end
+    if S and I.db and (e == "secret" or e == "error" or e == "no such call") and not I.db.pingWorks then PG.Broken(true) end
     P = nil
     return
   end
@@ -131,6 +141,7 @@ function PG.OnPing()
 end
 I:On("MINIMAP_PING", function(unit)
   record(I.Secret and I.Secret(unit) and "?" or tostring(unit))
+  PG.seen = (PG.seen or 0) + 1
   -- (the game's own answer is set by the end of this frame; nothing it says till then is your own moving)
   if P then P.hold = now() + 1 end
   I.After(0, function() local ok, err = pcall(PG.OnPing); if not ok then P = nil; I:Debug(err) end end)
@@ -166,13 +177,14 @@ end
 local function lostIt(why)
   if P then I:Debug("ping lost: " .. why) end
   if rec then rec.s[#rec.s + 1] = "given up: " .. why end
+  if P and not P.ok and why == "no ping any more" then PG.Broken() end
   -- (what it knew last stays the last known spot)
   local S = DG.State()
   if live(S) and S.anchor then
     local q = P
     P = nil
     DG.SetAnchor(q.x, q.y, q.z, q.r + 30, S.anchor.why)
-    I:Print("The dungeon map lost you - click your minimap once more and it follows you again.")
+    if not PG.CanSelf() then I:Print("The dungeon map lost you - click your minimap once more and it follows you again.") end
   end
   P = nil
 end
@@ -220,13 +232,14 @@ f:SetScript("OnUpdate", function(_, el)
       P.bad = 0
       if not P.ok then
         P.ok = true
+        PG.again()
         following()
         if I.db then I.db.pingWorks = true end
       end
     else
       P.bad = (P.bad or 0) + 1
       if P.bad >= 3 then
-        if not P.ok and q < 0.1 and I.db then I.db.pingWorks = false end
+        if not P.ok and q < 0.1 and I.db then PG.Broken() end
         lostIt(string.format("moves %.2f of what you run", q))
         return
       end
@@ -250,13 +263,69 @@ f:SetScript("OnUpdate", function(_, el)
   end
 end)
 
+-- ------------------------------------------------------------------ pinging by itself
+-- "alone" (the usual), "always", "never"
+function PG.Mode() local m = I.db and I.db.pingSelf; return (m == "always" or m == "never") and m or "alone" end
+function PG.SetMode(m) if I.db then I.db.pingSelf = m ~= "alone" and m or nil; I.db.pingBlocked = nil end end
+local function grouped() local ok, g = pcall(IsInGroup); return not ok or g == true or (I.Secret and I.Secret(g)) or false end
+-- a ping from you would start it now: you're known closely, nothing followed yet
+local function ready()
+  local S = DG.State()
+  if not S or P or not I.db or I.db.pingWorks == false or rotating() or not (Minimap and Minimap.IsVisible and Minimap:IsVisible()) then return nil end
+  local at = DG.Estimate()
+  return at and at.r <= START_R and S or nil
+end
+-- the line under the way: click the minimap (in a group, or where the game lets no addon ping)
+function PG.AskClick() return ready() ~= nil and not PG.CanSelf() end
+function PG.CanSelf()
+  local m = PG.Mode()
+  return m ~= "never" and not I.db.pingBlocked and Minimap.PingLocation ~= nil and (m == "always" or not grouped())
+end
+local tried, tries, trying, total = -100, 0, nil, 0
+function PG.again() tries = 0 end               -- (followed: after losing you it may ping again)
+function PG.Try()
+  if tries >= 3 or total >= 6 or now() - tried < 12 then return end      -- (at most six in one dungeon)
+  local S = ready()
+  if not S or not PG.CanSelf() then return end
+  -- (a spell waiting for its spot: the game keeps pings to itself then)
+  if SpellIsTargeting then local ok, t = pcall(SpellIsTargeting); if not ok or t then return end end
+  tried, tries, total = now(), tries + 1, total + 1
+  local before = PG.seen or 0
+  trying = now()
+  -- (a little off the middle: right on you it would read as none)
+  local w = num(Minimap:GetWidth()) or 140
+  local ok = pcall(Minimap.PingLocation, Minimap, w * 0.12, w * 0.12)
+  I.After(1.5, function()
+    trying = nil
+    if DG.State() ~= S or (PG.seen or 0) > before then return end
+    -- (no answer at all, three times over: it isn't let through; a click still may be)
+    if not ok or tries >= 3 then I.db.pingBlocked = true end
+  end)
+end
+for _, ev in ipairs({ "ADDON_ACTION_FORBIDDEN", "ADDON_ACTION_BLOCKED" }) do
+  I:On(ev, function(who) if trying and who == "EverArrow" and I.db then I.db.pingBlocked = true end end)
+end
+local askAcc, enteredAt = 0, 0
+CreateFrame("Frame"):SetScript("OnUpdate", function(_, el)
+  askAcc = askAcc + el
+  if askAcc < 0.5 then return end
+  askAcc = 0
+  if now() - enteredAt > 2.5 and DG.State() then pcall(PG.Try) end
+end)
+
 -- in a dungeon: said once each time you come in, while it isn't followed
 I:On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
   P, rec, PG.told, PG.early = nil, nil, nil, nil
+  tried, tries, total, enteredAt = -100, 0, 0, now()
+  -- (a new version of the game: all of it tried again)
+  if I.db and I.db.pingBuild ~= build() then
+    if I.db.pingWorks == false then I.db.pingWorks = nil end
+    I.db.pingStrikes, I.db.pingBlocked, I.db.pingBuild = nil, nil, build()
+  end
   I.After(6, function()
     if not (DG.State() and I.db) or P then return end
     if type(I.db.dmap) == "table" and I.db.dmap.mini == false and I.db.dmap.world == false then return end
-    if I.db.pingWorks == false then return end
+    if I.db.pingWorks == false or PG.CanSelf() and not rotating() then return end
     if rotating() then
       if not I.db.pingRot then
         I.db.pingRot = true

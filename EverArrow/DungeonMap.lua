@@ -1278,13 +1278,20 @@ local function stripHead(V, k)
   return h
 end
 -- its height for a map that wide with that many bosses
-local function stripSize(w, n)
+-- (only as high as it has to be: no line for the areas where the dungeon has none, the names in one row where they fit next to each other;
+-- widths: each name's, in order)
+local function stripSize(w, n, widths, titled)
   if n == 0 then return 0 end
-  local step = math.min(64, (w - 24) / n)
-  local head = math.max(16, math.min(36, math.floor(step * 0.66)))
-  local names = step >= 33
-  return 22 + head + (names and 32 or 8), step, head, names
+  local step = math.min(104, (w - 24) / n)
+  local head = math.max(16, math.min(30, math.floor(step * 0.66)))
+  local rows = step >= 33 and 1 or 0
+  if rows == 1 then
+    for i = 1, n - 1 do if ((widths[i] or 0) + (widths[i + 1] or 0)) / 2 + 6 > step then rows = 2 break end end
+  end
+  local top = titled and 20 or 5
+  return top + head + 2 + rows * 13 + 5, step, head, rows, top
 end
+DM.StripSize = stripSize
 local function drawStrip(V, S)
   local p = V.strip
   if not p then return end
@@ -1293,7 +1300,22 @@ local function drawStrip(V, S)
   local n = #list
   local fw = V.frame.GetWidth and V.frame:GetWidth() or 0
   if type(fw) ~= "number" or fw < 200 then fw = V.w end
-  local H, step, head, names = stripSize(fw, n)
+  local widths, titled = {}, false
+  local probe = p.probe
+  if not probe then probe = T.Text(p, 11, T.c.text); probe:SetPoint("TOPLEFT"); probe:SetAlpha(0); p.probe = probe; p.widths = {} end
+  for i, b in ipairs(list) do
+    local t = short(b.name)
+    if not p.widths[t] then
+      probe:SetText(t)
+      local tw = probe.GetStringWidth and probe:GetStringWidth()
+      if type(tw) == "number" and tw > 0 then p.widths[t] = tw end
+      probe:SetText("")
+    end
+    widths[i] = p.widths[t] or #t * 6
+    if (areaOf(S, b) or "") ~= "" then titled = true end
+  end
+  local H, step, head, rows, topY = stripSize(fw, n, widths, titled)
+  local names = (rows or 0) > 0
   if V.stripH ~= H then V.stripH = H; DM.Layout(V) end
   p:SetShown(n > 0)
   if n == 0 then return end
@@ -1332,25 +1354,25 @@ local function drawStrip(V, S)
       p.boxes[i] = b
     end
     local bx, bw = x0 + (g.from - 1.5) * step + 2, g.n * step - 4
-    b.bg:ClearAllPoints(); b.bg:SetPoint("TOPLEFT", bx, -4); b.bg:SetSize(math.max(1, bw), H - 9); b.bg:SetColorTexture(1, 0.9, 0.75, i % 2 == 0 and 0.03 or 0.065); b.bg:Show()
-    b.fs:ClearAllPoints(); b.fs:SetPoint("TOPLEFT", bx + 2, -6); fitTitle(b.fs, g, bw - 4); b.fs:SetWidth(math.max(1, bw - 4)); b.fs:Show()
+    b.bg:ClearAllPoints(); b.bg:SetPoint("TOPLEFT", bx, -2); b.bg:SetSize(math.max(1, bw), H - 5); b.bg:SetColorTexture(1, 0.9, 0.75, i % 2 == 0 and 0.03 or 0.065); b.bg:Show()
+    b.fs:ClearAllPoints(); b.fs:SetPoint("TOPLEFT", bx + 2, -4); fitTitle(b.fs, g, bw - 4); b.fs:SetWidth(math.max(1, bw - 4)); b.fs:Show()
   end
   for i = #groups + 1, #p.boxes do p.boxes[i].bg:Hide(); p.boxes[i].fs:Hide() end
-  local cy = -(22 + head / 2)
+  local cy = -(topY + head / 2)
   local DQ = I.DungeonQuests
   local cur = V.tabShown == "b" and V.card and V.card:IsShown() and V.card.boss
   for i, b in ipairs(list) do
     local h = stripHead(V, i)
     local d = DG.IsDead(b.name)
     h.boss = b
-    h:ClearAllPoints(); h:SetPoint("TOP", p, "TOPLEFT", x0 + (i - 1) * step, -20); h:SetSize(math.max(1, step - 2), H - 22)
+    h:ClearAllPoints(); h:SetPoint("TOP", p, "TOPLEFT", x0 + (i - 1) * step, -topY); h:SetSize(math.max(1, step - 2), H - topY - 2)
     h.rim:ClearAllPoints(); h.rim:SetPoint("CENTER", p, "TOPLEFT", x0 + (i - 1) * step, cy); h.rim:SetSize(head, head)
     local inner = head - (cur == b and 5 or 3)
     h.icon:SetSize(inner, inner); h.face:SetSize(inner, inner)
     if h.size ~= head then
       h.size = head
       h.sign:SetFont(T.FONT, math.max(8, math.floor(head * 0.45)), "OUTLINE")
-      h.name:SetFont(T.FONT, step >= 50 and 11 or 10, "")
+      h.name:SetFont(T.FONT, rows == 1 and 11 or step >= 50 and 11 or 10, "")
     end
     local faced = setFace(h, b, head, d, tostring(V.run and V.run[b.name] and V.run[b.name].n or b.order or i))
     if not faced then
@@ -1367,7 +1389,7 @@ local function drawStrip(V, S)
     if q then local z = math.max(10, math.floor(head * 0.42)); h.pic:SetTexture(I.MEDIA .. DQ.KIND[s.kind][1]); h.pic:SetSize(z, z) end
     h.name:SetShown(names)
     if names then
-      h.name:ClearAllPoints(); h.name:SetPoint("TOP", p, "TOPLEFT", x0 + (i - 1) * step, -(24 + head) - (i % 2 == 0 and 14 or 0))
+      h.name:ClearAllPoints(); h.name:SetPoint("TOP", p, "TOPLEFT", x0 + (i - 1) * step, -(topY + head + 2) - (rows == 2 and i % 2 == 0 and 13 or 0))
       h.name:SetText(short(b.name))
       local tc = cur == b and T.c.gold or d and { 0.55, 0.52, 0.47 } or T.c.text
       h.name:SetTextColor(tc[1], tc[2], tc[3], 1)
@@ -1397,7 +1419,7 @@ local function buildSide(V)
   local p = CreateFrame("Frame", nil, V.frame)
   V.side = p
   p:SetSize(LW, LH)
-  if p.SetFrameLevel then p:SetFrameLevel((V.frame:GetFrameLevel() or 1) + 60) end
+  if p.SetFrameLevel then p:SetFrameLevel((V.frame:GetFrameLevel() or 1) + 58) end
   T.Panel(p, true)
   local solid = p:CreateTexture(nil, "BACKGROUND", nil, 1); solid:SetPoint("TOPLEFT", 4, -4); solid:SetPoint("BOTTOMRIGHT", -4, 4); solid:SetColorTexture(T.c.bg[1], T.c.bg[2], T.c.bg[3], 1)
   p:EnableMouse(true)
@@ -1491,7 +1513,16 @@ local function drawSide(V, S, n)
   end
 end
 -- where the run on top, the map and the bar below sit
-local TOP, BAR = 32, 36
+local TOP, BAR = 30, 34
+-- how big everything on the world map's dungeon map is: laid out for a map about 1000 by 600, and as much smaller or bigger as the real
+-- one is (user 2026-12-23: "all the elements should scale based on the size of the map and resolution the user is running so it all fits
+-- neatly"). w, h: the map's size on the screen in its own units; px: screen pixels in one of those. The smallest writing (11) stays
+-- readable, unless the buttons along the bottom wouldn't fit side by side any more.
+function DM.ScaleFor(w, h, px)
+  local k = math.min(w / 1000, h / 600)
+  k = math.max(k, 0.95 / math.max(0.4, px or 1))
+  return math.max(0.35, math.min(1.35, k, w / 750))
+end
 function DM.Layout(V)
   if not V.strip then return end
   V.strip:ClearAllPoints()
@@ -1525,6 +1556,7 @@ end
 function draw(V)
   if not (V and V.frame and V.frame:IsShown()) or (V.win and not V.win:IsShown()) then return end
   local S = DG.State()
+  if V.host then DM.Fitting(V) end
   V.w, V.h = sizeOf(V)
   V.nLines, V.nPics, V.nButtons, V.nLabels, V.nq, V.nt, V.nSigns, V.nShade = 0, 0, 0, 0, 0, 0, 0, 0
   V.rects, V.first, V.later, V.areas = {}, {}, {}, {}
@@ -1561,6 +1593,16 @@ function draw(V)
       local okI, indoors = pcall(IsIndoors)
       local out = okI and indoors == false
       V.yards = (I.Ping and 2 * I.Ping.Radius() or (out and MINI_YARDS_OUT or MINI_YARDS)[z] or 180) / math.max(50, V.w)
+      -- (the picture over it, not followed: all of the way in the circle, as you walk off from where it began)
+      local way = V.full and cfg().miniFull == nil and DG.Route()
+      if way and #way > 1 then
+        local x0, x1, y0, y1 = 1e9, -1e9, 1e9, -1e9
+        for _, p in ipairs(way) do x0, x1, y0, y1 = math.min(x0, p.x), math.max(x1, p.x), math.min(y0, p.y), math.max(y1, p.y) end
+        V.cx, V.cy = (x0 + x1) / 2, (y0 + y1) / 2
+        local far = 25
+        for _, p in ipairs(way) do far = math.max(far, math.sqrt((p.x - V.cx) ^ 2 + (p.y - V.cy) ^ 2)) end
+        V.yards = 2 * far * 1.15 / math.max(50, V.w)
+      end
     elseif V.follow and e then
       V.cx, V.cy = e.x, e.y - cardWidth(V) / 2 * scaleOf(V)
       V.fitted = nil
@@ -1856,7 +1898,7 @@ local function controls(V, bar, top)
   local x = 8
   local function switch(text, w, on, set, tipText)
     local b = T.Button(bar, text, w, 22)
-    b:SetPoint("BOTTOMLEFT", x, 7)
+    b:SetPoint("BOTTOMLEFT", x, 6)
     x = x + w + 4
     b.on, b.tip = on, tipText
     b:SetScript("OnClick", function() set(); DM.Draw() end)
@@ -1869,7 +1911,7 @@ local function controls(V, bar, top)
   switch("Quests", 56, function() return shown("quests") end, function() DM.Toggle("quests") end, "Your quests' signs")
   switch("Names", 52, function() return cfg().names == true end, function() cfg().names = cfg().names ~= true or nil end, "Every boss's name on the map")
   local leg = T.Button(bar, "Legend", 62, 22)
-  leg:SetPoint("BOTTOMLEFT", x + 6, 7)
+  leg:SetPoint("BOTTOMLEFT", x + 6, 6)
   leg.tip = "What every sign on the map means"
   leg:SetScript("OnClick", function() DM.Legend(V) end)
   V.legend = leg
@@ -1880,7 +1922,7 @@ local function controls(V, bar, top)
   local up = T.Button(bar, "Up", 32, 22)
   local down = T.Button(bar, "Down", 44, 22)
   V.ctl = { zin = zin, zout = zout, whole = whole, mine = me, up = up, down = down }
-  zin:SetPoint("BOTTOMRIGHT", -8, 7)
+  zin:SetPoint("BOTTOMRIGHT", -8, 6)
   zout:SetPoint("RIGHT", zin, "LEFT", -4, 0)
   whole:SetPoint("RIGHT", zout, "LEFT", -6, 0)
   me:SetPoint("RIGHT", whole, "LEFT", -4, 0)
@@ -1941,6 +1983,73 @@ local function controls(V, bar, top)
   V.empty:SetPoint("CENTER", canvas, "CENTER", 0, 0)
 end
 
+-- the quest log's arrow in the map's corner (the game's, or Questicus Maps' in full screen) stays over the dungeon's map and gets its room
+local function logToggle()
+  local W = WorldMapFrame
+  local t = W and W.SidePanelToggle
+  if type(t) == "table" and t.IsShown and t:IsShown() then return t end
+  for _, c in ipairs(W and W.GetChildren and { W:GetChildren() } or {}) do
+    if type(c) == "table" and not (c.IsForbidden and c:IsForbidden()) and c.OpenButton and c.CloseButton and c.IsShown and c:IsShown() then return c end
+  end
+end
+local STRATA = { WORLD = 0, BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8 }
+-- what other addons write on the map from a layer above it (coordinates): not seen while the dungeon's map is there
+local faded = {}
+local function clickable(c)                     -- (something in it takes the mouse: left alone)
+  for _, k in ipairs(c.GetChildren and { c:GetChildren() } or {}) do
+    if type(k) ~= "table" or k.IsForbidden and k:IsForbidden() or k.IsMouseEnabled and k:IsMouseEnabled() or clickable(k) then return true end
+  end
+  return false
+end
+local function fadeOthers(V)
+  local host = V.host
+  local mine = STRATA[V.frame.GetFrameStrata and V.frame:GetFrameStrata() or ""]
+  if not mine then return end
+  for _, c in ipairs(host.GetChildren and { host:GetChildren() } or {}) do
+    if type(c) == "table" and c ~= V.frame and not (c.IsForbidden and c:IsForbidden()) and not faded[c] and c.GetFrameStrata and not (c.IsMouseEnabled and c:IsMouseEnabled())
+      and (STRATA[c:GetFrameStrata() or ""] or 0) > mine and not (c.IsProtected and c:IsProtected()) and not clickable(c) then
+      local a = c.GetAlpha and c:GetAlpha()
+      if type(a) == "number" and a > 0 then faded[c] = a; c:SetAlpha(0) end
+    end
+  end
+end
+local function unfade()
+  for c, a in pairs(faded) do if c:GetAlpha() == 0 then pcall(c.SetAlpha, c, a) end; faded[c] = nil end
+end
+-- the size of everything, and what else sits on the map; again whenever the map's size or the screen's changes
+function DM.Fitting(V)
+  local host, f = V.host, V.frame
+  if not host then return end
+  local w, h = host.GetWidth and host:GetWidth(), host.GetHeight and host:GetHeight()
+  if type(w) ~= "number" or type(h) ~= "number" or w < 50 or h < 50 then return end
+  local es = host.GetEffectiveScale and host:GetEffectiveScale() or 1
+  local _, ph
+  if GetPhysicalScreenSize then _, ph = GetPhysicalScreenSize() end
+  local px = (type(ph) == "number" and ph > 0 and ph / 768 or 1) * (type(es) == "number" and es > 0 and es or 1)
+  local k = math.floor(DM.ScaleFor(w, h, px) * 100 + 0.5) / 100
+  if V.k ~= k then
+    V.k = k
+    f:SetScale(k)
+    V.fitted = V.fitted and "again" or nil
+  end
+  -- (the buttons along the bottom end before the quest log's arrow)
+  local gap = 8
+  local t = logToggle()
+  if t then
+    local tl, hr, te = t.GetLeft and t:GetLeft(), host.GetRight and host:GetRight(), t.GetEffectiveScale and t:GetEffectiveScale()
+    if type(tl) == "number" and type(hr) == "number" and type(te) == "number" then
+      local over = (hr * es - tl * te) / (es * k)
+      if over > 0 and over < 90 then gap = math.floor(over + 6) end
+    end
+    local up = (f:GetFrameLevel() or 1) + 55
+    if not (InCombatLockdown and InCombatLockdown()) and t.GetFrameLevel and (t:GetFrameLevel() or 0) < up then pcall(t.SetFrameLevel, t, up) end
+  end
+  if V.gap ~= gap then V.gap = gap; V.ctl.zin:ClearAllPoints(); V.ctl.zin:SetPoint("BOTTOMRIGHT", V.bar, "BOTTOMRIGHT", -gap, 6) end
+  -- (the floor's name only where it has room)
+  V.floorText:SetAlpha(w / k - gap >= 790 and 1 or 0)
+  fadeOthers(V)
+end
+
 -- the world map: drawn over the game's map while you're in a dungeon
 local function worldHost() return WorldMapFrame and (WorldMapFrame.ScrollContainer or WorldMapFrame) or nil end
 local function buildWorld()
@@ -1949,7 +2058,9 @@ local function buildWorld()
   if not host then return nil end
   local f = CreateFrame("Frame", "EverArrowDungeonWorldMap", host)
   f:SetAllPoints(host)
-  if f.SetFrameLevel then f:SetFrameLevel(math.min(9000, (host:GetFrameLevel() or 1) + 5000)) end   -- (over the game map's own pins, which sit at 2000 and up)
+  -- (over all that lies on the game's map: its pins, its map pin button, coordinates, Questicus Maps' tabs and views, 9500 at the most;
+  -- user 2026-12-23: "Map pin button needs moved aswell its cover our dungeon names". "World map" shows them again)
+  if f.SetFrameLevel then f:SetFrameLevel(math.min(9920, (host:GetFrameLevel() or 1) + 9600)) end
   f:EnableMouse(true)                      -- (the game's map under it takes no clicks meanwhile)
   local bg = f:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints(); bg:SetColorTexture(0.05, 0.04, 0.03, 1)
@@ -1959,6 +2070,7 @@ local function buildWorld()
   local V = newView("world", f, canvas)
   V.W0, V.H0 = 800, 560
   V.topH, V.botH = TOP, BAR
+  V.host = host
   V.s = clampS(tonumber(cfg().scale) or 1)
   buildStrip(V)
   -- (along the bottom of the map: what it shows, the legend, the floors, the zoom)
@@ -1993,6 +2105,9 @@ local function buildWorld()
   V.glass = glass
   V.count = T.Text(top, 12, T.c.dim); V.count:SetPoint("RIGHT", glass, "LEFT", -12, 0); V.count:SetJustifyH("RIGHT")
   controls(V, bar, top)
+  V.bar = bar
+  if f.HookScript then f:HookScript("OnHide", unfade) end
+  if host.HookScript then host:HookScript("OnSizeChanged", function() if f:IsShown() then draw(V) end end) end
   V.foot:SetPoint("LEFT", V.title, "RIGHT", 14, 0)
   V.foot:SetPoint("RIGHT", V.count, "LEFT", -12, 0)
   f.foot = V.foot
@@ -2003,8 +2118,8 @@ local function buildWorld()
   V.uncard:SetScript("OnClick", function() V.cardOff = nil; draw(V) end)
   V.uncard:Hide()
   local back = T.Button(WorldMapFrame, "Dungeon map", 100, 20)
-  back:SetPoint("TOPRIGHT", host, "TOPRIGHT", -10, -8)
-  if back.SetFrameLevel then back:SetFrameLevel(math.min(9100, (host:GetFrameLevel() or 1) + 5010)) end
+  back:SetPoint("TOP", host, "TOP", 0, -8)   -- (the corners have the game's and other addons' buttons)
+  if back.SetFrameLevel then back:SetFrameLevel(f:GetFrameLevel()) end
   away:SetScript("OnClick", function() V.away = true; f:Hide(); back:Show() end)
   back:SetScript("OnClick", function() V.away = nil; back:Hide(); f:Show(); draw(V) end)
   back:Hide()
@@ -2104,20 +2219,47 @@ local function buildMini()
   return V
 end
 local function miniOn() return cfg().mini ~= false end
+-- the way has to stay on the minimap (user 2026-12-23). Followed, it lies on the game's own. Not followed, the game's minimap moves on under
+-- it - so once you've left the spot it was drawn for, the dungeon's own picture lies over the minimap with the way on it, both staying put,
+-- till you're followed or there's nothing to be led to. Only with a known spot and pictures of the place; "mini full" turns it on for good or off
+local cover                                   -- the instance it lies there for
+function DM.MiniFull(e)
+  if cfg().miniFull ~= nil then return cfg().miniFull == true end
+  local S = DG.State()
+  if not (S and e and not e.live and DG.Target() and shown("route") and DG.Rooms and DG.Rooms(S.inst)) then cover = nil return false end
+  if cover == S.inst then return true end
+  cover = nil
+  if (S.moved or 0) < (I.Ping and I.Ping.State() and 40 or MINI_STEPS) then return false end
+  cover = S.inst
+  if I.db and not I.db.coverTold then
+    I.db.coverTold = true
+    I:Print("The dungeon's own map now lies over your minimap, so the way stays in place. /everarrow dmap mini full turns that off.")
+  end
+  return true
+end
 function DM.SyncMini()
   local V = views.mini or buildMini()
   if not V then return end
-  V.full = cfg().miniFull == true
-  V.bg:SetShown(V.full)
   local e = DG.State() and DG.Estimate()
+  V.full = DM.MiniFull(e)
+  V.bg:SetShown(V.full)
   -- (markers only: while where you are is known closely - else they'd sit in the wrong place on the real minimap)
   -- (user 2026-12-22: "Routes in dungeons should stay in a fixed location on the minimap": followed by a ping they do -
   -- Ping.lua. Not followed, the minimap moves on under them as you walk: only shown until you've gone a few steps)
   local S = DG.State()
-  local known = V.full or (e and (e.live and e.r <= 60 or ((e.r or 1e9) <= MINI_KNOWN and (S.moved or 0) < MINI_STEPS)))
+  local known = V.full or (e and (e.live and e.r <= 60 or ((e.r or 1e9) <= MINI_KNOWN and (S.moved or 0) < (I.Ping and I.Ping.State() and 40 or MINI_STEPS))))
   if DG.State() and miniOn() and Minimap:IsVisible() and known then
     if not V.frame:IsShown() then V.frame:Show() end
     draw(V)
+    -- (in a group: one click of yours holds it)
+    local ask = not V.full and DG.Target() ~= nil and I.Ping ~= nil and I.Ping.AskClick ~= nil and I.Ping.AskClick()
+    if ask and not V.ask then
+      V.ask = V.frame:CreateFontString(nil, "OVERLAY")
+      V.ask:SetFont(T.FONT, 11, "OUTLINE"); V.ask:SetTextColor(0.27, 1, 0.55, 1)
+      V.ask:SetPoint("BOTTOM", Minimap, "BOTTOM", 0, 22); V.ask:SetJustifyH("CENTER")
+      V.ask:SetText("Click the minimap once:\nthe way stays in place")
+    end
+    if V.ask then V.ask:SetShown(ask and true or false) end
   else
     V.frame:Hide()
   end
@@ -2273,7 +2415,7 @@ I:Command("dmap", "the dungeon map (in a dungeon it's in the world map, M); 'wor
     return
   end
   if arg == "mini full" then
-    cfg().miniFull = not cfg().miniFull
+    cfg().miniFull = not (views.mini and views.mini.full or false)
     I:Print("The whole dungeon map over the minimap (not just markers): " .. (cfg().miniFull and "on" or "off"))
     pcall(DM.SyncMini)
     return
