@@ -526,6 +526,7 @@ local function likeliest(list, fall, breathe)
     for _, w in ipairs(places) do
       local best, from
       for _, h in ipairs(hyp) do
+        local walked = h.back and math.max(0, (S.odo or 0) - h.back) or walked      -- (one kept from before a fall)
         local d = dist(h.p, q.at or q)
         local c = h.cost + math.max(0, d - walked - WPULL) * 1.5
         -- (another floor is a walk of its own: a slope takes at least twice its height)
@@ -626,7 +627,10 @@ function DG.Fell(sec, jumped, breathe)
   local walked = math.max(0, (S.odo or 0) - (S.hypOdo or S.baseOdo or 0))
   local tol = 1.2 + 0.08 * h
   local function near(x, y)
-    for _, q in ipairs(from) do if (q.p.x - x) ^ 2 + (q.p.y - y) ^ 2 <= (walked + WPULL + 10) ^ 2 then return true end end
+    for _, q in ipairs(from) do
+      local w = q.back and math.max(0, (S.odo or 0) - q.back) or walked
+      if (q.p.x - x) ^ 2 + (q.p.y - y) ^ 2 <= (w + WPULL + 10) ^ 2 then return true end
+    end
   end
   local list, cell, tried = {}, {}, {}
   for _, ed in ipairs(E) do
@@ -658,8 +662,13 @@ function DG.Fell(sec, jumped, breathe)
   local hyp0, odo0 = S.hyp, S.hypOdo
   local p, apart = likeliest(list, true, breathe)
   if not p then return false end
-  -- (it could have been anywhere: stay where you were)
-  if apart > 60 then S.hyp, S.hypOdo = hyp0, odo0; sig("fall: too many places") return false end
+  -- (it could have been at several places: the dot stays, but all of them are kept in mind, and what you loot next tells which. User's run,
+  -- 2026-12-24 12:58: dropped here, every trogg at the bottom was taken for one up on the bridge)
+  if apart > 90 then
+    for _, h in ipairs(hyp0 or { { p = S.base, al = 0, cost = 0 } }) do if #S.hyp < 40 then S.hyp[#S.hyp + 1] = { p = h.p, al = h.al, cost = h.cost + 15, from = h.from, back = h.back or odo0 or S.baseOdo or 0 } end end
+    sig("fall: too many places")
+    return false
+  end
   if breathe then return p, apart, h end            -- (put there by the watcher, outside the search)
   return DG.Landed(p, apart, h)
 end
@@ -1016,6 +1025,7 @@ end
 DG.FloorZ = floorZ
 
 -- the room you walked into, by the name the game gives it
+local BIGROOM = 60                            -- yd: from here on a room's middle says too little
 local function roomName(why)
   if not S then return end
   local okS, sub = pcall(GetSubZoneText)
@@ -1054,7 +1064,12 @@ local function roomName(why)
     for _, g in ipairs(n.groups) do
       if inBox(g, e.x, e.y, 4) and (not e.z or (e.z >= g.z0 - 6 and e.z <= g.z1 + 4)) then
         -- (your last confirmed spot is in it: anywhere in the room now - its middle, its size - when that's tighter)
-        if e.r > n.r then
+        -- (a big one: its middle can be a hundred yards from you. You stay where you were, only surer. A tester in Wailing Caverns, 2026-12-24:
+        -- "it would reset and show me on the other side of the dungeon")
+        if e.r > n.r and n.r > BIGROOM then
+          note("in " .. sub)
+          DG.SetAnchor(e.x, e.y, e.z, n.r, "in " .. sub, true)
+        elseif e.r > n.r then
           local mx, my = (n.x0 + n.x1) / 2, (n.y0 + n.y1) / 2
           note("in " .. sub)
           DG.SetAnchor(mx, my, floorZ(mx, my, g.z0 + 1), n.r, "in " .. sub)
@@ -1063,7 +1078,7 @@ local function roomName(why)
       end
     end
     -- (elsewhere, just set: you walked in at its edge nearest that spot; walked far since: any door - its middle)
-    if (S.moved or 0) >= 30 then
+    if (S.moved or 0) >= 30 and n.r <= BIGROOM then
       local g = n.groups[1]
       local mx, my = (n.x0 + n.x1) / 2, (n.y0 + n.y1) / 2
       note("walked into " .. sub)
@@ -1079,7 +1094,8 @@ local function roomName(why)
     end
     if bx then
       note("walked into " .. sub)
-      DG.SetAnchor(bx, by, floorZ(bx, by, bg.z0 + 1), math.min(n.r, 20), "walked into " .. sub)
+      local far = (S.moved or 0) >= 30           -- (a big room, walked a while: likely by this edge, not sure)
+      DG.SetAnchor(bx, by, floorZ(bx, by, bg.z0 + 1), far and math.min(n.r, math.max(20, e.r)) or math.min(n.r, 20), "walked into " .. sub, far)
     end
     return
   end

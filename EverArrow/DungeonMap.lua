@@ -2295,23 +2295,23 @@ local function buildMini()
   return V
 end
 local function miniOn() return cfg().mini ~= false end
--- the way has to stay on the minimap (user 2026-12-23: "it needs to stay ther persistantly so users can follow it"). In a dungeon the game
--- tells no position, not even by a ping (Ping.lua), and its minimap moves on under anything drawn on it. So while you're led somewhere the
--- dungeon's own picture lies over the minimap, all of the way on it, both staying put. A small button in its corner gives you the game's
--- minimap with your dot, and back.
+-- In a dungeon the game tells no position, not even by a ping (Ping.lua), and its minimap moves on under anything drawn on it. So the way
+-- can't lie on it. The game's minimap stays as it always is, moving, with your dot (user 2026-12-24: "Fix minimap in dungeon it is not
+-- moving at all, that isn't going to work, it needs to still function as it does normally" - R-15); the way is on the big map and the
+-- see-through one. Who wants it, a small button in the minimap's corner lays the dungeon's own picture over it, all of the way on it, both
+-- staying put, and takes it away again.
 -- the picture can lie there: you're led, your last spot is known, there are pictures of the place
 local function canCover(e)
   local S = DG.State()
   return S and e and not e.live and DG.Target() and shown("route") and DG.Rooms and DG.Rooms(S.inst) and true or false
 end
-function DM.MiniOn() return miniOn() and cfg().miniFull ~= false end
+function DM.MiniOn() return miniOn() and cfg().miniFull == true end
 function DM.SetMini(on)
-  if on then cfg().mini = nil; cfg().miniFull = nil else cfg().miniFull = false end
+  if on then cfg().mini = nil; cfg().miniFull = true else cfg().miniFull = nil end
   DM.SyncMini()
 end
 function DM.MiniFull(e)
-  if cfg().miniFull == true then cfg().miniFull = nil end      -- (an old "mini full": what it always does now)
-  return cfg().miniFull ~= false and canCover(e)
+  return cfg().miniFull == true and canCover(e)
 end
 local function miniSwitch(V)
   if V.switch then return V.switch end
