@@ -1237,7 +1237,7 @@ local function buildStrip(V)
   V.strip = p
   if p.SetFrameLevel then p:SetFrameLevel((V.frame:GetFrameLevel() or 1) + 30) end
   p:EnableMouse(true)
-  local bg = p:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0.05, 0.035, 0.025, 0.96)
+  local bg = p:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0.03, 0.022, 0.016, 1)
   local e = p:CreateTexture(nil, "BORDER"); e:SetPoint("BOTTOMLEFT"); e:SetPoint("BOTTOMRIGHT"); e:SetHeight(1); e:SetColorTexture(0.42, 0.29, 0.18, 1)
   p.boxes, p.heads, p.links = {}, {}, {}
   p.you = p:CreateTexture(nil, "OVERLAY"); p.you:SetTexture(DISC); p.you:SetVertexColor(COL.route[1], COL.route[2], COL.route[3], 1); p.you:SetSize(12, 12)
@@ -1354,7 +1354,8 @@ local function drawStrip(V, S)
       p.boxes[i] = b
     end
     local bx, bw = x0 + (g.from - 1.5) * step + 2, g.n * step - 4
-    b.bg:ClearAllPoints(); b.bg:SetPoint("TOPLEFT", bx, -2); b.bg:SetSize(math.max(1, bw), H - 5); b.bg:SetColorTexture(1, 0.9, 0.75, i % 2 == 0 and 0.03 or 0.065); b.bg:Show()
+    b.bg:ClearAllPoints(); b.bg:SetPoint("TOPLEFT", bx - 2, -6); b.bg:SetSize(1, H - 13); b.bg:SetColorTexture(0.42, 0.29, 0.18, 0.8)
+    b.bg:SetShown(titled and i > 1)              -- (a thin line between two areas, no box behind them: user 2026-12-23 "the back drop color is cut off and looks rough")
     b.fs:ClearAllPoints(); b.fs:SetPoint("TOPLEFT", bx + 2, -4); fitTitle(b.fs, g, bw - 4); b.fs:SetWidth(math.max(1, bw - 4)); b.fs:Show()
   end
   for i = #groups + 1, #p.boxes do p.boxes[i].bg:Hide(); p.boxes[i].fs:Hide() end
@@ -1369,8 +1370,9 @@ local function drawStrip(V, S)
     h.rim:ClearAllPoints(); h.rim:SetPoint("CENTER", p, "TOPLEFT", x0 + (i - 1) * step, cy); h.rim:SetSize(head, head)
     local inner = head - (cur == b and 5 or 3)
     h.icon:SetSize(inner, inner); h.face:SetSize(inner, inner)
-    if h.size ~= head then
-      h.size = head
+    local sz = head .. ":" .. rows .. ":" .. (step >= 50 and 1 or 0)
+    if h.size ~= sz then
+      h.size = sz
       h.sign:SetFont(T.FONT, math.max(8, math.floor(head * 0.45)), "OUTLINE")
       h.name:SetFont(T.FONT, rows == 1 and 11 or step >= 50 and 11 or 10, "")
     end
@@ -2013,7 +2015,53 @@ local function fadeOthers(V)
     end
   end
 end
+-- small buttons on the map that lie in a layer over ours (the game's map pin button: at the top left it covered the dungeon's name, user
+-- 2026-12-23): put away meanwhile, mouse and all. One that can't be: the name starts beside it (-> how far in, screen units)
+local put = {}
+local function mice(c, out)
+  if c.IsMouseEnabled and c:IsMouseEnabled() then out[#out + 1] = c end
+  for _, k in ipairs(c.GetChildren and { c:GetChildren() } or {}) do if type(k) == "table" and not (k.IsForbidden and k:IsForbidden()) then mice(k, out) end end
+  return out
+end
+local function rectOf(c)
+  local ok, l, b, w, h = pcall(function() local e = c:GetEffectiveScale(); return c:GetLeft() * e, c:GetBottom() * e, c:GetWidth() * e, c:GetHeight() * e end)
+  if ok and not (I.Secret and I.Secret(l)) and type(l) == "number" and type(b) == "number" then return l, b, w, h end
+end
+local function putAway(V, keep)
+  local f, inset = V.frame, 0
+  local L, B, W, H = rectOf(f)
+  if not L then return 0 end
+  local mine, lv, es = STRATA[f.GetFrameStrata and f:GetFrameStrata() or ""] or 3, f:GetFrameLevel() or 1, f:GetEffectiveScale()
+  local most = 90 * es / V.k
+  local function look(c)
+    if type(c) ~= "table" or c == f or c == keep or c == V.back or not c.GetFrameStrata or c.IsForbidden and c:IsForbidden() or not c:IsShown() then return end
+    if put[c] then if c:GetAlpha() ~= 0 then put[c].a = c:GetAlpha(); c:SetAlpha(0) end return end
+    local st = STRATA[c:GetFrameStrata() or ""] or 0
+    if st == STRATA.TOOLTIP or st < mine or st == mine and (c:GetFrameLevel() or 0) < lv then return end
+    local l, b, w, h = rectOf(c)
+    if not l or w < 4 or h < 4 or w > most or h > most then return end
+    if l + w <= L + 1 or l >= L + W - 1 or b + h <= B + 1 or b >= B + H - 1 then return end
+    if c.IsProtected and c:IsProtected() then
+      if l < L + W * 0.25 and b + h > B + H - 30 * es then inset = math.max(inset, l + w - L) end
+      return
+    end
+    local e = { a = c:GetAlpha() or 1, mice = mice(c, {}) }
+    if e.a <= 0 then return end
+    put[c] = e
+    c:SetAlpha(0)
+    for _, m in ipairs(e.mice) do if not (m.IsProtected and m:IsProtected()) then pcall(m.EnableMouse, m, false) end end
+  end
+  for _, c in ipairs(WorldMapFrame.GetChildren and { WorldMapFrame:GetChildren() } or {}) do look(c) end
+  for _, c in ipairs(type(WorldMapFrame.overlayFrames) == "table" and WorldMapFrame.overlayFrames or {}) do look(c) end
+  for _, c in ipairs(V.host.GetChildren and { V.host:GetChildren() } or {}) do look(c) end
+  return inset
+end
 local function unfade()
+  for c, e in pairs(put) do
+    if c:GetAlpha() == 0 then pcall(c.SetAlpha, c, e.a) end
+    for _, m in ipairs(e.mice) do if not (m.IsProtected and m:IsProtected()) then pcall(m.EnableMouse, m, true) end end
+    put[c] = nil
+  end
   for c, a in pairs(faded) do if c:GetAlpha() == 0 then pcall(c.SetAlpha, c, a) end; faded[c] = nil end
 end
 -- the size of everything, and what else sits on the map; again whenever the map's size or the screen's changes
@@ -2048,6 +2096,8 @@ function DM.Fitting(V)
   -- (the floor's name only where it has room)
   V.floorText:SetAlpha(w / k - gap >= 790 and 1 or 0)
   fadeOthers(V)
+  local inset = putAway(V, t)
+  if V.inset ~= inset then V.inset = inset; V.title:ClearAllPoints(); V.title:SetPoint("LEFT", 12 + inset / f:GetEffectiveScale(), 0) end
 end
 
 -- the world map: drawn over the game's map while you're in a dungeon
@@ -2064,6 +2114,15 @@ local function buildWorld()
   f:EnableMouse(true)                      -- (the game's map under it takes no clicks meanwhile)
   local bg = f:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints(); bg:SetColorTexture(0.05, 0.04, 0.03, 1)
+  -- (the window round the map, its bar with the zone's name above ours: a see-through skin let the game show through beside our dark bars;
+  -- behind everything in it, never over the quest log beside the map)
+  local back0 = CreateFrame("Frame", nil, f)
+  back0:SetPoint("TOPLEFT", WorldMapFrame, "TOPLEFT", 0, 0)
+  back0:SetPoint("RIGHT", host, "RIGHT", 0, 0); back0:SetPoint("BOTTOM", WorldMapFrame, "BOTTOM", 0, 0)
+  if back0.SetFrameLevel then back0:SetFrameLevel(WorldMapFrame:GetFrameLevel() or 0) end
+  if back0.EnableMouse then back0:EnableMouse(false) end
+  local b0 = back0:CreateTexture(nil, "BACKGROUND", nil, 7); b0:SetAllPoints(); b0:SetColorTexture(0.03, 0.022, 0.016, 1)
+  f.back0 = back0
   local canvas = CreateFrame("Frame", nil, f)
   canvas:SetAllPoints(f)
   if canvas.SetClipsChildren then canvas:SetClipsChildren(true) end
@@ -2079,7 +2138,7 @@ local function buildWorld()
   if bar.SetFrameLevel then bar:SetFrameLevel((f:GetFrameLevel() or 1) + 30) end
   bar:EnableMouse(true)
   local barBg = bar:CreateTexture(nil, "BACKGROUND")
-  barBg:SetAllPoints(); barBg:SetColorTexture(0.05, 0.035, 0.025, 0.96)
+  barBg:SetAllPoints(); barBg:SetColorTexture(0.03, 0.022, 0.016, 1)
   -- (along its top: the dungeon's name, where you are, the run so far)
   local top = CreateFrame("Frame", nil, f)
   top:SetPoint("TOPLEFT", f, "TOPLEFT"); top:SetPoint("TOPRIGHT", f, "TOPRIGHT"); top:SetHeight(TOP)
