@@ -1774,11 +1774,24 @@ function draw(V)
         mark(V, "yourim", DISC, 17, px, py, 1, 1, 1, close and 1 or 0.6)
         mark(V, "you", DISC, 12, px, py, COL.you[1], COL.you[2], COL.you[3], close and 1 or 0.7)
       elseif inView(V, px, py, 0) then
-        -- (over everything; beside a boss's head, not on it)
+        -- (at a boss: a ring round his head, right there - beside it you'd stand in the lava or off the map: user 2026-12-24 "I think when you
+        -- kill a boss it should just use the bosses location")
+        -- (heads close together are moved apart: the one whose real spot is nearest)
+        local head, hd
         for k = 1, V.nButtons do
           local b = V.buttons[k]
-          if b.boss and b.at and math.abs(b.at[1] - px) < 16 and math.abs(b.at[2] - py) < 16 then px, py = b.at[1] + 24, b.at[2] + 16; break end
+          if b.boss and b.at and math.abs(b.at[1] - px) < 34 and math.abs(b.at[2] - py) < 34 then
+            local bx, by = b.boss.x, b.boss.y
+            if DG.BossSpot then local ok, p, q = pcall(DG.BossSpot, b.boss); if ok and type(p) == "table" then bx, by = p.x, p.y elseif ok and type(p) == "number" then bx, by = p, q end end
+            if type(bx) == "number" and type(by) == "number" then
+              local d = math.sqrt((bx - e.x) ^ 2 + (by - e.y) ^ 2)
+              local why = S.anchor and S.anchor.why
+              local him = type(why) == "string" and b.boss.name and why:find(b.boss.name, 1, true) and -1 or d      -- (two at one spot: the one you met)
+              if d / scaleOf(V) < 16 and (not hd or him < hd) then head, hd = b, him end
+            end
+          end
         end
+        if head then px, py = head.at[1], head.at[2] end
         local u = V.youPin
         if not u then
           u = CreateFrame("Frame", nil, V.canvas)
@@ -1790,18 +1803,24 @@ function draw(V)
           u.plate = u:CreateTexture(nil, "BACKGROUND"); u.plate:SetPoint("LEFT", u, "CENTER", 0, 0); u.plate:SetPoint("RIGHT", u.text, "RIGHT", 6, 0); u.plate:SetHeight(18); u.plate:SetColorTexture(0.015, 0.09, 0.045, 0.88)
           u.rim = u:CreateTexture(nil, "BORDER"); u.rim:SetTexture(DISC); u.rim:SetSize(20, 20); u.rim:SetPoint("CENTER"); u.rim:SetVertexColor(COL.you[1], COL.you[2], COL.you[3], 1)
           u.mid = u:CreateTexture(nil, "ARTWORK"); u.mid:SetTexture(DISC); u.mid:SetSize(15, 15); u.mid:SetPoint("CENTER"); u.mid:SetVertexColor(0.015, 0.09, 0.045, 1)
+          u.ring = u:CreateTexture(nil, "ARTWORK", nil, 2); u.ring:SetTexture(I.MEDIA .. "ring"); u.ring:SetPoint("CENTER"); u.ring:SetVertexColor(COL.you[1], COL.you[2], COL.you[3], 1)
           u.dot = u:CreateTexture(nil, "OVERLAY"); u.dot:SetTexture(DISC); u.dot:SetSize(8, 8); u.dot:SetPoint("CENTER"); u.dot:SetVertexColor(COL.you[1], COL.you[2], COL.you[3], 1)
         end
+        local hw = head and head.GetWidth and head:GetWidth()
+        local size = head and (type(hw) == "number" and hw > 0 and hw or 28) + 12 or 20
+        u:SetSize(size, size); u.ring:SetSize(size, size)
+        u.ring:SetShown(head ~= nil); u.rim:SetShown(not head); u.mid:SetShown(not head); u.dot:SetShown(not head)
+        u.plate:ClearAllPoints(); u.plate:SetPoint("LEFT", u, head and "RIGHT" or "CENTER", head and -2 or 0, 0); u.plate:SetPoint("RIGHT", u.text, "RIGHT", 6, 0)
         u.text:SetText(close and "You" or "You were here")
         u:SetAlpha(close and 1 or 0.75)
         u:ClearAllPoints(); u:SetPoint("CENTER", V.canvas, "CENTER", px, py)
         u.on = true
-        V.youAt = { px, py }
+        V.youAt = { px, py, head and size / 2 or 0 }
       end
     end
     -- the names: yours and the doors first, then the living bosses, the fallen, the rare ones, the areas
     for _, l in ipairs(V.first) do label(V, l[1], l[2], l[3], l[4], l[5]) end
-    if V.youAt then claim(V, V.youAt[1] + 14, V.youAt[2], 56, 22) end
+    if V.youAt then claim(V, V.youAt[1] + 14 + (V.youAt[3] or 0), V.youAt[2], 56, 22) end
     for _, l in ipairs(V.later) do label(V, l[1], l[2], l[3], l[4], l[5]) end
     if shown("names") and not V.mini then
       local R = DG.Rooms(S.inst)

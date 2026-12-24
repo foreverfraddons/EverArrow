@@ -358,7 +358,7 @@ function M.Candidates(inst, x, y, z, snap)
   local best, bz
   for _, k in ipairs(t.bucket[r * 16 + q] or {}) do
     if inside(t, k, x, y) then
-      out[#out + 1] = { tileKey(tx, ty) * 4096 + k, t, k }
+      out[#out + 1] = { tileKey(tx, ty) * 65536 + k, t, k }
       -- (the floor nearest z at this very spot - its own height here, not its middle's: out in the open a polygon
       -- can be 30 yd across on a slope)
       if z then
@@ -383,7 +383,7 @@ function M.Candidates(inst, x, y, z, snap)
         local dx, dy, lim = t.cx[k] - x, t.cy[k] - y, lim0 + t.pr[k]
         if dx * dx + dy * dy <= lim * lim then
           local d = edgeDist(t, k, x, y)
-          if d <= lim0 then near[#near + 1] = { tileKey(tx, ty) * 4096 + k, t, k, d } end
+          if d <= lim0 then near[#near + 1] = { tileKey(tx, ty) * 65536 + k, t, k, d } end
         end
       end
     end
@@ -408,7 +408,7 @@ function M.Candidates(inst, x, y, z, snap)
 end
 
 -- the polygon under a spot (z: closest floor to it when given, else the lowest), or the nearest within 40 yd
--- -> node id (tile key * 4096 + polygon), tile, polygon
+-- -> node id (tile key * 65536 + polygon), tile, polygon
 function M.Locate(inst, x, y, z)
   local tx, ty = tileOf(inst, x, y)
   if not tx then return nil end
@@ -434,7 +434,7 @@ function M.Locate(inst, x, y, z)
     end end
   end
   if not best then return nil end
-  return tileKey(tx, ty) * 4096 + best, t, best
+  return tileKey(tx, ty) * 65536 + best, t, best
 end
 
 -- neighbours of a polygon across the tile's edges: edges lying on the tile's border line, matched with the next
@@ -481,7 +481,7 @@ local function borderLinks(t, k)
                 local p1x, p1y, p2x, p2y
                 if horiz then p1x, p1y, p2x, p2y = ax, s, ax, e else p1x, p1y, p2x, p2y = s, ay, e, ay end
                 -- (the next tile by its place, not the table: it may be dropped from the cache and unpacked again)
-                c[#c + 1] = { tileKey(ntx, nty) * 4096 + k2, ntx, nty, k2, p1x, p1y, p2x, p2y }
+                c[#c + 1] = { tileKey(ntx, nty) * 65536 + k2, ntx, nty, k2, p1x, p1y, p2x, p2y }
               end
             end
           end
@@ -550,7 +550,7 @@ end
 -- (a link: the crossing is its near end, a point; link = { points, reversed, length })
 local function neighbours(t, k)
   local out = {}
-  local base = tileKey(t.tx, t.ty) * 4096
+  local base = tileKey(t.tx, t.ty) * 65536
   local n, s0 = t.pn[k], t.ps[k]
   for j = 1, n do
     local o = t.ne[s0 + j - 1]
@@ -581,7 +581,7 @@ local function neighbours(t, k)
           for j = 4, n, 3 do len = len + sqrt((L[j] - L[j - 3]) ^ 2 + (L[j + 1] - L[j - 2]) ^ 2 + (L[j + 2] - L[j - 1]) ^ 2) end
           L.len = len
         end
-        out[#out + 1] = { tileKey(ftx, fty) * 4096 + k2, u, k2, en[3], en[4], en[3], en[4], { L, rev, len, fx, fy } }
+        out[#out + 1] = { tileKey(ftx, fty) * 65536 + k2, u, k2, en[3], en[4], en[3], en[4], { L, rev, len, fx, fy } }
       end
     end
   end
@@ -784,7 +784,7 @@ function M.NearZ(inst, x, y, z, r, dz, cap)
       for _, k in ipairs(t.bucket[rr * 16 + qq] or {}) do
         if math.abs(t.cz[k] - z) <= dz then
           local d = edgeDist(t, k, x, y)
-          if d <= r then near[#near + 1] = { tileKey(tx, ty) * 4096 + k, t, k, d } end
+          if d <= r then near[#near + 1] = { tileKey(tx, ty) * 65536 + k, t, k, d } end
         end
       end
     end
@@ -1332,7 +1332,7 @@ path = function(inst, ax, ay, bx, by, opts)
       -- kept with the tile)
       rCur, fromx, fromy, gc, ck = cur, ex[cur], ey[cur], g[cur], cost[t.pa[k]]
       local n, s0 = t.pn[k], t.ps[k]
-      local base = tileKey(t.tx, t.ty) * 4096
+      local base = tileKey(t.tx, t.ty) * 65536
       local ne, pi, vx, vy = t.ne, t.pi, t.vx, t.vy
       for j = 1, n do
         local o = ne[s0 + j - 1]

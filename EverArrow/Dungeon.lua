@@ -333,6 +333,7 @@ function DG.Where()
     return rec and rec[1] or nil
   end
   if why == "came in at the door" then return far and "You came in at the entrance" or "You're at the entrance", "the entrance" end
+  if why == "swam" then return far and "Last seen by the water" or "You're by the water", "the water" end
   if why == "fell" then return far and "Last seen where you jumped down" or "You jumped down here", "where you jumped down" end
   local room = why:match("^in (.+)$") or why:match("^walked into (.+)$")
   if room then return (far and "You were in " or "You're in ") .. room, room end
@@ -717,6 +718,8 @@ do
       if not v then
         local sec, bad = t - fell, off
         fell = nil
+        -- (into a pool from above: its shores say nothing about where)
+        if sec > (leapt and 1.1 or 0.95) then S.fellAt = t end
         -- (a jump on the level takes 0.83 s; one we weren't told of must not pass for a drop. A moment later it shows whether it ended in water)
         if not bad and sec > (leapt and 1.1 or 0.95) and sec < 4 and not floating() then
           local jumped, run = leapt, S
@@ -724,6 +727,79 @@ do
         end
       end
     end
+  end)
+end
+-- into the water, or out of it (user 2026-12-24: "do 2" - more signs like the fall): the game says when you swim, and Water.lua where a dungeon has
+-- water. One of the shores within your reach, then - moved only when they lie close enough together to say something.
+function DG.Swam(into, breathe)
+  if not (S and S.base) then return false end
+  local all = DG.Shores(S.inst, breathe)
+  if #all == 0 then sig("swim: no water known here") return false end
+  local hyp0, odo0 = S.hyp, S.hypOdo
+  local from = hyp0 or { { p = S.base, cost = 0 } }
+  local far = math.max(0, (S.odo or 0) - (odo0 or S.baseOdo or 0)) + WPULL + 10
+  local list = {}
+  for _, p in ipairs(all) do
+    for _, h in ipairs(from) do if dist(h.p, p) <= far then list[#list + 1] = p break end end
+  end
+  sig(#list > 0 and "swim: shores found" or "swim: no shore in reach", into and "into the water" or "out of it")
+  if #list == 0 then return false end
+  local p, apart = likeliest(list, false, breathe)
+  if not p or apart > 45 then S.hyp, S.hypOdo = hyp0, odo0; if p then sig("swim: too many places") end return false end
+  if breathe then return p, apart end               -- (put there by the watcher, outside the search)
+  return DG.AtShore(p, apart, into)
+end
+-- (a pool has shores all round: many a time only a hint, never the sure spot)
+function DG.AtShore(p, apart, into)
+  note(string.format("%s the water (%.0f,%.0f), others within %.0f", into and "into" or "out of", p.x, p.y, apart))
+  return DG.SetAnchor(p.x, p.y, p.z, 10 + apart, "swam", true)
+end
+-- what the game says of being indoors, against what the rooms are taken to be: written down only (not known yet whether they agree)
+function DG.Doors(indoors)
+  local e = S and DG.Estimate()
+  local g = e and e.r <= 30 and DG.RoomAt(S.inst, e.x, e.y, e.z)
+  sig(indoors and "indoors: now in" or "indoors: now out", string.format("%s, room taken to be %s", e and string.format("%.0f,%.0f within %.0f", e.x, e.y, e.r) or "?", g and (g.out and "out" or "in") or "?"))
+end
+do
+  local swim, since, inn, acc = nil, 0, nil, 0
+  local job, t0 = nil, 0
+  local function ask(f) if not f then return nil end local ok, v = pcall(f, "player"); if not ok then return nil end if secret(v) then return "hidden" end return v == true or v == 1 end
+  I:On("PLAYER_ENTERING_WORLD", function() swim, inn, since, job = nil, nil, now() + 3, nil; DG.ForgetShores() end)
+  CreateFrame("Frame"):SetScript("OnUpdate", function(_, el)
+    -- (the search: a few thousandths of a second a frame; whatever places you meanwhile wins)
+    if job then
+      t0 = debugprofilestop and debugprofilestop() or 0
+      local j = job
+      local ok, p, apart = coroutine.resume(j.co)
+      if not ok or coroutine.status(j.co) == "dead" then
+        if job == j then job = nil end
+        if ok and type(p) == "table" and S == j.run then pcall(DG.AtShore, p, apart, j.into) end
+      end
+    end
+    acc = acc + el
+    if acc < 0.2 then return end
+    acc = 0
+    if not S or now() < since then return end
+    local w = ask(IsSwimming)
+    if w == "hidden" then if swim ~= "hidden" then sig("swim: hidden") end swim = w
+    elseif w ~= nil and w ~= swim then
+      -- (a bob at the edge is no news: 3 s between two)
+      local first = swim == nil
+      swim = w
+      if not first then since = now() + 3; sig(w and "swim: into" or "swim: out")
+        local run, at = S, S.anchor
+        if w and S.fellAt and now() - S.fellAt < 2.5 then sig("swim: fell in") return end
+        job = { run = S, into = w, co = coroutine.create(function()
+          return DG.Swam(w, function()
+            if debugprofilestop and debugprofilestop() - t0 > 4 then coroutine.yield() end
+            if S ~= run or S.anchor ~= at then error("elsewhere", 0) end
+          end)
+        end) }
+      end
+    end
+    local d = ask(IsIndoors)
+    if d == "hidden" then if inn ~= d then sig("indoors: hidden") end inn = d
+    elseif d ~= nil and d ~= inn then local first = inn == nil; inn = d; if not first then pcall(DG.Doors, d) end end
   end)
 end
 -- one death is told up to three times (experience line, quest count, loot): only new when this way of telling is ahead of the others
@@ -834,8 +910,8 @@ local function inBox(g, x, y, m)
 end
 -- is a spot lava (Lava.lua: the squares of the rooms' pictures)? z: the floor's height there (another floor's room doesn't count)
 local HEX = { a = 10, b = 11, c = 12, d = 13, e = 14, f = 15 }
-function DG.LavaAt(inst, x, y, z)
-  local R, L = DG.Rooms(inst), I.DLAVA
+local function maskAt(L, inst, x, y, z)
+  local R = DG.Rooms(inst)
   if not (R and L) then return false end
   for _, g in ipairs(R.groups) do
     if inBox(g, x, y) and (not z or (z >= g.z0 - 12 and z <= g.z1 + 4)) then
@@ -857,6 +933,48 @@ function DG.LavaAt(inst, x, y, z)
     end
   end
   return false
+end
+function DG.LavaAt(inst, x, y, z) return maskAt(I.DLAVA, inst, x, y, z) end
+function DG.WaterAt(inst, x, y, z) return maskAt(I.DWATER, inst, x, y, z) end
+-- where you can walk into the water (Water.lua): ground at a pool's edge, one in 8 yd -> list of { x, y, z }, worked out once a visit
+local shores = {}
+function DG.ForgetShores() shores.inst, shores.list = nil, nil end
+function DG.Shores(inst, breathe)
+  if shores.inst == inst then return shores.list end
+  local R, L, Mh = DG.Rooms(inst), I.DWATER, I.Mesh
+  local out, cell = {}, {}
+  if R and L and Mh and Mh.FloorsAt and Mh.Has(inst) then
+    for _, g in ipairs(R.groups) do for _, p in ipairs(g.pics) do
+      local l = L[p.f]
+      if l then
+        local cols, rows = l[1], #l[2] * 4 / l[1]
+        local function wet(c, q)
+          if c < 0 or q < 0 or c >= cols or q >= rows then return nil end
+          local n = q * cols + c
+          local ch = l[2]:sub(math.floor(n / 4) + 1, math.floor(n / 4) + 1)
+          return math.floor((tonumber(ch) or HEX[ch] or 0) / 2 ^ (3 - n % 4)) % 2 == 1
+        end
+        local ca, sa = math.cos(p.a), math.sin(p.a)
+        for q = 0, rows - 1 do
+          if breathe then breathe() end
+          for c = 0, cols - 1 do
+            if wet(c, q) == false and (wet(c - 1, q) or wet(c + 1, q) or wet(c, q - 1) or wet(c, q + 1)) then
+              -- (the square's middle, back from the picture's own axes to the world's)
+              local lu, lv = ((c + 0.5) / cols - 0.5) * p.w, (0.5 - (q + 0.5) / rows) * p.h
+              local ex, ny = lu * ca - lv * sa, lu * sa + lv * ca
+              local x, y = p.x + ny, p.y - ex
+              for _, z in ipairs(Mh.FloorsAt(inst, x, y)) do
+                local k = math.floor(x / 8) .. ":" .. math.floor(y / 8) .. ":" .. math.floor(z / 8)
+                if z >= g.z0 - 6 and z <= g.z1 + 4 and not cell[k] then cell[k] = true; out[#out + 1] = { x = x, y = y, z = z } end
+              end
+            end
+          end
+        end
+      end
+    end end
+  end
+  shores.inst, shores.list = inst, out
+  return out
 end
 -- the room at a spot (the one whose floor is at that height when z is known): group or nil
 function DG.RoomAt(inst, x, y, z)
