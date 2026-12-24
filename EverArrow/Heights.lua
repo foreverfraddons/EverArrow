@@ -129,18 +129,10 @@ end
 -- pulled it says nothing about where it lives, and every one would fill the saved data - and not fishing (you
 -- stand 20 yd from the bobber / pool).
 local BOBBER = { [35591] = true }
-I:On("LOOT_OPENED", function()
-  if not (GetNumLootItems and GetLootSourceInfo) then return end
+I:On("IN_LOOT", function(g)
   if IsFishingLoot and IsFishingLoot() then return end
-  local seen = {}
-  for slot = 1, GetNumLootItems() do
-    local ok, g = pcall(GetLootSourceInfo, slot)
-    if ok and type(g) == "string" and not I.Secret(g) and not seen[g] then
-      seen[g] = true
-      local kind, id = I.ParseGUID(g)
-      if kind == "GameObject" and id and not BOBBER[id] then H.Record("o" .. id, "loot") end
-    end
-  end
+  local kind, id = I.ParseGUID(g)
+  if kind == "GameObject" and id and not BOBBER[id] then H.Record("o" .. id, "loot") end
 end)
 -- a cast that used an object (opening it, a quest object with no loot window): the object the game picked for
 -- you (Highlights' soft target), else your target. Only casts that aren't your own spells (objects cast

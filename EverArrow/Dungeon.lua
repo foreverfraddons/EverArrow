@@ -130,7 +130,7 @@ local function spawnZ(x, y)
   return I.Mesh and I.Mesh.SpawnZ and I.Mesh.SpawnZ(S.inst, x, y) or nil
 end
 -- r: yards it may be off; why: what told it
-function DG.SetAnchor(x, y, z, r, why)
+function DG.SetAnchor(x, y, z, r, why, guess)
   if not S then return false end
   -- (followed by a minimap ping: a landmark that agrees changes nothing but its name - Ping.lua)
   if I.Ping and I.Ping.Keep(x, y, z or spawnZ(x, y), r, why) then
@@ -140,6 +140,8 @@ function DG.SetAnchor(x, y, z, r, why)
   end
   S.anchor = { x = x, y = y, z = z or spawnZ(x, y), r = r or 10, why = why, t = now() }
   S.moved = 0
+  -- (sure: the chain of what you meet starts here anew - likeliest())
+  if not guess and (r or 10) <= 60 then S.base, S.baseOdo, S.hyp, S.hypOdo = { x = x, y = y, z = S.anchor.z, r = S.anchor.r }, S.odo or 0, nil, nil end
   S.route, S.routeKey = nil, nil
   save()
   I:Fire("IN_DUNGEON", S.anchor)
@@ -372,9 +374,8 @@ end
 -- (its bounds), and the landmark before this one - you can't be farther from one of its spots than you've walked
 -- since. A loot of a common mob after another loot, or in a named room, then says where you are.
 -- slack: how far the thing may be from its spawn - a mob you pulled dies (and is looted) where it chased you to
-local function narrow(c, r, slack)
-  if not S then return c end
-  slack = slack or 0
+-- only those in the room the game names (or a pull away from it); none there: all of them
+local function roomed(c, slack)
   if #c > 1 and S.sub and S.sub ~= "" then
     local R = DG.Rooms(S.inst)
     local n = R and R.byName[S.sub]
@@ -387,6 +388,12 @@ local function narrow(c, r, slack)
       if #k > 0 then c = k end
     end
   end
+  return c
+end
+local function narrow(c, r, slack)
+  if not S then return c end
+  slack = slack or 0
+  c = roomed(c, slack)
   local pc = S.cands
   if #c > 1 and pc then
     local walked = (S.odo or 0) - (pc.odo or 0)
@@ -455,15 +462,129 @@ end
 -- (PULL: a mob killed or looted may lie this far from where it stood)
 local PULL = 40
 DG.PULL = PULL
+-- which of them it was. Every spot of that kind could be it, so the whole chain counts: from the last spot that was sure, over the ones met
+-- since, each no farther from the one before than you've walked between them, near the way you're led and forward along it; none twice.
+-- The chain that fits best says where you are now, and a wrong guess is put right by the next ones.
+-- -> the spawn, how far apart those about as likely lie from it
+local WPULL = 20                              -- yd: a mob dies this far from his spot, usually at most
+local function wayFrom()
+  local b, t = S.base, DG.Target()
+  if not (b and t) then return nil end
+  local key = string.format("%.0f:%.0f:%.0f:%.0f", b.x, b.y, t.pt.x, t.pt.y)
+  if S.baseKey ~= key then
+    S.baseKey, S.baseWay = key, nil
+    local Mh = I.Mesh
+    if Mh and Mh.Has and Mh.Has(S.inst) then
+      local ok, p = pcall(Mh.Path, S.inst, b.x, b.y, t.pt.x, t.pt.y, { az = b.z, bz = t.pt.z or t.pt.fz })
+      if ok and type(p) == "table" and #p > 0 then
+        S.baseWay = { { x = b.x, y = b.y } }
+        for _, q in ipairs(p) do S.baseWay[#S.baseWay + 1] = q end
+      end
+    end
+  end
+  return S.baseWay
+end
+-- where along the way a spot lies -> list of { yards off it, yards along it } (it may pass him twice)
+local function onWay(way, p)
+  local out, done, last = {}, 0, nil
+  for k = 1, #way - 1 do
+    local u, v = way[k], way[k + 1]
+    local dx, dy = v.x - u.x, v.y - u.y
+    local l = math.sqrt(dx * dx + dy * dy)
+    local t = l > 0 and math.max(0, math.min(1, ((p.x - u.x) * dx + (p.y - u.y) * dy) / (l * l))) or 0
+    local d, al = math.sqrt((p.x - u.x - dx * t) ^ 2 + (p.y - u.y - dy * t) ^ 2), done + l * t
+    if d <= 60 then
+      if last and al - last[2] < 40 then if d < last[1] then last[1], last[2] = d, al end
+      else last = { d, al }; out[#out + 1] = last end
+    end
+    done = done + l
+  end
+  return out
+end
+local function likeliest(list)
+  if not (S and S.base) then return nil end
+  local was = S.baseKey
+  local way = wayFrom()
+  -- (led somewhere else now: where they lie along this way)
+  if S.hyp and S.baseKey ~= was then for _, h in ipairs(S.hyp) do local w = way and onWay(way, h.p)[1]; h.al = w and w[2] or nil end end
+  local hyp = S.hyp or { { p = S.base, al = 0, cost = 0 } }
+  local walked = math.max(0, (S.odo or 0) - (S.hypOdo or S.baseOdo or 0))
+  local new = {}
+  -- (never one farther from the sure spot than you've walked since, and a pull)
+  local reach = math.max(0, (S.odo or 0) - (S.baseOdo or 0)) + (S.base.r or 10) + PULL + 10
+  for _, q in ipairs(list) do if dist(S.base, q) <= reach then
+    local places = way and onWay(way, q) or {}
+    if #places == 0 then places[1] = { 60 } end
+    for _, w in ipairs(places) do
+      local best, from
+      for _, h in ipairs(hyp) do
+        local d = dist(h.p, q)
+        local c = h.cost + math.max(0, d - walked - WPULL) * 1.5
+        if w[2] and h.al then
+          local fwd = w[2] - h.al
+          c = c + math.max(0, walked * 0.5 - fwd) * 0.15 + math.max(0, fwd - walked - 5) * 0.6 + math.max(0, -fwd - 15) * 0.5
+        else c = c + math.max(0, walked * 0.6 - d) * 0.25 + 5 end
+        -- (none twice)
+        local b = h
+        while b do if b.p == q then c = c + 40 break end b = b.from end
+        if not best or c < best then best, from = c, h end
+      end
+      new[#new + 1] = { p = q, al = w[2], cost = best + w[1] * 0.35, from = from }
+    end
+  end end
+  if #new == 0 then return nil end
+  table.sort(new, function(x, y) return x.cost < y.cost end)
+  local lead = new[1]
+  local base = lead.cost
+  while #new > 25 do new[#new] = nil end
+  local apart = 0
+  for _, h in ipairs(new) do
+    if h.cost - base <= 10 then apart = math.max(apart, dist(h.p, lead.p)) end
+    h.cost = h.cost - base
+    -- (a chain no longer than the last dozen)
+    local b, k = h, 0
+    while b do k = k + 1; if k >= 12 then b.from = nil end; b = b.from end
+  end
+  -- (walked about much more than the nearest one asks for: it may as well be that one)
+  local near, nd
+  for _, h in ipairs(new) do local d = dist(h.p, hyp[1].p); if not nd or d < nd then near, nd = h.p, d end end
+  if near and walked > 2 * nd + 60 then apart = math.max(apart, dist(near, lead.p)) end
+  S.hyp, S.hypOdo = new, S.odo or 0
+  return lead.p, apart
+end
+DG.Likeliest = likeliest
+-- one death is told up to three times (experience line, quest count, loot): only new when this way of telling is ahead of the others
+local function newDeath(key, how)
+  if not (S and key) then return true end
+  S.told = S.told or {}
+  local t = S.told[key]
+  if not t or now() - t.at > 45 then t = { x = 0, q = 0, l = 0 }; S.told[key] = t end
+  t.at = now()
+  local most = math.max(t.x, t.q, t.l)
+  t[how] = t[how] + 1
+  return t[how] > most
+end
 local function sure(list, r, why, key, slack)
   learn(key)
   -- (one of its kind in the whole place - a boss, a named NPC: you're there, wherever you were taken to be)
   if list and #list == 1 then remember(list, r, slack); note(why); return DG.SetAnchor(list[1].x, list[1].y, nil, r, why) end
   local x, y, spread, c = fit(list, r, slack)
   remember(c, r, slack)
-  if not x then return false end
-  if spread == 0 then note(why); return DG.SetAnchor(x, y, nil, r, why) end
-  return DG.Offer(x, y, nil, r + spread, why)
+  local mob = slack and slack > 0 and S and S.base and list and #list > 0
+  if not mob then
+    if not x then return false end
+    if spread == 0 then note(why); return DG.SetAnchor(x, y, nil, r, why) end
+    return DG.Offer(x, y, nil, r + spread, why)
+  end
+  -- (user 2026-12-24: "It is not moving when I loot mobs in rfc": their middle, with a margin as wide as they lie apart, hardly ever told
+  -- more than the spot before. You did just meet one of them, so: the likeliest one)
+  local p, apart = likeliest(roomed(list, slack))
+  local e = DG.Estimate()
+  if p and (not e or (S.moved or 0) >= 15 or r + apart < e.r) then
+    note(string.format("%s (%.0f,%.0f), others within %.0f", why, p.x, p.y, apart))
+    return DG.SetAnchor(p.x, p.y, p.z, r + apart, why, true)
+  end
+  return false
 end
 DG.Sure = sure
 local function byName(name, kinds)
@@ -882,6 +1003,7 @@ local function enter(isLogin, isReload)
   if (isLogin or isReload) and type(saved) == "table" and saved.inst == inst and type(saved.anchor) == "table"
     and nowT - (saved.at or 0) < 1800 then
     S.anchor, S.moved = saved.anchor, tonumber(saved.moved) or 0
+    S.base, S.odo, S.baseOdo = saved.anchor, S.moved, 0
   elseif not (isLogin or isReload) then
     local a = arrival(inst, keepDoor(inst))
     if a then note("came in at the door"); DG.SetAnchor(a[1], a[2], a[3], 6, "came in at the door") end
@@ -1504,23 +1626,52 @@ for _, e in ipairs({ "GOSSIP_SHOW", "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COM
   I:On(e, talking)
 end
 -- looting: whose loot, when the game tells (in dungeons it often hides it)
-I:On("LOOT_OPENED", function()
+I:On("IN_LOOT_HIDDEN", function() if S then sig("loot: source hidden") end end)
+I:On("IN_LOOT_NONE", function() if S then sig("loot: no source") end end)
+I:On("IN_LOOT", function(guid)
   if not S then return end
-  local okS, guid = pcall(GetLootSourceInfo, 1)
-  if okS and secret(guid) then sig("loot: source hidden") return end
-  guid = okS and plain(guid) or nil
-  if type(guid) ~= "string" then sig("loot: no source") return end
   sig("loot: source read", guid)
   local kind, id = guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)")
   local key = (kind == "Creature" and "c" .. id) or (kind == "GameObject" and "o" .. id) or nil
   local ix = key and index(S.inst)
-  if ix then sure(ix.keys[key], 12, "looted " .. key, key, kind == "Creature" and PULL or 0) end
+  -- (a body opened again says nothing new)
+  S.bodies = S.bodies or {}
+  if ix and not S.bodies[guid] and (kind ~= "Creature" or newDeath(key, "l")) then sure(ix.keys[key], 12, "looted " .. key, key, kind == "Creature" and PULL or 0) end
+  S.bodies[guid] = true
+  if kind == "Creature" then S.lastLoot, S.lastLootAt = key, now() end
   -- (a boss's body looted: it's dead)
   sawGuid(guid)
   if kind == "Creature" and DG.Bosses then
     for _, b in ipairs(DG.Bosses()) do if b.key == key then DG.Killed(b.name) end end
     for _, b in ipairs(DG.Rares()) do if b.key == key then DG.Killed(b.name) end end
   end
+end)
+-- "Ragefire Trogg dies, you gain 90 experience.": who died, without looting him (nothing at your highest level, or for grey ones)
+local xpPat
+function DG.DiedIn(msg)
+  if xpPat == nil then
+    local f = _G.COMBATLOG_XPGAIN_FIRSTPERSON
+    xpPat = false
+    -- (a language that names the number first: left alone)
+    local a, b = type(f) == "string" and (f:find("%%%d?%$?s")), type(f) == "string" and (f:find("%%%d?%$?d"))
+    if a and b and b < a then f = nil end
+    if type(f) == "string" and f:find("%%s") or type(f) == "string" and f:find("%1$s", 1, true) then
+      f = f:gsub("%%1%$s", "\1"):gsub("%%s", "\1", 1):gsub("%%%d?%$?[sd]", "\2"):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")
+      xpPat = "^" .. f:gsub("\1", "(.-)", 1):gsub("\2.*$", "")
+    end
+  end
+  return xpPat and msg:match(xpPat) or nil
+end
+I:On("CHAT_MSG_COMBAT_XP_GAIN", function(msg)
+  if not S then return end
+  if secret(msg) then sig("xp: message hidden") return end
+  local name = type(msg) == "string" and DG.DiedIn(msg)
+  if not name or name == "" then sig("xp: no name", msg) return end
+  local list = byName(name, { "c" })
+  sig(list and #list > 0 and "xp: spawn known" or "xp: no spawn known", name)
+  if not (list and #list > 0) then return end
+  local key = list[1].key
+  if newDeath(key, "x") then sure(list, 25, "killed " .. name, key, PULL) end
 end)
 
 -- a quest objective counting up: one of those mobs / that item's sources was near you
@@ -1588,7 +1739,11 @@ local function scan(first)
         local name = objectiveName(o.text)
         local list = (o.kind == "item") and itemSources(name) or byName(name)
         if #list == 0 and o.kind ~= "item" then list = itemSources(name) end
-        sure(list, 25, "quest: " .. name, "q:" .. name, PULL)
+        local key = o.kind == "monster" and list[1] and list[1].key
+        -- (an item counted as his body is looted: that body has told it)
+        local same = false
+        if not key and S.lastLoot and now() - S.lastLootAt < 5 then for _, p in ipairs(list) do if p.key == S.lastLoot then same = true break end end end
+        if not same and (not key or newDeath(key, "q")) then sure(list, 25, "quest: " .. name, "q:" .. name, PULL) end
       end)
     end
   end

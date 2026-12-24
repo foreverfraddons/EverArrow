@@ -192,3 +192,34 @@ end
 function D.CanWalk(a, b)
   return a.i == b.i and D.Landmass(a) == D.Landmass(b)
 end
+
+-- ------------------------------------------------------------------ whose loot it is
+-- (user 2026-12-24: "It is not moving when I loot mobs in rfc") Quick-loot addons (FasterLoot, EllesmereUI's Quick Loot) empty the window at
+-- LOOT_READY: at LOOT_OPENED, if it comes at all, the game no longer says whose loot it was. So it's asked at the first moment there is, and
+-- again as each slot is taken. I:Fire("IN_LOOT", guid) once for every body or chest in the window; "IN_LOOT_HIDDEN" when the game keeps it back.
+do
+  local had = {}
+  local function ask(slot)
+    if not GetLootSourceInfo then return end
+    local g = { pcall(GetLootSourceInfo, slot) }
+    if not g[1] then return end
+    for k = 2, #g, 2 do                       -- (guid, how many, guid, how many ...: one slot of several bodies)
+      local v = g[k]
+      if I.Secret(v) then
+        if not had.secret then had.secret = true; I:Fire("IN_LOOT_HIDDEN") end
+      elseif type(v) == "string" and not had[v] then
+        had[v] = true
+        I:Fire("IN_LOOT", v)
+      end
+    end
+  end
+  local function all()
+    local ok, n = pcall(GetNumLootItems or error)
+    n = ok and not I.Secret(n) and tonumber(n) or 1
+    for slot = 1, math.max(1, n) do ask(slot) end
+  end
+  I:On("LOOT_READY", all)
+  I:On("LOOT_OPENED", function() all(); if next(had) == nil then I:Fire("IN_LOOT_NONE") end end)
+  I:On("LOOT_CLOSED", function() wipe(had) end)
+  if hooksecurefunc and LootSlot then hooksecurefunc("LootSlot", function(slot) if not I.Secret(slot) and type(slot) == "number" then ask(slot) end end) end
+end

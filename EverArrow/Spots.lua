@@ -172,17 +172,11 @@ end
 SP.DeathOf = deathOf
 I:On("UNIT_HEALTH", deathOf)
 I:On("UNIT_FLAGS", deathOf)
-I:On("LOOT_OPENED", function()
-  if not sp or not GetNumLootItems or not GetLootSourceInfo then return end
-  local seen = {}
-  for slot = 1, GetNumLootItems() do
-    local ok, g = pcall(GetLootSourceInfo, slot)
-    if ok and type(g) == "string" and not seen[g] and not I.Secret(g) then
-      seen[g] = true
-      local kind, id = I.ParseGUID(g)
-      if (kind == "Creature" or kind == "GameObject") and id then used((kind == "Creature" and "c" or "o") .. id) end
-    end
-  end
+I:On("IN_LOOT", function(g)
+  if not sp then return end
+  local kind, id = I.ParseGUID(g)
+  if deadSeen[g] then return end              -- (his death was counted)
+  if (kind == "Creature" or kind == "GameObject") and id then used((kind == "Creature" and "c" or "o") .. id) end
 end)
 I:On("IN_READY", function()
   if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(0.5, function() pcall(tick) end) end
