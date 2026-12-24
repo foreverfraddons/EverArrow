@@ -1,17 +1,13 @@
 -- EverArrow: the dungeon map, in the world map (M) while you're in a dungeon, with its markers over the minimap too.
--- r85 (user 2026-12-22: "need better stratholme map", "Maps need a legend on the side that you can click to toggle things
--- on and off", "Boss names need to be easier to read overall the dungeon maps need to be more user friendly and feel
--- less like a dev tool"):
---   * the picture: the land from above (Rooms.lua ground), the streets, the rooms - as the game's own minimap draws them;
---     your floor in full colour, rooms lying over or under it faint, everything else as it is;
---   * the side panel: a legend - click a line to hide or show that kind of thing - and the dungeon's bosses, numbered in
---     their order, ticked off as they fall; click one: the map goes to it and shows its loot;
---   * on the map: the bosses' numbers, their names on dark plates that never lie over each other, the areas' names, your
---     quests' spots, the way in gold, stairs, the doors;
---   * along the bottom, in words: where you are.
--- From before: a boss's card (r81: loot, "Lead me here"), quest spots (hover: details, click: lead there, right-click: the
--- quest log), "World map" / browsing away shows the game's own map (r83), no marking by hand (r82). The game gives no
--- position inside: Dungeon.lua picks it up as you go. North is up.
+-- r96 (user 2026-12-23, chosen from drawn designs: "I just want the steps part from 4, everything else like number 1"; then quests by type with
+-- their steps, and "make sure that legend is available for users"):
+--   * on top: the run - every boss in his order, grouped by area, ticked off as they fall, you between the last and the next;
+--   * the map under it: the land from above, the streets, the rooms (Rooms.lua) as the game's own minimap draws them, your floor in full colour; the
+--     bosses' faces, your quests' square signs by type (DungeonQuests.lua), your way in green, the picked quest's in gold;
+--   * on the right one card with two sides: the boss (loot, his quests, how far, "Lead me here") and your quests with their steps;
+--   * along the bottom: Way / Bosses / Quests / Names, the floors, the zoom, the Legend: what every sign means, and more to hide.
+-- From before: hover for details, right-click a quest for the log, "World map" / browsing away shows the game's own map (r83), no marking by hand
+-- (r82). The game gives no position inside: Dungeon.lua picks it up as you go. North is up.
 -- The views are the same drawing on different frames (V): "world" (in WorldMapFrame), "mini" (on the Minimap, no
 -- mouse), "window" (a window of its own: only where the client has no world map frame).
 local I = EverArrow
@@ -24,7 +20,6 @@ local MAX_PICS = 600
 local MIN_S, MAX_S = 0.35, 8                  -- yards per pixel
 local MAX_LINES = 1400
 local CELL = 40                              -- yards: the edges' grid (Dungeon.lua DG.Edges)
-local SIDE = 216                             -- the side panel's width
 -- the minimap's width in yards (the game's zoom steps, indoors and out)
 local MINI_YARDS = { [0] = 300, 240, 180, 120, 80, 50 }
 local MINI_YARDS_OUT = { [0] = 466.67, 400, 333.33, 266.67, 200, 133.33 }
@@ -41,23 +36,23 @@ DM.Cfg = cfg
 
 -- ------------------------------------------------------------------ the legend: what can be shown
 local COL = {
-  you = { 0.3, 0.8, 1 }, route = { 0.95, 0.76, 0.3 }, target = { 1, 0.82, 0.2 }, boss = { 0.72, 0.1, 0.08 }, rare = { 0.62, 0.62, 0.7 },
+  you = { 0.25, 1, 0.54 }, route = { 0.25, 1, 0.54 }, target = { 0.55, 1, 0.7 }, qway = { 0.94, 0.71, 0.27 }, boss = { 0.72, 0.1, 0.08 }, rare = { 0.62, 0.62, 0.7 },
   quest = { 1, 0.82, 0.1 }, stairs = { 0.45, 0.9, 1 }, door = { 0.25, 0.75, 0.4 }, area = { 0.96, 0.88, 0.68 }, land = { 0.45, 0.55, 0.3 },
   stop = { 1, 0.8, 0.3 },
 }
 local LEGEND = {
-  { key = "you", label = "You", tex = DISC, c = COL.you },
-  { key = "route", label = "Your route", tex = DIAMOND, c = COL.route },
-  { key = "bosses", label = "Bosses", tex = DISC, c = COL.boss },
-  { key = "rares", label = "Rare enemies", tex = DISC, c = COL.rare },
-  { key = "quests", label = "Quest objectives", tex = DISC, c = COL.quest },
-  { key = "doors", label = "Entrances", tex = DISC, c = COL.door },
-  { key = "stairs", label = "Stairs up and down", tex = ARROW_TEX, c = COL.stairs, up = true },
-  { key = "names", label = "Area names", text = "Aa", c = COL.area },
-  { key = "floors", label = "Other floors", text = "=", c = COL.rare },
-  { key = "land", label = "Surroundings", tex = DISC, c = COL.land },
-  -- (only there while an addon - Questicus - has numbered your run: last, so the others stay where they are)
-  { key = "stops", label = "Run order", text = "1", c = COL.stop },
+  { key = "you", label = "You", tex = DISC, c = COL.you, what = "The last place EverArrow is sure of" },
+  { key = "route", label = "Your way", tex = DIAMOND, c = COL.route, what = "Green: where you're led. Gold: to the quest you picked" },
+  { key = "bosses", label = "Bosses", tex = DISC, c = COL.boss, what = "Click one for his loot and the way to him" },
+  { key = "rares", label = "Rare enemies", tex = DISC, c = COL.rare, what = "Not in every run, or worth a look" },
+  { key = "quests", label = "Quests", tex = I.MEDIA .. "sq_fill", c = COL.quest, what = "The square signs on the left" },
+  { key = "doors", label = "Entrances", tex = DISC, c = COL.door, what = "The ways in and out" },
+  { key = "stairs", label = "Stairs up and down", tex = ARROW_TEX, c = COL.stairs, up = true, what = "Click them on the map to see that floor" },
+  { key = "names", label = "Area names", text = "Aa", c = COL.area, what = "What each part is called" },
+  { key = "floors", label = "Other floors", text = "=", c = COL.rare, what = "Rooms over and under yours, faint" },
+  { key = "land", label = "Surroundings", tex = DISC, c = COL.land, what = "The land around it" },
+  -- (only there while an addon - Questicus - has numbered your run)
+  { key = "stops", label = "Stops of your run", text = "1", c = COL.stop, what = "Doors, levers and more, numbered in order" },
 }
 DM.LEGEND = LEGEND
 local function shown(key)
@@ -127,8 +122,9 @@ local function fit(V)
   local b = S and bounds(S.inst)
   if not b then return false end
   local w, h = sizeOf(V)
-  V.cx, V.cy = (b[1] + b[2]) / 2, (b[3] + b[4]) / 2
-  V.s = clampS(math.max((b[4] - b[3]) / math.max(50, w - 40), (b[2] - b[1]) / math.max(50, h - 90)))
+  local cw = DM.CardWidth and DM.CardWidth(V) or 0
+  V.s = clampS(math.max((b[4] - b[3]) / math.max(50, w - cw - 30), (b[2] - b[1]) / math.max(50, h - 70)))
+  V.cx, V.cy = (b[1] + b[2]) / 2, (b[3] + b[4]) / 2 - cw / 2 * V.s
   V.follow = false
   return true
 end
@@ -341,6 +337,8 @@ local function button(V, px, py, size, c, sign, rim)
     b.icon:SetAllPoints()
     b.sign = b:CreateFontString(nil, "OVERLAY")
     b.sign:SetPoint("CENTER", 0, 0)
+    b.face = b:CreateTexture(nil, "ARTWORK", nil, 1); b.face:SetAllPoints()
+    b.tick = b:CreateTexture(nil, "OVERLAY"); b.tick:SetTexture(CHECK); b.tick:SetPoint("BOTTOMRIGHT", 3, -3)
     if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
     b:SetScript("OnEnter", function(self)
       if self.rim:IsShown() then self.rim:SetVertexColor(1, 1, 1, 1) end
@@ -356,8 +354,10 @@ local function button(V, px, py, size, c, sign, rim)
   end
   -- (used again from the last drawing: nothing of what it was - an entrance kept a boss's click)
   b.onEnter, b.onClick, b.boss, b.quest, b.stair, b.stop = nil, nil, nil, nil, nil, nil
+  b.at = { px, py }
   if b.SetFrameLevel and V.canvas.GetFrameLevel then b:SetFrameLevel((V.canvas:GetFrameLevel() or 1) + 5) end
   b:SetSize(size, size)
+  b.face:Hide(); b.tick:Hide(); b.icon:Show()
   b.icon:SetTexture(DISC)
   if b.icon.SetDesaturated then b.icon:SetDesaturated(false) end
   if b.icon.SetRotation then b.icon:SetRotation(0) end
@@ -377,26 +377,272 @@ local function button(V, px, py, size, c, sign, rim)
   return b
 end
 
+-- ------------------------------------------------------------------ the bosses' faces
+-- The creature's own portrait (like the target frame's). The game wants its model's number for that, which only a model that has loaded tells: one
+-- hidden model asks for one boss at a time, and what it learns is kept (EverArrowDB.dfaces). Until then - or where the game has none - his number.
+local asker, asking, askAt, askList, tries = nil, nil, 0, {}, {}
+local function faces()
+  I.db.dfaces = type(I.db.dfaces) == "table" and I.db.dfaces or {}
+  return I.db.dfaces
+end
+local function readFace()
+  if not (asker and asking and asker.GetDisplayInfo) then return false end
+  -- (only once this one's model has come: before, the game may still tell the last one's number)
+  if not asker.came then return false end
+  local ok, d = pcall(asker.GetDisplayInfo, asker)
+  if ok and I.Secret and I.Secret(d) then return false end
+  if ok and type(d) == "number" and d > 0 then
+    if d == asker.last and (GetTime and GetTime() or 0) - askAt < 1.2 then return false end
+    asker.last = d
+    faces()[asking] = d; asking = nil; return true end
+  return false
+end
+local function askNext()
+  local t = GetTime and GetTime() or 0
+  if asking then
+    if readFace() then DM.Draw()
+    elseif t - askAt < 2 then return
+    else asking = nil end
+  end
+  local id = table.remove(askList, 1)
+  if not id then if asker then asker:Hide() end return end
+  if not asker then
+    local ok, m = pcall(CreateFrame, "PlayerModel", nil, UIParent)
+    if not (ok and m and m.SetCreature) then askList = {}; return end
+    asker = m
+    m:SetSize(8, 8); m:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0); m:SetAlpha(0)
+    if m.EnableMouse then m:EnableMouse(false) end
+    if not pcall(m.SetScript, m, "OnModelLoaded", function(x) x.came = true end) then askList = {}; asker = nil; tries = setmetatable({}, { __index = function() return 9 end }); return end
+  end
+  tries[id] = (tries[id] or 0) + 1
+  asker:Show()
+  asking, askAt = id, t
+  if asker.ClearModel then pcall(asker.ClearModel, asker) end
+  asker.came = false
+  if not pcall(asker.SetCreature, asker, id) then asking = nil end
+end
+function DM.Face(id)
+  if not (id and SetPortraitTextureFromCreatureDisplayID) then return nil end
+  local d = faces()[id]
+  if d then return d end
+  if asking ~= id and (tries[id] or 0) < 3 then
+    for _, k in ipairs(askList) do if k == id then return nil end end
+    askList[#askList + 1] = id
+  end
+  return nil
+end
+-- the head on a button: his face, or a disc with his number
+local function setFace(b, boss, size, dead, sign)
+  local d = boss and DM.Face(boss.id)
+  if d and b.faceId ~= d then
+    b.faceId = nil
+    if pcall(SetPortraitTextureFromCreatureDisplayID, b.face, d) then b.faceId = d end
+  end
+  local on = d ~= nil and b.faceId == d
+  b.face:SetShown(on)
+  b.icon:SetShown(not on)
+  if on then
+    if b.face.SetDesaturated then b.face:SetDesaturated(dead and true or false) end
+    local k = dead and 0.45 or 1
+    b.face:SetVertexColor(k, k, k, 1)
+    b.sign:SetText("")
+  else
+    b.sign:SetText(sign or "")
+  end
+  b.tick:SetShown(on and dead and true or false)
+  if on and dead then b.tick:SetSize(math.max(10, size * 0.55), math.max(10, size * 0.55)) end
+  return on
+end
+DM.SetFace = setFace
+
+-- a boss's name, short enough to stand under his head
+local SHORT = { ["Hurley Blackbreath"] = "Hurley", ["Ribbly Screwspigot"] = "Ribbly", ["Plugger Spazzring"] = "Plugger", ["Princess Moira Bronzebeard"] = "Moira",
+  ["Ancient Stone Keeper"] = "Stone Keeper", ["Lady Illucia Barov"] = "Illucia", ["Lord Alexei Barov"] = "Alexei", ["Mechanical Menagerie"] = "Menagerie",
+  ["The Four Horsemen"] = "Horsemen", ["Three Little Wolves"] = "Wolves", ["Silithid Royalty"] = "Royalty", ["Doctor Theolen Krastinov"] = "Krastinov" }
+local function short(name)
+  if SHORT[name] then return SHORT[name] end
+  local s = name:match("^(.-) the ") or name
+  if #s <= 11 then return s end
+  local last = s:match("(%S+)$") or s
+  if last:find("%d") then last = s:match("(%S+)%s+%S+$") or last end
+  return last
+end
+DM.Short = short
+
+-- ------------------------------------------------------------------ what is picked: a boss or a quest, in the card on the right
+local CARD = 262
+local function cardOpen(V) return V.card ~= nil and V.card:IsShown() and V.cardOff ~= true end
+-- the room the card takes from the map (nothing on a small one)
+local function cardWidth(V)
+  local w = V.w or sizeOf(V)
+  return cardOpen(V) and w > 560 and CARD + 12 or 0
+end
+-- those spots in view, in the free part of the map
+local function frameOn(V, pts, near)
+  local x0, x1, y0, y1
+  for _, p in ipairs(pts) do
+    if p and p.x then
+      x0, x1 = math.min(x0 or p.x, p.x), math.max(x1 or p.x, p.x)
+      y0, y1 = math.min(y0 or p.y, p.y), math.max(y1 or p.y, p.y)
+    end
+  end
+  if not x0 then return false end
+  local w, h = sizeOf(V)
+  local cw = cardWidth(V)
+  V.s = clampS(math.max(near or 0.8, (y1 - y0) / math.max(50, w - cw - 130), (x1 - x0) / math.max(50, h - 110)))
+  V.cx, V.cy = (x0 + x1) / 2, (y0 + y1) / 2 - cw / 2 * V.s
+  V.follow = false
+  return true
+end
+DM.FrameOn = frameOn
+-- the room somebody stands in: rooms lie over each other, his height says which
+function DM.RoomOf(inst, x, y)
+  local z = I.Mesh and I.Mesh.SpawnZ and I.Mesh.SpawnZ(inst, x, y)
+  return z and DG.RoomAt(inst, x, y, z) or DG.RoomAt(inst, x, y)
+end
+-- the floor of a spot, where only one room lies there
+local function floorOf(V, x, y)
+  local S = DG.State()
+  local R = S and DG.Rooms(S.inst)
+  local z = S and I.Mesh and I.Mesh.SpawnZ and I.Mesh.SpawnZ(S.inst, x, y)
+  if z then if #DG.Levels(S.inst) >= 2 then V.vz = z end return end
+  local one, many = nil, false
+  for _, g in ipairs(R and R.groups or {}) do
+    if not g.out and x >= g.x0 and x <= g.x1 and y >= g.y0 and y <= g.y1 then
+      if one then many = true end
+      one = g
+    end
+  end
+  if one and not many and #DG.Levels(S.inst) >= 2 then V.vz = one.z0 + 2 end
+end
+-- how far it is to walk from where you are taken to be, worked out once for a spot
+local function wayTo(V, x, y)
+  local S = DG.State()
+  local a = S and DG.Estimate()
+  if not a then return nil end
+  local key = string.format("%d:%.0f:%.0f:%.0f:%.0f", S.inst, a.x / 15, a.y / 15, x, y)
+  V.ways = V.ways or {}
+  local w = V.ways[key]
+  if w then return w end
+  if (V.nWays or 0) > 60 then V.ways, V.nWays = {}, 0 end
+  w = { { x = a.x, y = a.y } }
+  local Mh = I.Mesh
+  local ok, p
+  if Mh and Mh.Has and Mh.Has(S.inst) then ok, p = pcall(Mh.Path, S.inst, a.x, a.y, x, y, { az = a.z }) end
+  for _, q in ipairs(ok and type(p) == "table" and p or {}) do w[#w + 1] = { x = q.x, y = q.y, z = q.z } end
+  if #w == 1 then w[2] = { x = x, y = y }; w.guess = true end
+  w.d = 0
+  for k = 1, #w - 1 do w.d = w.d + math.sqrt((w[k + 1].x - w[k].x) ^ 2 + (w[k + 1].y - w[k].y) ^ 2) end
+  V.ways[key], V.nWays = w, (V.nWays or 0) + 1
+  return w
+end
+DM.WayTo = wayTo
+local function yards(V, x, y)
+  local w = x and wayTo(V, x, y)
+  if not w or w.guess then return "" end
+  return string.format("%d yd", math.max(5, math.floor(w.d / 5 + 0.5) * 5))
+end
+
 local QUAL = { [2] = { 0.12, 1, 0 }, [3] = { 0, 0.44, 0.87 }, [4] = { 0.64, 0.21, 0.93 }, [5] = { 1, 0.5, 0 } }
+-- a quest sign: a square with its type's picture; its place in the quest when it has one
+local function buildSign(parent)
+  local b = CreateFrame("Button", nil, parent)
+  b.fill = b:CreateTexture(nil, "BACKGROUND"); b.fill:SetAllPoints(); b.fill:SetTexture(I.MEDIA .. "sq_fill"); b.fill:SetVertexColor(0.114, 0.09, 0.063, 1)
+  b.glow = b:CreateTexture(nil, "BACKGROUND", nil, -1); b.glow:SetTexture(I.MEDIA .. "sq_fill"); b.glow:SetPoint("TOPLEFT", -4, 4); b.glow:SetPoint("BOTTOMRIGHT", 4, -4)
+  b.glow:SetVertexColor(1, 0.92, 0.47, 0.35); b.glow:Hide()
+  b.edge = b:CreateTexture(nil, "BORDER"); b.edge:SetAllPoints(); b.edge:SetTexture(I.MEDIA .. "sq_edge")
+  b.pic = b:CreateTexture(nil, "ARTWORK"); b.pic:SetPoint("CENTER")
+  b.dot = b:CreateTexture(nil, "OVERLAY", nil, 1); b.dot:SetTexture(DISC); b.dot:SetVertexColor(0.94, 0.71, 0.27, 1); b.dot:SetPoint("CENTER", b, "TOPLEFT", 1, -1)
+  b.num = b:CreateFontString(nil, "OVERLAY", nil); if b.num.SetDrawLayer then b.num:SetDrawLayer("OVERLAY", 2) end
+  b.num:SetPoint("CENTER", b.dot, "CENTER", 0, 0)
+  if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+  return b
+end
+-- o: { n = its number, sel = picked, new, later }
+local function setSign(b, kind, size, o)
+  o = o or {}
+  b:SetSize(size, size)
+  b.pic:SetTexture(I.MEDIA .. (DG and I.DungeonQuests.KIND[kind] or I.DungeonQuests.KIND.kill)[1])
+  b.pic:SetSize(size * 0.72, size * 0.72)
+  b.glow:SetShown(o.sel and true or false)
+  local c = o.sel and { 1, 0.92, 0.47 } or o.new and { 0.25, 1, 0.35 } or { 0.73, 0.54, 0.23 }
+  b.edge:SetVertexColor(c[1], c[2], c[3], 1)
+  b:SetAlpha(o.later and not o.sel and 0.55 or 1)
+  b.dot:SetShown(o.n ~= nil)
+  local d = math.max(11, math.floor(size * 0.52))
+  b.dot:SetSize(d + 2, d + 2)
+  if b.numSize ~= d then b.num:SetFont(T.FONT, math.max(8, d - 3), ""); b.numSize = d end
+  b.num:SetTextColor(0.1, 0.07, 0.02, 1)
+  b.num:SetText(o.n and tostring(o.n) or "")
+end
+DM.BuildSign, DM.SetSign = buildSign, setSign
+
+local function kindOf(b, dead)
+  if dead then return "Defeated this run" end
+  return b.rare and "Rare enemy" or "Boss"
+end
 local function buildCard(V)
   if V.card then return V.card end
   local card = CreateFrame("Frame", nil, V.frame)
   V.card = card
-  card:SetSize(262, 122)
+  card:SetSize(CARD, 160)
   if card.SetFrameLevel then card:SetFrameLevel((V.canvas:GetFrameLevel() or 1) + 40) end
+  card:SetPoint("TOPRIGHT", V.canvas, "TOPRIGHT", -10, -10)
   if T.Panel then T.Panel(card, true) end
   card:EnableMouse(true)
-  card.title = T.Text(card, 15, T.c.gold); card.title:SetPoint("TOPLEFT", 12, -10)
-  card.title:SetPoint("TOPRIGHT", -30, -10); card.title:SetJustifyH("LEFT")
-  card.status = T.Text(card, 11, T.c.dim); card.status:SetPoint("TOPLEFT", card.title, "BOTTOMLEFT", 0, -3)
+  -- two sides: the boss, your quests
+  card.tabs = {}
+  for k, t in ipairs({ { "b", "Boss" }, { "q", "Quests" } }) do
+    local b = CreateFrame("Button", nil, card)
+    card.tabs[t[1]] = b
+    b:SetSize((CARD - 34) / 2, 26)
+    b:SetPoint("TOPLEFT", 4 + (k - 1) * (CARD - 34) / 2, -3)
+    b.label = T.Text(b, 13, T.c.text); b.label:SetPoint("CENTER"); b.label:SetText(t[2])
+    b.line = b:CreateTexture(nil, "ARTWORK"); b.line:SetPoint("BOTTOMLEFT", 6, 0); b.line:SetPoint("BOTTOMRIGHT", -6, 0); b.line:SetHeight(2)
+    b:SetScript("OnClick", function() V.tab = t[1]; V.cardAt = 0; draw(V) end)
+  end
+  card.close = CreateFrame("Button", nil, card)
+  card.close:SetSize(22, 22); card.close:SetPoint("TOPRIGHT", -4, -5)
+  card.close.icon = card.close:CreateTexture(nil, "ARTWORK"); card.close.icon:SetSize(11, 11); card.close.icon:SetPoint("CENTER")
+  card.close.icon:SetTexture(I.MEDIA .. "i_close"); card.close.icon:SetVertexColor(T.rgba(T.c.dim))
+  card.close:SetScript("OnClick", function() V.cardOff = true; draw(V) end)
+  -- the boss
+  local p = CreateFrame("Frame", nil, card)
+  card.bossSide = p
+  p:SetPoint("TOPLEFT", 0, -30); p:SetPoint("BOTTOMRIGHT")
+  card.head = CreateFrame("Frame", nil, p); card.head:SetSize(44, 44); card.head:SetPoint("TOPLEFT", 12, -10)
+  local hd = card.head
+  hd.rim = hd:CreateTexture(nil, "BACKGROUND"); hd.rim:SetTexture(DISC); hd.rim:SetPoint("TOPLEFT", -2, 2); hd.rim:SetPoint("BOTTOMRIGHT", 2, -2); hd.rim:SetVertexColor(0.95, 0.78, 0.35, 1)
+  hd.icon = hd:CreateTexture(nil, "ARTWORK"); hd.icon:SetAllPoints(); hd.icon:SetTexture(DISC); hd.icon:SetVertexColor(COL.boss[1], COL.boss[2], COL.boss[3], 1)
+  hd.face = hd:CreateTexture(nil, "ARTWORK", nil, 1); hd.face:SetAllPoints()
+  hd.sign = hd:CreateFontString(nil, "OVERLAY"); hd.sign:SetFont(T.FONT, 20, "OUTLINE"); hd.sign:SetPoint("CENTER")
+  hd.tick = hd:CreateTexture(nil, "OVERLAY"); hd.tick:SetTexture(CHECK); hd.tick:SetPoint("BOTTOMRIGHT", 4, -4)
+  card.title = T.Text(p, 15, T.c.gold); card.title:SetPoint("TOPLEFT", hd, "TOPRIGHT", 10, -4)
+  card.title:SetWidth(CARD - 78); card.title:SetJustifyH("LEFT")
+  if card.title.SetWordWrap then card.title:SetWordWrap(false) end
+  card.status = T.Text(p, 11, T.c.dim); card.status:SetPoint("TOPLEFT", card.title, "BOTTOMLEFT", 0, -4)
+  card.status:SetWidth(CARD - 76); card.status:SetJustifyH("LEFT")
+  if card.status.SetWordWrap then card.status:SetWordWrap(false) end
+  card.quests = {}
+  for k = 1, 3 do
+    local r = CreateFrame("Button", nil, p)
+    card.quests[k] = r
+    r:SetSize(CARD - 20, 18)
+    r.pic = r:CreateTexture(nil, "ARTWORK"); r.pic:SetSize(14, 14); r.pic:SetPoint("LEFT", 4, 0)
+    r.label = T.Text(r, 12, T.c.text); r.label:SetPoint("LEFT", 24, 0); r.label:SetPoint("RIGHT", -4, 0); r.label:SetJustifyH("LEFT")
+    if r.label.SetWordWrap then r.label:SetWordWrap(false) end
+    r:SetScript("OnClick", function(self) if self.qid then DM.ShowQuest(self.qid, V) end end)
+    r:SetScript("OnEnter", function(self) self.label:SetTextColor(T.rgba(T.c.gold)) end)
+    r:SetScript("OnLeave", function(self) self.label:SetTextColor(T.rgba(T.c.text)) end)
+  end
   card.items = {}
   for k = 1, 8 do
-    local it = CreateFrame("Button", nil, card)
+    local it = CreateFrame("Button", nil, p)
     it:SetSize(27, 27)
-    it:SetPoint("TOPLEFT", 12 + (k - 1) * 30, -48)
     it.edge = it:CreateTexture(nil, "BACKGROUND"); it.edge:SetPoint("TOPLEFT", -1, 1); it.edge:SetPoint("BOTTOMRIGHT", 1, -1)
     it.icon = it:CreateTexture(nil, "ARTWORK"); it.icon:SetAllPoints()
     if it.icon.SetTexCoord then it.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
+    it.pct = T.Text(it, 9, T.c.dim); it.pct:SetPoint("TOP", it, "BOTTOM", 0, -2)
     it:SetScript("OnEnter", function(self)
       if not (GameTooltip and self.item) then return end
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -416,60 +662,349 @@ local function buildCard(V)
     end)
     card.items[k] = it
   end
-  card.none = T.Text(card, 11, T.c.dim); card.none:SetPoint("TOPLEFT", 12, -54)
-  card.lead = T.Button(card, "Lead me here", 120, 22); card.lead:SetPoint("BOTTOMLEFT", 12, 10)
-  card.close = T.Button(card, "x", 20, 20); card.close:SetPoint("TOPRIGHT", -6, -6)
-  card.close:SetScript("OnClick", function() card.boss = nil; card:Hide() end)
+  card.none = T.Text(p, 11, T.c.dim)
+  card.yards = T.Text(p, 12, T.c.dim); card.yards:SetPoint("BOTTOMLEFT", 14, 15)
+  card.lead = T.Button(p, "Lead me here", 112, 22); card.lead:SetPoint("BOTTOMRIGHT", -10, 10)
+  -- the quests
+  local q = CreateFrame("Frame", nil, card)
+  card.questSide = q
+  q:SetPoint("TOPLEFT", 0, -30); q:SetPoint("BOTTOMRIGHT")
+  card.rows, card.lines = {}, {}
+  card.empty = T.Text(q, 12, T.c.dim); card.empty:SetPoint("TOPLEFT", 12, -10); card.empty:SetWidth(CARD - 24)
+  card.sel = q:CreateTexture(nil, "BACKGROUND"); card.sel:SetColorTexture(1, 0.75, 0.5, 0.09)
+  card.selEdge = q:CreateTexture(nil, "BORDER"); card.selEdge:SetColorTexture(0.94, 0.71, 0.27, 1); card.selEdge:SetWidth(2)
+  card.back = T.Text(q, 11, T.c.dim); card.back:SetWidth(CARD - 46)
+  if card.back.SetWordWrap then card.back:SetWordWrap(false) end
+  card.qyards = T.Text(q, 12, T.c.dim)
+  card.log = T.Button(q, "Log", 40, 21); card.log.tip = "Its page in the quest log"
+  card.qlead = T.Button(q, "Lead me here", 100, 21)
+  card.more = T.Text(q, 10, T.c.dim); card.more:SetPoint("BOTTOM", 0, 5)
+  if card.EnableMouseWheel then card:EnableMouseWheel(true) end
+  card:SetScript("OnMouseWheel", function(_, d) V.cardAt = math.max(0, (V.cardAt or 0) - d); draw(V) end)
   card:Hide()
   return card
 end
-local function kindOf(b, dead)
-  if dead then return "Defeated this run" end
-  return b.rare and "Rare enemy" or "Boss"
+-- the bosses in the run's order: the fallen, those still to come (by the run's numbers when there's a run), the ones that aren't on it
+local function runOrder(V)
+  local list, of = {}, V.run
+  local at = {}
+  for k, b in ipairs(DG.Bosses and DG.Bosses() or {}) do
+    list[#list + 1] = b
+    at[b] = (DG.IsDead(b.name) and 0 or of and (of[b.name] and 1000 + (tonumber(of[b.name].n) or 0) * 10 or 5000) or 1000) + k / 1000
+  end
+  table.sort(list, function(a, b) return at[a] < at[b] end)
+  local dead, nxt = 0, nil
+  for _, b in ipairs(list) do
+    if DG.IsDead(b.name) then dead = dead + 1 elseif not nxt and (not of or of[b.name]) then nxt = b end
+  end
+  return list, dead, nxt
 end
-function DM.ShowBoss(b, px, py, V)
-  V = V or DM.Main()
-  if not V then return end
-  local card = buildCard(V)
+DM.RunOrder = runOrder
+-- the boss the card shows: the one clicked, the one you're led to, the next one
+local function cardBoss(V)
+  if V.sel then
+    for _, l in ipairs({ DG.Bosses(), DG.Rares() }) do for _, b in ipairs(l) do if b.name == V.sel then return b end end end
+  end
+  local p = DG.Picked and DG.Picked()
+  if p and p.kind == "boss" then local b = DG.BossNamed(p.name); if b then return b end end
+  local list, _, nxt = runOrder(V)
+  return nxt or list[1]
+end
+local function layBoss(V, b)
+  local card, DQ = V.card, I.DungeonQuests
   card.boss = b
-  card.title:SetText(b.name)
   local dead = DG.IsDead and DG.IsDead(b.name)
-  local x, _, room = b.x, nil, nil
-  if not x and DG.BossSpot then x, _, room = DG.BossSpot(b) end
-  card.status:SetText(kindOf(b, dead) .. ((not dead and room) and (" - appears in " .. room) or "") .. ((not dead and not x) and " - appears during the run" or ""))
+  card.title:SetText(b.name)
+  setFace(card.head, b, 44, dead, b.rare and "" or tostring(b.order or ""))
+  local x, y, room = DG.BossSpot(b)
+  local S = DG.State()
+  local g = x and not room and S and DM.RoomOf(S.inst, x, y)
+  local where = room and ("Appears in " .. room) or g and g.name and g.name ~= S.name and g.name or nil
+  card.status:SetText(dead and kindOf(b, true) or where or (not x and "Appears during the run") or kindOf(b))
+  local yy = 62
+  local nq = 0
+  for _, q in ipairs(DQ and DQ.List() or {}) do
+    local s
+    for _, t in ipairs(q.steps) do if t.bosses and t.bosses[b.name] and not t.done then s = s or t end end
+    if s and nq < 3 then
+      nq = nq + 1
+      local r = card.quests[nq]
+      r.qid = q.qid
+      r.pic:SetTexture(I.MEDIA .. DQ.KIND[s.kind][1])
+      r.label:SetText(q.name)
+      r:ClearAllPoints(); r:SetPoint("TOPLEFT", 10, -yy)
+      r:Show()
+      yy = yy + 18
+    end
+  end
+  for k = nq + 1, 3 do card.quests[k].qid = nil; card.quests[k]:Hide() end
+  if nq > 0 then yy = yy + 5 end
   local loot = DG.Loot and DG.Loot(b.id) or {}
   for k, it in ipairs(card.items) do
     local l = loot[k]
     it.item = l
     if l then
+      it:ClearAllPoints(); it:SetPoint("TOPLEFT", 13 + (k - 1) * 30, -yy)
       it.icon:SetTexture(l.icon or 134400)
       if it.icon.SetDesaturated then it.icon:SetDesaturated(dead and true or false) end
-      local q = QUAL[l.q] or { 0.4, 0.4, 0.4 }
-      it.edge:SetColorTexture(q[1], q[2], q[3], 1)
+      local c = QUAL[l.q] or { 0.4, 0.4, 0.4 }
+      it.edge:SetColorTexture(c[1], c[2], c[3], 1)
+      it.pct:SetText((l.ch >= 1 and string.format("%.0f", l.ch) or "<1") .. "%")
       it:Show()
     else
       it:Hide()
     end
   end
+  card.none:ClearAllPoints(); card.none:SetPoint("TOPLEFT", 13, -yy)
   card.none:SetText(#loot == 0 and "No special loot known yet." or "")
+  yy = yy + (#loot == 0 and 16 or 41)
   local picked = DG.Picked and DG.Picked()
   local leading = picked and picked.kind == "boss" and picked.name == b.name
+  local can = b.x ~= nil and not (dead and not leading)
+  card.yards:SetText(can and yards(V, b.x, b.y) or "")
   card.lead:SetText(leading and "Stop leading me" or "Lead me here")
-  card.lead:SetShown(b.x ~= nil and not (dead and not leading))
+  card.lead:SetShown(can)
   card.lead:SetScript("OnClick", function()
     DG.Pick({ kind = "boss", name = b.name, x = b.x, y = b.y, title = b.name })
-    DM.ShowBoss(b, px, py, V)
+    V.sel = b.name
     DM.Draw()
   end)
-  card:ClearAllPoints()
-  local w, h = V.w or 420, V.h or 360
-  local cx = math.max(-w / 2 + 134, math.min(w / 2 - 134, px))
-  local cy = math.max(-h / 2 + 100, math.min(h / 2 - 90, py > 0 and py - 84 or py + 84))
-  card:SetPoint("CENTER", V.canvas, "CENTER", cx, cy)
-  card:Show()
+  card:SetHeight(30 + yy + (can and 40 or 8))
 end
--- a boss (its number in the list) or a rare one
--- (with a run numbered - DG.SetStops - his number is his place in it, not the list's; the next one stands out)
+-- the quest list, one of them open with its steps
+local function qRow(V, k)
+  local card = V.card
+  local r = card.rows[k]
+  if r then return r end
+  r = CreateFrame("Button", nil, card.questSide)
+  card.rows[k] = r
+  r:SetSize(CARD, 25)
+  if r.RegisterForClicks then r:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+  r.hl = r:CreateTexture(nil, "BACKGROUND"); r.hl:SetAllPoints(); r.hl:SetColorTexture(1, 0.85, 0.5, 0.08); r.hl:Hide()
+  r.pic = r:CreateTexture(nil, "ARTWORK"); r.pic:SetSize(16, 16); r.pic:SetPoint("LEFT", 11, 0)
+  r.right = T.Text(r, 11, T.c.dim); r.right:SetPoint("RIGHT", -11, 0); r.right:SetJustifyH("RIGHT")
+  r.label = r:CreateFontString(nil, "OVERLAY"); r.label:SetFont(T.FONT, 13, ""); r.label:SetPoint("LEFT", 34, 0); r.label:SetPoint("RIGHT", r.right, "LEFT", -6, 0); r.label:SetJustifyH("LEFT")
+  if r.label.SetWordWrap then r.label:SetWordWrap(false) end
+  r:SetScript("OnEnter", function(self) self.hl:Show(); if self.q then DM.QuestTip(self, self.q) end end)
+  r:SetScript("OnLeave", function(self) self.hl:Hide(); untip() end)
+  r:SetScript("OnClick", function(self, which)
+    local q = self.q
+    if not q then return end
+    untip()
+    if which == "RightButton" then if not q.new then DG.OpenQuest(q.qid) end return end
+    if V.qsel == q.qid then V.qsel = nil; draw(V) else DM.ShowQuest(q.qid, V) end
+  end)
+  return r
+end
+local function qLine(V, k)
+  local card = V.card
+  local l = card.lines[k]
+  if l then return l end
+  l = CreateFrame("Frame", nil, card.questSide)
+  card.lines[k] = l
+  l:SetSize(CARD, 18)
+  l.num = T.Text(l, 12, T.c.gold); l.num:SetPoint("CENTER", l, "LEFT", 19, 0)
+  l.tick = l:CreateTexture(nil, "ARTWORK"); l.tick:SetTexture(CHECK); l.tick:SetSize(13, 13); l.tick:SetPoint("CENTER", l, "LEFT", 19, 0)
+  l.count = l:CreateFontString(nil, "OVERLAY"); l.count:SetFont(T.FONT, 12, ""); l.count:SetPoint("TOPRIGHT", -11, -2); l.count:SetJustifyH("RIGHT")
+  l.label = l:CreateFontString(nil, "OVERLAY"); l.label:SetFont(T.FONT, 12, ""); l.label:SetPoint("TOPLEFT", 34, -2); l.label:SetJustifyH("LEFT")
+  return l
+end
+local function countOf(s) return s.need and s.need > 0 and (s.need > 1 or s.kind == "bag") and ((s.have or 0) .. "/" .. s.need) or "" end
+DM.CountOf = countOf
+-- how far a quest is, in a word or two
+local function progress(q)
+  if q.new then return "New", true end
+  if q.complete then return "Done", true end
+  local done, n = 0, #q.steps
+  for _, s in ipairs(q.steps) do if s.done then done = done + 1 end end
+  if q.ordered and q.now then return "Step " .. q.now.k .. " of " .. n end
+  if n > 1 then return done .. " of " .. n end
+  return q.now and countOf(q.now) or ""
+end
+DM.Progress = progress
+local function layQuests(V, list)
+  local card, DQ = V.card, I.DungeonQuests
+  local _, h = sizeOf(V)
+  local maxH = math.max(120, h - 20 - 30)
+  local foldH = 4 + #list * 25
+  local open = V.qsel and DQ.Get(V.qsel)
+  if open then foldH = foldH + #open.steps * 18 + (open.back and 17 or 0) + 34 end
+  V.cardAt = math.max(0, math.min(V.cardAt or 0, foldH > maxH and #list - 1 or 0))
+  card.empty:SetText(#list == 0 and "None of your quests lead in here." or "")
+  local y, nl, cut = 4, 0, false
+  local nr = 0
+  card.sel:Hide(); card.selEdge:Hide(); card.log:Hide(); card.qlead:Hide(); card.back:SetText(""); card.qyards:SetText("")
+  for k = V.cardAt + 1, #list do
+    local q = list[k]
+    local on = V.qsel == q.qid
+    local need = 25 + (on and #q.steps * 18 + (q.back and 17 or 0) + 34 or 0)
+    if y + need > maxH and nr > 0 then cut = true; break end
+    nr = nr + 1
+    local r = qRow(V, nr)
+    r.q = q
+    r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y)
+    local s = q.now or q.steps[#q.steps]
+    r.pic:SetTexture(I.MEDIA .. DQ.KIND[s and s.kind or "kill"][1])
+    r.pic:SetAlpha(q.complete and 0.5 or 1)
+    local pr, good = progress(q)
+    r.right:SetText(pr)
+    r.right:SetTextColor(T.rgba(good and T.c.good or T.c.dim))
+    r.label:SetText(q.name)
+    r.label:SetTextColor(T.rgba(on and T.c.gold or q.complete and T.c.dim or T.c.text))
+    r:Show()
+    local top = y
+    y = y + 25
+    if on then
+      for _, s2 in ipairs(q.steps) do
+        nl = nl + 1
+        local l = qLine(V, nl)
+        l:ClearAllPoints(); l:SetPoint("TOPLEFT", 0, -y)
+        l.tick:SetShown(s2.done and true or false)
+        l.num:SetText(s2.done and "" or q.ordered and (s2.k .. ".") or "-")
+        l.count:SetText(countOf(s2))
+        l.label:SetText(s2.text)
+        l.label:SetWidth(CARD - 48 - (countOf(s2) ~= "" and 42 or 0))
+        if l.label.SetWordWrap then l.label:SetWordWrap(false) end
+        local c = s2.done and { 0.5, 0.48, 0.44 } or s2.later and { 0.66, 0.62, 0.55 } or { 1, 1, 1 }
+        l.label:SetTextColor(c[1], c[2], c[3], 1); l.count:SetTextColor(c[1], c[2], c[3], 1)
+        l:Show()
+        y = y + 18
+      end
+      if q.back then
+        card.back:ClearAllPoints(); card.back:SetPoint("TOPLEFT", 34, -y - 2); card.back:SetText(q.back)
+        y = y + 17
+      end
+      local now = q.now and DQ.Nearest(q.now)
+      card.qyards:ClearAllPoints(); card.qyards:SetPoint("TOPLEFT", 34, -y - 8)
+      card.qyards:SetText(now and yards(V, now.x, now.y) or "")
+      card.qlead:ClearAllPoints(); card.qlead:SetPoint("TOPRIGHT", -10, -y - 4)
+      card.qlead:SetShown(now ~= nil)
+      card.qlead:SetText(DQ.Leading(q.qid) and "Stop" or "Lead me here")
+      card.qlead:SetScript("OnClick", function()
+        if DQ.Leading(q.qid) then DQ.Stop() elseif q.now then DQ.Lead(q.now) end
+        DM.Draw()
+      end)
+      card.log:ClearAllPoints()
+      if now then card.log:SetPoint("RIGHT", card.qlead, "LEFT", -5, 0) else card.log:SetPoint("TOPRIGHT", -10, -y - 4) end
+      card.log:SetShown(not q.new)
+      card.log:SetScript("OnClick", function() DG.OpenQuest(q.qid) end)
+      y = y + 34
+      card.sel:ClearAllPoints(); card.sel:SetPoint("TOPLEFT", 1, -top); card.sel:SetSize(CARD - 2, y - top); card.sel:Show()
+      card.selEdge:ClearAllPoints(); card.selEdge:SetPoint("TOPLEFT", 1, -top); card.selEdge:SetHeight(y - top); card.selEdge:Show()
+    end
+  end
+  for k = nr + 1, #card.rows do card.rows[k].q = nil; card.rows[k]:Hide() end
+  for k = nl + 1, #card.lines do card.lines[k]:Hide() end
+  local more = cut or V.cardAt > 0
+  card.more:SetText(more and "Scroll for more" or "")
+  card:SetHeight(30 + math.max(y, #list == 0 and 36 or 0) + (more and 18 or 6))
+end
+local function drawCard(V, S)
+  local card = V.card
+  if not card then return end
+  local list = I.DungeonQuests and I.DungeonQuests.List() or {}
+  local b = S and cardBoss(V)
+  local any = S ~= nil and (b ~= nil or #list > 0)
+  if V.uncard then V.uncard:SetShown(any and V.cardOff == true) end
+  if not any or V.cardOff then card:Hide(); card.boss = nil return end
+  card:Show()
+  local tab = V.tab == "q" and "q" or b and "b" or "q"
+  V.tabShown = tab
+  card.tabs.q.label:SetText(#list > 0 and ("Quests " .. #list) or "Quests")
+  for k, t in pairs(card.tabs) do
+    local on = k == tab
+    t.line:SetColorTexture(T.c.gold[1], T.c.gold[2], T.c.gold[3], on and 1 or 0.15)
+    t.label:SetTextColor(T.rgba(on and T.c.text or T.c.dim))
+  end
+  card.bossSide:SetShown(tab == "b"); card.questSide:SetShown(tab == "q")
+  if tab == "b" then layBoss(V, b) else card.boss = nil; layQuests(V, list) end
+end
+-- a boss's card; from a click on him: the map goes to him too (keep = it stays where it is)
+function DM.ShowBoss(b, px, py, V, keep)
+  V = V or DM.Main()
+  if not (V and b) then return end
+  buildCard(V)
+  V.sel, V.tab, V.cardOff = b.name, "b", nil
+  if not keep then
+    local x, y = DG.BossSpot(b)
+    if x then
+      V.card:Show()
+      frameOn(V, { { x = x, y = y } }, math.min(V.s or 1, 1))
+      if b.x then floorOf(V, x, y) end
+    end
+  end
+  draw(V)
+end
+-- a quest's steps in the card, the map on them
+function DM.ShowQuest(qid, V, keep)
+  V = V or DM.Main()
+  local DQ = I.DungeonQuests
+  local q = V and DQ and DQ.Get(qid)
+  if not q then return end
+  buildCard(V)
+  V.tab, V.qsel, V.cardOff = "q", qid, nil
+  if not keep then
+    V.card:Show()
+    local pts = {}
+    local e = DG.Estimate()
+    if e and (e.r or 0) <= 60 then pts[1] = e end
+    for _, s in ipairs(q.steps) do if not s.done then local p = DQ.Nearest(s); if p then pts[#pts + 1] = p end end end
+    frameOn(V, pts)
+    local p = q.now and DQ.Nearest(q.now)
+    if p then V.vz = nil; floorOf(V, p.x, p.y) end
+  end
+  draw(V)
+end
+
+-- ------------------------------------------------------------------ markers on the map
+-- a boss: his face (or his number), his quest's sign on his head; a rare one smaller. The next one stands out
+local function sign(V, x, y, size)
+  V.nSigns = V.nSigns + 1
+  local b = V.signs[V.nSigns]
+  if not b then
+    b = buildSign(V.canvas)
+    b:SetScript("OnEnter", function(self) if self.onEnter then self.onEnter(self) end end)
+    b:SetScript("OnLeave", untip)
+    b:SetScript("OnClick", function(self, which) if self.onClick then self.onClick(self, which) end end)
+    V.signs[V.nSigns] = b
+  end
+  b.quest, b.onEnter, b.onClick, b.at = nil, nil, nil, { x, y }
+  b:ClearAllPoints(); b:SetPoint("CENTER", V.canvas, "CENTER", x, y)
+  b:Show()
+  return b
+end
+function DM.QuestTip(owner, q, here, count, on)
+  local l = { { q.name } }
+  if q.new then l[#l + 1] = { "You can take this quest", 0.4, 1, 0.5 } end
+  for _, s in ipairs(q.steps) do
+    local c = s.done and { 0.5, 0.5, 0.5 } or s == here and { 1, 0.92, 0.5 } or { 0.82, 0.8, 0.76 }
+    local n = countOf(s)
+    l[#l + 1] = { (q.ordered and (s.k .. ". ") or "- ") .. s.text .. (n ~= "" and (" " .. n) or "") .. (s.done and " (done)" or ""), c[1], c[2], c[3] }
+  end
+  if q.back then l[#l + 1] = { q.back, 0.6, 0.75, 0.9 } end
+  if here and (count or 1) > 1 then l[#l + 1] = { count .. " spots round here", 0.7, 0.85, 1 } end
+  if here then l[#l + 1] = { on and "Click to stop leading here" or "Click to be led here", 0.5, 0.9, 0.5 } else l[#l + 1] = { "Click for its steps", 0.5, 0.9, 0.5 } end
+  if not q.new then l[#l + 1] = { "Right-click for the quest log", 0.5, 0.9, 0.5 } end
+  tip(owner, l)
+end
+local function signFor(V, q, s, px, py, size, p, count)
+  local sel = V.tabShown == "q" and V.qsel == q.qid
+  local pk = DG.Picked and DG.Picked()
+  local on = pk and pk.qid == q.qid and math.sqrt((pk.x - p.x) ^ 2 + (pk.y - p.y) ^ 2) < 45
+  local b = sign(V, px, py, size)
+  setSign(b, s.kind, size, { n = q.ordered and s.k or nil, sel = sel or on, new = q.new, later = s.later })
+  if b.SetFrameLevel and V.canvas.GetFrameLevel then b:SetFrameLevel((V.canvas:GetFrameLevel() or 1) + (sel and 9 or 7)) end
+  b.quest = { qid = q.qid, step = s, e = { obj = s.obj, pt = p, key = p.key } }
+  claim(V, px, py, size + 4, size + 4)
+  b.onEnter = function(self) DM.QuestTip(self, q, s, count, on) end
+  b.onClick = function(_, which)
+    untip()
+    if which == "RightButton" then if not q.new then DG.OpenQuest(q.qid) end return end
+    if on then I.DungeonQuests.Stop() else V.tab, V.qsel, V.cardOff = "q", q.qid, nil; I.DungeonQuests.Lead(s, p) end
+    DM.Draw()
+  end
+  return b, sel
+end
 local function bossMarker(V, b, px, py, room)
   local dead = DG.IsDead and DG.IsDead(b.name)
   local st = V.stopOf and V.stopOf[b.name]
@@ -479,15 +1014,26 @@ local function bossMarker(V, b, px, py, room)
     mark(V, "b:" .. b.name, DISC, b.rare and 6 or 9, px, py, dead and 0.4 or c[1], dead and 0.4 or c[2], dead and 0.4 or c[3], dead and 0.6 or 1)
     return
   end
-  local size = nxt and 23 or st and 19 or b.rare and 12 or 19
-  local btn = button(V, px, py, size, dead and { 0.28, 0.28, 0.28 } or (b.rare and { 0.35, 0.36, 0.45 } or COL.boss),
-    dead and "" or st and tostring(st.n) or (not b.rare and not V.stopOf and tostring(b.order or "")) or "", dead and { 0.45, 0.45, 0.45 } or nxt and { 1, 1, 1 } or (b.rare and { 0.8, 0.82, 0.9 } or { 0.95, 0.78, 0.35 }))
-  if dead then
+  local sel = V.tabShown == "b" and V.card and V.card.boss == b and V.card:IsShown()
+  local size = b.rare and 18 or (nxt or sel) and 34 or 28
+  -- (two at one spot: side by side, both to be seen and clicked)
+  for _, o in ipairs({ { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, -1 }, { 0, 1 }, { 1, -1 }, { -1, 1 } }) do
+    local x, y, free = px + o[1] * 23, py + o[2] * 23, true
+    for k = 1, V.nButtons do
+      local q = V.buttons[k]
+      if q.boss and q.at and math.abs(q.at[1] - x) < 16 and math.abs(q.at[2] - y) < 16 then free = false; break end
+    end
+    if free then px, py = x, y; break end
+  end
+  local btn = button(V, px, py, size, dead and { 0.28, 0.28, 0.28 } or (b.rare and { 0.35, 0.36, 0.45 } or COL.boss), "",
+    sel and { 1, 0.92, 0.47 } or dead and { 0.45, 0.45, 0.45 } or nxt and { 0.25, 1, 0.54 } or (b.rare and { 0.8, 0.82, 0.9 } or { 0.72, 0.6, 0.42 }))
+  local faced = setFace(btn, b, size, dead, dead and "" or st and tostring(st.n) or (not b.rare and not V.stopOf and tostring(b.order or "")) or "")
+  if dead and not faced then
     btn.icon:SetTexture(CHECK)
     btn.icon:SetVertexColor(1, 1, 1, 0.9)
   end
   btn.boss = b
-  if not b.rare and btn.SetFrameLevel and V.canvas.GetFrameLevel then btn:SetFrameLevel((V.canvas:GetFrameLevel() or 1) + (dead and 5 or 6)) end
+  if not b.rare and btn.SetFrameLevel and V.canvas.GetFrameLevel then btn:SetFrameLevel((V.canvas:GetFrameLevel() or 1) + (dead and 5 or (sel or nxt) and 7 or 6)) end
   claim(V, px, py, size + 4, size + 4)
   btn.onEnter = function(self)
     local l = { { b.name }, { kindOf(b, dead), 0.8, 0.8, 0.8 } }
@@ -499,72 +1045,79 @@ local function bossMarker(V, b, px, py, room)
     l[#l + 1] = { "Click for loot and directions", 0.5, 0.9, 0.5 }
     tip(self, l)
   end
-  btn.onClick = function() untip(); DM.ShowBoss(b, px, py, V) end
-  return dead
+  btn.onClick = function() untip(); DM.ShowBoss(b, px, py, V, true) end
+  -- (his quest)
+  local DQ = I.DungeonQuests
+  if DQ and shown("quests") and not dead then
+    local q, s = DQ.OnBoss(b.name, V.tabShown == "q" and V.qsel or nil)
+    local bx, by = DG.BossSpot(b)
+    if q and bx then signFor(V, q, s, px - size * 0.42, py + size * 0.42, 19, { x = bx, y = by, key = b.key }, 1) end
+  end
+  return dead, sel or nxt
 end
 DM.BossButton = function(b, px, py, V) return bossMarker(V or DM.Main(), b, px, py) end
-local function questTitle(qid)
-  if C_QuestLog and C_QuestLog.GetTitleForQuestID then
-    local ok, tt = pcall(C_QuestLog.GetTitleForQuestID, qid)
-    if ok and type(tt) == "string" and not (I.Secret and I.Secret(tt)) then return tt end
+-- the spots of a step lying close together: one sign (Stratholme's 15 souls were 60 dots), the biggest first
+local function clusters(spots)
+  local out = {}
+  for _, p in ipairs(spots) do
+    local hit
+    for _, c in ipairs(out) do if math.sqrt((c.p.x - p.x) ^ 2 + (c.p.y - p.y) ^ 2) < 45 then hit = c; break end end
+    if hit then hit.n = hit.n + 1 else out[#out + 1] = { p = p, n = 1, k = #out } end
   end
-  return "Quest"
+  table.sort(out, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.k < b.k end)
+  return out
 end
-local function questMarker(V, s, px, py, count)
-  local e = s.e
-  local picked = DG.Picked and DG.Picked()
-  local on = picked and picked.kind == "quest" and picked.qid == s.qid and picked.obj == e.obj
-    and math.sqrt((picked.x - e.pt.x) ^ 2 + (picked.y - e.pt.y) ^ 2) < 45
-  if V.mini then
-    mark(V, "q:" .. V.nq, DISC, on and 7 or 5, px, py, COL.quest[1], COL.quest[2], COL.quest[3], 0.9)
-    return
-  end
-  local btn = button(V, px, py, on and 17 or 14, COL.quest, "!", on and { 1, 1, 1 } or { 0.25, 0.17, 0.02 })
-  btn.sign:SetTextColor(0.12, 0.06, 0, 1)
-  btn.quest = s
-  claim(V, px, py, 18, 18)
-  btn.onEnter = function(self)
-    local l = { { questTitle(s.qid) } }
-    if C_QuestLog and C_QuestLog.GetQuestObjectives then
-      local ok, objs = pcall(C_QuestLog.GetQuestObjectives, s.qid)
-      for k, o in ipairs(ok and type(objs) == "table" and objs or {}) do
-        local tx = type(o) == "table" and o.text
-        if type(tx) == "string" and not (I.Secret and I.Secret(tx)) then
-          local done = o.finished == true
-          local here = k == e.obj
-          l[#l + 1] = { "- " .. tx, done and 0.5 or 1, done and 0.5 or (here and 0.9 or 0.8), done and 0.5 or (here and 0.5 or 0.8) }
+-- the shaded ground of the quest picked: where its enemies / things are
+local function shade(V, px, py, size)
+  V.nShade = V.nShade + 1
+  local t = V.shades[V.nShade]
+  if not t then t = V.canvas:CreateTexture(nil, "ARTWORK", nil, -1); t:SetTexture(DISC); t:SetVertexColor(0.94, 0.71, 0.27, 0.22); V.shades[V.nShade] = t end
+  t:SetSize(size, size)
+  t:ClearAllPoints(); t:SetPoint("CENTER", V.canvas, "CENTER", px, py)
+  t:Show()
+end
+local function drawQuests(V, list)
+  for _, q in ipairs(list) do
+    local sel = V.tabShown == "q" and V.qsel == q.qid
+    for _, s in ipairs(q.steps) do
+      if not s.done then
+        local cl = clusters(s.spots)
+        for k = 1, math.min(#cl, V.mini and 12 or sel and 10 or 3) do
+          local c = cl[k]
+          local px, py = toPx(V, c.p.x, c.p.y)
+          -- (what calls a boss is where he comes: beside his head)
+          if s.what == "call" and not V.mini then px, py = px + 27, py - 12 end
+          -- (two lines of one quest at one place - guards and footmen together - share a sign)
+          local same = false
+          for j = 1, V.mini and 0 or V.nSigns do
+            local o = V.signs[j]
+            if o.quest and o.quest.qid == q.qid and o.quest.step.what ~= "call" and s.what ~= "call" and o.at and math.abs(o.at[1] - px) < 26 and math.abs(o.at[2] - py) < 26 then same = true; break end
+          end
+          if V.nq < 60 and not same and inView(V, px, py, 0) then
+            V.nq = V.nq + 1
+            if V.mini then
+              local pk = DG.Picked and DG.Picked()
+              mark(V, "q:" .. V.nq, DISC, pk and pk.qid == q.qid and 7 or 5, px, py, COL.quest[1], COL.quest[2], COL.quest[3], s.later and 0.5 or 0.9)
+            else
+              signFor(V, q, s, px, py, sel and 28 or 24, c.p, c.n)
+              if sel and k == 1 then
+                local n = countOf(s)
+                table.insert(V.first, 1, { s.text .. (n ~= "" and (" " .. n) or ""), px, py, 18, { size = 12, c = { 1, 0.86, 0.5 }, pa = 0.85 } })
+              end
+            end
+          end
+        end
+        if sel and not s.later and not V.mini and (s.kind == "kill" or s.kind == "bag") and #s.spots > 1 then
+          local d = math.max(10, 28 / scaleOf(V))
+          for k, p in ipairs(s.spots) do
+            if k > 120 or V.nShade >= 200 then break end
+            local px, py = toPx(V, p.x, p.y)
+            if inView(V, px, py, d / 2) then shade(V, px, py, d) end
+          end
         end
       end
     end
-    if e.name then l[#l + 1] = { "Here: " .. e.name .. ((count or 1) > 1 and (" (" .. count .. " spots)") or ""), 0.7, 0.85, 1 } end
-    l[#l + 1] = { on and "Click to stop leading here" or "Click to be led here", 0.5, 0.9, 0.5 }
-    l[#l + 1] = { "Right-click for the quest log", 0.5, 0.9, 0.5 }
-    tip(self, l)
   end
-  btn.onClick = function(_, which)
-    untip()
-    if which == "RightButton" then
-      DG.OpenQuest(s.qid)
-    elseif on then
-      DG.Pick(nil); DM.Draw()
-    else
-      DG.Pick({ kind = "quest", qid = s.qid, obj = e.obj, key = e.key, x = e.pt.x, y = e.pt.y, title = questTitle(s.qid) .. (e.name and (": " .. e.name) or "") })
-      DM.Draw()
-    end
-  end
-end
-DM.QuestButton = function(s, px, py, V) return questMarker(V or DM.Main(), s, px, py) end
--- the spots of one quest line lying close together: one marker (Stratholme's 15 souls were 60 dots)
-local function clusters(list)
-  local out = {}
-  for _, s in ipairs(list) do
-    local hit
-    for _, c in ipairs(out) do
-      if c.s.qid == s.qid and c.s.e.obj == s.e.obj and math.sqrt((c.s.e.pt.x - s.e.pt.x) ^ 2 + (c.s.e.pt.y - s.e.pt.y) ^ 2) < 45 then hit = c; break end
-    end
-    if hit then hit.n = hit.n + 1 else out[#out + 1] = { s = s, n = 1 } end
-  end
-  return out
 end
 -- a stair / ramp between floors: an arrow up or down from the floor shown
 local function stairMarker(V, c, px, py, vz)
@@ -589,28 +1142,40 @@ end
 -- ------------------------------------------------------------------ the run's stops (DG.SetStops), numbered
 -- which stop each boss is (his marker carries the number); nil without a run, or with its numbers hidden
 local function stopsFor(V)
-  V.stopOf, V.nextStop, V.stopList = nil, nil, nil
+  V.stopOf, V.nextStop, V.stopList, V.run = nil, nil, nil, nil
   local list = DG.Stops and DG.Stops()
-  if not list or not shown("stops") then return end
-  -- (a next step without a spot isn't in the list: then none of these is the next one)
-  V.stopOf, V.nextStop, V.stopList = {}, list[1].n == 1 and list[1] or nil, list
+  if not list then return end
+  -- (V.run: the bosses' places in it, for the run on top; the rest is what's drawn on the map)
+  V.run = {}
+  local run = V.run
   local all = {}
   for _, b in ipairs(DG.Bosses and DG.Bosses() or {}) do all[#all + 1] = b end
   for _, b in ipairs(DG.Rares and DG.Rares() or {}) do all[#all + 1] = b end
   for _, s in ipairs(list) do
     if s.kind == "boss" then
       for _, b in ipairs(all) do
-        if not V.stopOf[b.name] and ((s.key and (s.key == b.key or (b.id and s.key == "c" .. b.id))) or (not s.key and s.title == b.name)) then V.stopOf[b.name] = s; break end
+        if not run[b.name] and ((s.key and (s.key == b.key or (b.id and s.key == "c" .. b.id))) or (not s.key and s.title == b.name)) then run[b.name] = s; break end
       end
     end
   end
+  -- (a next step without a spot isn't in the list: then none of these is the next one)
+  if shown("stops") then V.stopOf, V.nextStop, V.stopList = run, list[1].n == 1 and list[1] or nil, list end
 end
 local KIND = { boss = "Boss", event = "Something to do here", quest = "Quest objective", turnin = "Hand in a quest", accept = "Pick up a quest", leave = "The way out" }
 -- the others (and a boss with no marker of his own): a badge each; those on one spot share one
 local function drawStops(V, hasMarker)
   local groups = {}
   for _, s in ipairs(V.stopList or {}) do
-    if not hasMarker[s] then
+    -- (a quest's spot has its own sign there already)
+    local signed = false
+    -- (never the next one)
+    if s ~= V.nextStop and (s.kind == "quest" or s.kind == "turnin" or s.kind == "accept") then
+      for k = 1, V.nSigns do
+        local q = V.signs[k].quest
+        if q and (q.e.pt.x - s.x) ^ 2 + (q.e.pt.y - s.y) ^ 2 < 900 then signed = true; break end
+      end
+    end
+    if not hasMarker[s] and not signed then
       local px, py = toPx(V, s.x, s.y)
       if inView(V, px, py, 0) then
         local g
@@ -654,43 +1219,237 @@ local function drawStops(V, hasMarker)
   end
 end
 
--- ------------------------------------------------------------------ the side panel: legend and bosses
--- (the legend's last line only while there's a run; everything under it moves with it)
-local function sideTop(V, run)
-  local p = V.side
-  if p.run == run then return end
-  p.run = run
-  local top = 32 + (#LEGEND - (run and 0 or 1)) * 19 + 8
-  p.rows.stops:SetShown(run)
-  p.rule:ClearAllPoints(); p.rule:SetPoint("TOPLEFT", 10, -top); p.rule:SetPoint("TOPRIGHT", -10, -top)
-  p.bhead:ClearAllPoints(); p.bhead:SetPoint("TOPLEFT", 12, -top - 9)
-  p.count:ClearAllPoints(); p.count:SetPoint("TOPRIGHT", -12, -top - 11)
-  p.top = top + 30
-  for k, r in pairs(p.list) do r:ClearAllPoints(); r:SetPoint("TOPLEFT", 6, -p.top - (k - 1) * 18) end
+-- ------------------------------------------------------------------ the run on top: every boss in his order, grouped by the area he's in
+local AREA = {}                                -- [boss] = the area's name, or false
+local function areaOf(S, b)
+  if AREA[b] == nil then
+    local bx, by = DG.BossSpot(b)
+    local g = bx and DM.RoomOf(S.inst, bx, by)
+    local R = DG.Rooms(S.inst)
+    local n = g and g.name and g.name ~= S.name and R and R.byName[g.name]
+    AREA[b] = n and n.useful and (g.name:gsub("^The ", "")) or false
+  end
+  return AREA[b]
 end
+DM.AreaOf = areaOf
+local function buildStrip(V)
+  local p = CreateFrame("Frame", nil, V.frame)
+  V.strip = p
+  if p.SetFrameLevel then p:SetFrameLevel((V.frame:GetFrameLevel() or 1) + 30) end
+  p:EnableMouse(true)
+  local bg = p:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0.05, 0.035, 0.025, 0.96)
+  local e = p:CreateTexture(nil, "BORDER"); e:SetPoint("BOTTOMLEFT"); e:SetPoint("BOTTOMRIGHT"); e:SetHeight(1); e:SetColorTexture(0.42, 0.29, 0.18, 1)
+  p.boxes, p.heads, p.links = {}, {}, {}
+  p.you = p:CreateTexture(nil, "OVERLAY"); p.you:SetTexture(DISC); p.you:SetVertexColor(COL.route[1], COL.route[2], COL.route[3], 1); p.you:SetSize(12, 12)
+  p.youRim = p:CreateTexture(nil, "ARTWORK", nil, 3); p.youRim:SetTexture(DISC); p.youRim:SetVertexColor(0.02, 0.1, 0.05, 1); p.youRim:SetSize(17, 17)
+  p.youRim:SetPoint("CENTER", p.you, "CENTER")
+  return p
+end
+local function stripHead(V, k)
+  local p = V.strip
+  local h = p.heads[k]
+  if h then return h end
+  h = CreateFrame("Button", nil, p)
+  p.heads[k] = h
+  if h.SetFrameLevel then h:SetFrameLevel((p:GetFrameLevel() or 1) + 2) end
+  h.rim = h:CreateTexture(nil, "BACKGROUND"); h.rim:SetTexture(DISC)
+  h.icon = h:CreateTexture(nil, "ARTWORK"); h.icon:SetTexture(DISC)
+  h.face = h:CreateTexture(nil, "ARTWORK", nil, 1)
+  h.sign = h:CreateFontString(nil, "OVERLAY")
+  h.tick = h:CreateTexture(nil, "OVERLAY"); h.tick:SetTexture(CHECK)
+  h.pic = h:CreateTexture(nil, "OVERLAY", nil, 2)
+  h.name = h:CreateFontString(nil, "OVERLAY")
+  for _, t in ipairs({ h.icon, h.face }) do t:SetPoint("CENTER", h.rim, "CENTER") end
+  h.sign:SetPoint("CENTER", h.rim, "CENTER")
+  h.tick:SetPoint("CENTER", h.rim, "BOTTOMRIGHT", -4, 4)
+  h.pic:SetPoint("CENTER", h.rim, "TOPLEFT", 2, -2)
+  if h.RegisterForClicks then h:RegisterForClicks("LeftButtonUp") end
+  h:SetScript("OnEnter", function(self)
+    local b = self.boss
+    if not b then return end
+    local dead = DG.IsDead(b.name)
+    local x, _, room = DG.BossSpot(b)
+    local st = V.run and V.run[b.name]
+    tip(self, { { b.name }, { kindOf(b, dead), 0.8, 0.8, 0.8 }, st and not dead and { "Stop " .. st.n .. " of your run", COL.stop[1], COL.stop[2], COL.stop[3] } or AREA[b] and { AREA[b], 0.8, 0.8, 0.8 } or { "Boss " .. tostring(b.order or ""), 0.8, 0.8, 0.8 },
+      room and { "Appears somewhere in " .. room, 0.8, 0.8, 0.8 } or (not x and { "Appears during the run", 0.8, 0.8, 0.8 }) or { "Click to see where, and his loot", 0.5, 0.9, 0.5 } })
+  end)
+  h:SetScript("OnLeave", untip)
+  h:SetScript("OnClick", function(self) local b = self.boss; if b then untip(); DM.ShowBoss(b, 0, 0, V) end end)
+  return h
+end
+-- its height for a map that wide with that many bosses
+local function stripSize(w, n)
+  if n == 0 then return 0 end
+  local step = math.min(64, (w - 24) / n)
+  local head = math.max(16, math.min(36, math.floor(step * 0.66)))
+  local names = step >= 33
+  return 22 + head + (names and 32 or 8), step, head, names
+end
+local function drawStrip(V, S)
+  local p = V.strip
+  if not p then return end
+  local list, dead, nxt = {}, 0, nil
+  if S then list, dead, nxt = runOrder(V) end
+  local n = #list
+  local fw = V.frame.GetWidth and V.frame:GetWidth() or 0
+  if type(fw) ~= "number" or fw < 200 then fw = V.w end
+  local H, step, head, names = stripSize(fw, n)
+  if V.stripH ~= H then V.stripH = H; DM.Layout(V) end
+  p:SetShown(n > 0)
+  if n == 0 then return end
+  local x0 = 12 + step / 2 + math.max(0, (fw - 24 - n * step) / 2)
+  -- the areas: those next to each other of one name are one; too narrow for a name of its own, it joins the next
+  local groups = {}
+  for k, b in ipairs(list) do
+    local a = areaOf(S, b) or nil
+    local g = groups[#groups]
+    if g and (g.area == a or not a) then g.n = g.n + 1
+    elseif g and not g.area then g.area, g.title, g.n = a, a, g.n + 1
+    else groups[#groups + 1] = { from = k, n = 1, area = a, title = a or "" } end
+  end
+  local k = 1
+  while k < #groups do
+    local g, o = groups[k], groups[k + 1]
+    -- (two too narrow for their names share a box; a wide one stays by itself, its name is true for all in it)
+    if g.n * step < 72 and o.n * step < 72 then
+      if o.title ~= "" and not (", " .. g.title .. ","):find(", " .. o.title .. ",", 1, true) then g.title = g.title ~= "" and (g.title .. ", " .. o.title) or o.title; g.mixed = true end
+      g.n = g.n + o.n
+      table.remove(groups, k + 1)
+    else k = k + 1 end
+  end
+  local function fitTitle(fs, g, w)
+    fs:SetWidth(0)
+    fs:SetText(g.title)
+    local tw = fs.GetStringWidth and fs:GetStringWidth() or 0
+    -- (two areas in it and no room for both names: none, rather than one that's wrong for half of them)
+    if type(tw) == "number" and tw > w and (g.mixed or w < 50) then fs:SetText("") end
+  end
+  for i, g in ipairs(groups) do
+    local b = p.boxes[i]
+    if not b then
+      b = { bg = p:CreateTexture(nil, "BORDER"), fs = T.Text(p, 11, T.c.dim) }
+      b.fs:SetJustifyH("CENTER"); if b.fs.SetWordWrap then b.fs:SetWordWrap(false) end
+      p.boxes[i] = b
+    end
+    local bx, bw = x0 + (g.from - 1.5) * step + 2, g.n * step - 4
+    b.bg:ClearAllPoints(); b.bg:SetPoint("TOPLEFT", bx, -4); b.bg:SetSize(math.max(1, bw), H - 9); b.bg:SetColorTexture(1, 0.9, 0.75, i % 2 == 0 and 0.03 or 0.065); b.bg:Show()
+    b.fs:ClearAllPoints(); b.fs:SetPoint("TOPLEFT", bx + 2, -6); fitTitle(b.fs, g, bw - 4); b.fs:SetWidth(math.max(1, bw - 4)); b.fs:Show()
+  end
+  for i = #groups + 1, #p.boxes do p.boxes[i].bg:Hide(); p.boxes[i].fs:Hide() end
+  local cy = -(22 + head / 2)
+  local DQ = I.DungeonQuests
+  local cur = V.tabShown == "b" and V.card and V.card:IsShown() and V.card.boss
+  for i, b in ipairs(list) do
+    local h = stripHead(V, i)
+    local d = DG.IsDead(b.name)
+    h.boss = b
+    h:ClearAllPoints(); h:SetPoint("TOP", p, "TOPLEFT", x0 + (i - 1) * step, -20); h:SetSize(math.max(1, step - 2), H - 22)
+    h.rim:ClearAllPoints(); h.rim:SetPoint("CENTER", p, "TOPLEFT", x0 + (i - 1) * step, cy); h.rim:SetSize(head, head)
+    local inner = head - (cur == b and 5 or 3)
+    h.icon:SetSize(inner, inner); h.face:SetSize(inner, inner)
+    if h.size ~= head then
+      h.size = head
+      h.sign:SetFont(T.FONT, math.max(8, math.floor(head * 0.45)), "OUTLINE")
+      h.name:SetFont(T.FONT, step >= 50 and 11 or 10, "")
+    end
+    local faced = setFace(h, b, head, d, tostring(V.run and V.run[b.name] and V.run[b.name].n or b.order or i))
+    if not faced then
+      if d then h.icon:SetVertexColor(0.24, 0.23, 0.22, 1); h.tick:Show(); h.tick:SetSize(head * 0.55, head * 0.55); h.sign:SetText("")
+      else h.icon:SetVertexColor(COL.boss[1], COL.boss[2], COL.boss[3], 1) end
+    end
+    local off = V.run and not d and not V.run[b.name]
+    h:SetAlpha(off and 0.5 or 1)
+    local c = cur == b and { 1, 0.92, 0.47 } or d and { 0.35, 0.32, 0.28 } or (V.run and nxt == b) and { 0.94, 0.71, 0.27 } or { 0.72, 0.6, 0.42 }
+    h.rim:SetVertexColor(c[1], c[2], c[3], 1)
+    local q, s
+    if DQ and shown("quests") and not d then q, s = DQ.OnBoss(b.name) end
+    h.pic:SetShown(q ~= nil)
+    if q then local z = math.max(10, math.floor(head * 0.42)); h.pic:SetTexture(I.MEDIA .. DQ.KIND[s.kind][1]); h.pic:SetSize(z, z) end
+    h.name:SetShown(names)
+    if names then
+      h.name:ClearAllPoints(); h.name:SetPoint("TOP", p, "TOPLEFT", x0 + (i - 1) * step, -(24 + head) - (i % 2 == 0 and 14 or 0))
+      h.name:SetText(short(b.name))
+      local tc = cur == b and T.c.gold or d and { 0.55, 0.52, 0.47 } or T.c.text
+      h.name:SetTextColor(tc[1], tc[2], tc[3], 1)
+    end
+    h:Show()
+    -- the line to him
+    local l = p.links[i]
+    if i > 1 then
+      if not l then l = p:CreateTexture(nil, "ARTWORK"); p.links[i] = l end
+      l:ClearAllPoints(); l:SetPoint("CENTER", p, "TOPLEFT", x0 + (i - 1.5) * step, cy); l:SetSize(math.max(1, step - head + 2), 3)
+      if i <= dead then l:SetColorTexture(0.72, 0.6, 0.42, 1) elseif i == dead + 1 then l:SetColorTexture(COL.route[1], COL.route[2], COL.route[3], 1) else l:SetColorTexture(0.35, 0.32, 0.28, 1) end
+      l:Show()
+    end
+  end
+  for i = n + 1, #p.heads do p.heads[i].boss = nil; p.heads[i]:Hide(); if p.links[i] then p.links[i]:Hide() end end
+  -- you: between the last one defeated and the next
+  p.you:ClearAllPoints(); p.you:SetPoint("CENTER", p, "TOPLEFT", math.max(8, x0 + (dead - 0.5) * step), cy)
+  p.you:SetShown(dead < n); p.youRim:SetShown(dead < n)
+end
+
+-- ------------------------------------------------------------------ the legend: what every sign means, there whenever you want it
+-- (user 2026-12-23: "make sure that legend is available for users so they can refer it for understanding if needed"; 2026-12-22: "Maps need a
+-- legend on the side that you can click to toggle things on and off")
+local LW, LH = 560, 372
 local function buildSide(V)
   if V.side then return V.side end
-  local f = V.frame
-  local p = CreateFrame("Frame", nil, f)
+  local p = CreateFrame("Frame", nil, V.frame)
   V.side = p
-  p:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 0); p:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
-  p:SetWidth(SIDE)
-  if p.SetFrameLevel then p:SetFrameLevel((f:GetFrameLevel() or 1) + 32) end
+  p:SetSize(LW, LH)
+  if p.SetFrameLevel then p:SetFrameLevel((V.frame:GetFrameLevel() or 1) + 60) end
+  T.Panel(p, true)
+  local solid = p:CreateTexture(nil, "BACKGROUND", nil, 1); solid:SetPoint("TOPLEFT", 4, -4); solid:SetPoint("BOTTOMRIGHT", -4, 4); solid:SetColorTexture(T.c.bg[1], T.c.bg[2], T.c.bg[3], 1)
   p:EnableMouse(true)
-  local bg = p:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0.085, 0.06, 0.04, 0.97)
-  local edge = p:CreateTexture(nil, "BORDER"); edge:SetPoint("TOPLEFT"); edge:SetPoint("BOTTOMLEFT"); edge:SetWidth(1); edge:SetColorTexture(0.42, 0.29, 0.18, 1)
-  p.head = T.Text(p, 14, T.c.gold); p.head:SetPoint("TOPLEFT", 12, -12); p.head:SetText("Legend")
-  p.fold = T.Button(p, "Hide", 48, 18); p.fold:SetPoint("TOPRIGHT", -8, -9)
-  p.fold:SetScript("OnClick", function() cfg().side = false; DM.Layout(V); draw(V) end)
+  p.head = T.Text(p, 15, T.c.gold); p.head:SetPoint("TOPLEFT", 14, -11); p.head:SetText("What the signs mean")
+  p.fold = CreateFrame("Button", nil, p); p.fold:SetSize(24, 24); p.fold:SetPoint("TOPRIGHT", -6, -6)
+  p.fold.icon = p.fold:CreateTexture(nil, "ARTWORK"); p.fold.icon:SetSize(12, 12); p.fold.icon:SetPoint("CENTER"); p.fold.icon:SetTexture(I.MEDIA .. "i_close")
+  p.fold.icon:SetVertexColor(T.rgba(T.c.dim))
+  p.fold:SetScript("OnClick", function() DM.Legend(V, false) end)
+  local function head(x, y, t) local h = T.Text(p, 13, T.c.gold); h:SetPoint("TOPLEFT", x, -y); h:SetText(t) end
+  local DQ = I.DungeonQuests
+  -- your quests, by type
+  head(14, 38, "Your quests")
+  p.kinds = {}
+  for k, kind in ipairs(DQ.KINDS) do
+    local K = DQ.KIND[kind]
+    local y = 58 + (k - 1) * 22
+    local s = buildSign(p); s:EnableMouse(false)
+    setSign(s, kind, 19, { new = kind == "take" }); s:SetPoint("CENTER", p, "TOPLEFT", 25, -y - 8)
+    local a = T.Text(p, 12, T.c.text); a:SetPoint("TOPLEFT", 42, -y - 2); a:SetText(K[2])
+    local b = T.Text(p, 11, T.c.dim); b:SetPoint("TOPLEFT", 118, -y - 3); b:SetText(K[3])
+    p.kinds[kind] = s
+  end
+  -- their steps
+  head(14, 242, "Their steps")
+  local STEPS = {
+    { "use", { n = 1 }, "Do this one now", "The number is its place in the quest" },
+    { "give", { n = 2, later = true }, "Later", "Faded until the step before is done" },
+    { "kill", { sel = true }, "The quest you picked", "Its steps light up" },
+  }
+  for k, e in ipairs(STEPS) do
+    local y = 262 + (k - 1) * 23
+    local s = buildSign(p); s:EnableMouse(false)
+    setSign(s, e[1], 19, e[2]); s:SetPoint("CENTER", p, "TOPLEFT", 25, -y - 8)
+    local a = T.Text(p, 12, T.c.text); a:SetPoint("TOPLEFT", 42, -y - 2); a:SetText(e[3])
+    local b = T.Text(p, 11, T.c.dim); b:SetPoint("LEFT", a, "RIGHT", 8, 0); b:SetText(e[4])
+  end
+  local area = p:CreateTexture(nil, "ARTWORK"); area:SetTexture(DISC); area:SetVertexColor(0.94, 0.71, 0.27, 0.45); area:SetSize(19, 19); area:SetPoint("CENTER", p, "TOPLEFT", 25, -339)
+  local aa = T.Text(p, 12, T.c.text); aa:SetPoint("TOPLEFT", 42, -333); aa:SetText("Shaded ground")
+  local ab = T.Text(p, 11, T.c.dim); ab:SetPoint("LEFT", aa, "RIGHT", 8, 0); ab:SetText("Where to find them, once picked")
+  -- everything else on the map: click a line to hide it
+  local X = 326
+  local rule = p:CreateTexture(nil, "ARTWORK"); rule:SetPoint("TOPLEFT", X - 12, -38); rule:SetSize(1, LH - 52); rule:SetColorTexture(0.42, 0.29, 0.18, 1)
+  head(X, 38, "On the map")
   p.rows = {}
   for k, L in ipairs(LEGEND) do
     local r = CreateFrame("Button", nil, p)
     p.rows[L.key] = r
-    r:SetSize(SIDE - 12, 19)
-    r:SetPoint("TOPLEFT", 6, -32 - (k - 1) * 19)
+    r:SetSize(LW - X - 6, 22)
+    r:SetPoint("TOPLEFT", X - 4, -56 - (k - 1) * 22)
     r.hl = r:CreateTexture(nil, "BACKGROUND"); r.hl:SetAllPoints(); r.hl:SetColorTexture(1, 0.85, 0.5, 0.12); r.hl:Hide()
     if L.tex then
-      r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(12, 12); r.icon:SetPoint("CENTER", r, "LEFT", 14, 0)
+      r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(13, 13); r.icon:SetPoint("CENTER", r, "LEFT", 14, 0)
       r.icon:SetTexture(L.tex)
       if L.up and r.icon.SetRotation then r.icon:SetRotation(math.pi) end
       r.icon:SetVertexColor(L.c[1], L.c[2], L.c[3], 1)
@@ -699,122 +1458,67 @@ local function buildSide(V)
       r.icon:SetText(L.text); r.icon:SetTextColor(L.c[1], L.c[2], L.c[3], 1)
     end
     r.label = T.Text(r, 12, T.c.text); r.label:SetPoint("LEFT", 28, 0); r.label:SetText(L.label)
-    r.state = T.Text(r, 11, T.c.dim); r.state:SetPoint("RIGHT", -6, 0); r.state:SetJustifyH("RIGHT")
+    r.state = T.Text(r, 11, T.c.dim); r.state:SetPoint("RIGHT", -8, 0); r.state:SetJustifyH("RIGHT")
     r:SetScript("OnClick", function() DM.Toggle(L.key) end)
-    r:SetScript("OnEnter", function(self) self.hl:Show(); tip(self, { { L.label }, { shown(L.key) and "Click to hide" or "Click to show", 0.5, 0.9, 0.5 } }) end)
+    r:SetScript("OnEnter", function(self) self.hl:Show(); tip(self, { { L.label }, { L.what, 0.85, 0.82, 0.76 }, { shown(L.key) and "Click to hide" or "Click to show", 0.5, 0.9, 0.5 } }) end)
     r:SetScript("OnLeave", function(self) self.hl:Hide(); untip() end)
   end
-  p.rule = p:CreateTexture(nil, "ARTWORK"); p.rule:SetHeight(1); p.rule:SetColorTexture(0.42, 0.29, 0.18, 1)
-  p.bhead = T.Text(p, 14, T.c.gold); p.bhead:SetText("Bosses")
-  p.count = T.Text(p, 11, T.c.dim); p.count:SetJustifyH("RIGHT")
-  p.list, p.off = {}, 0
-  sideTop(V, false)
-  if p.EnableMouseWheel then p:EnableMouseWheel(true) end
-  p:SetScript("OnMouseWheel", function(_, d) p.off = math.max(0, p.off - d * 2); draw(V) end)
-  p.more = T.Text(p, 10, T.c.dim); p.more:SetPoint("BOTTOM", 0, 6)
+  p.hint = T.Text(p, 11, T.c.dim); p.hint:SetPoint("BOTTOMLEFT", X, 14); p.hint:SetText("Click a line to hide it or show it again.")
+  p:Hide()
   return p
 end
-local ROW = 18
-local function bossRow(V, k)
-  local p = V.side
-  local r = p.list[k]
-  if r then return r end
-  r = CreateFrame("Button", nil, p)
-  p.list[k] = r
-  r:SetSize(SIDE - 12, ROW)
-  r:SetPoint("TOPLEFT", 6, -p.top - (k - 1) * ROW)
-  r.hl = r:CreateTexture(nil, "BACKGROUND"); r.hl:SetAllPoints(); r.hl:SetColorTexture(1, 0.85, 0.5, 0.12); r.hl:Hide()
-  r.num = T.Text(r, 11, T.c.gold); r.num:SetPoint("RIGHT", r, "LEFT", 22, 0); r.num:SetJustifyH("RIGHT")
-  r.check = r:CreateTexture(nil, "ARTWORK"); r.check:SetTexture(CHECK); r.check:SetSize(13, 13); r.check:SetPoint("CENTER", r, "LEFT", 15, 0)
-  r.name = r:CreateFontString(nil, "OVERLAY"); r.name:SetFont(T.FONT, 12, ""); r.name:SetPoint("LEFT", 28, 0); r.name:SetPoint("RIGHT", -4, 0); r.name:SetJustifyH("LEFT")
-  if r.name.SetWordWrap then r.name:SetWordWrap(false) end
-  r:SetScript("OnEnter", function(self)
-    self.hl:Show()
-    local b = self.boss
-    if not b then return end
-    local dead = DG.IsDead(b.name)
-    local x, _, room = b.x, nil, nil
-    if not x then x, _, room = DG.BossSpot(b) end
-    tip(self, { { b.name }, { kindOf(b, dead), 0.8, 0.8, 0.8 }, room and { "Appears somewhere in " .. room, 0.8, 0.8, 0.8 } or (not x and { "Appears during the run", 0.8, 0.8, 0.8 }) or { "Click to see where", 0.5, 0.9, 0.5 } })
-  end)
-  r:SetScript("OnLeave", function(self) self.hl:Hide(); untip() end)
-  r:SetScript("OnClick", function(self)
-    local b = self.boss
-    if not b then return end
-    untip()
-    local x, y = DG.BossSpot(b)
-    if x then
-      V.follow, V.cx, V.cy = false, x, y
-      V.s = math.min(V.s or 1, 1)
-      -- (its floor, where only one lies there)
-      local S2, one, many = DG.State(), nil, false
-      local R2 = S2 and DG.Rooms(S2.inst)
-      for _, g in ipairs(b.x and R2 and R2.groups or {}) do
-        if not g.out and x >= g.x0 and x <= g.x1 and y >= g.y0 and y <= g.y1 then
-          if one then many = true end
-          one = g
-        end
-      end
-      if one and not many and #DG.Levels(S2.inst) >= 2 then V.vz = one.z0 + 2 end
-    end
-    draw(V)
-    DM.ShowBoss(b, 0, 0, V)
-  end)
-  return r
+function DM.Legend(V, on)
+  V = V or DM.Main()
+  if not V then return end
+  buildSide(V)
+  if on == nil then on = not V.side:IsShown() end
+  V.side:SetShown(on and true or false)
+  draw(V)
 end
 local function drawSide(V, S, n)
   local p = V.side
   if not (p and p:IsShown()) then return end
-  sideTop(V, S and DG.Stops and DG.Stops() ~= nil or false)
+  -- (all of it on a small map too)
+  local w, h = sizeOf(V)
+  p:SetScale(math.max(0.5, math.min(1.15, (w - 12) / LW, (h - 8) / LH)))
+  p:ClearAllPoints(); p:SetPoint("CENTER", V.canvas, "CENTER", 0, 0)
   for _, L in ipairs(LEGEND) do
     local r = p.rows[L.key]
     local on = shown(L.key)
+    if L.key == "stops" then r:SetShown(V.run ~= nil) end
     r:SetAlpha(on and 1 or 0.42)
     r.state:SetText(on and (n[L.key] and n[L.key] > 0 and tostring(n[L.key]) or "") or "hidden")
   end
-  local list = S and DG.Bosses() or {}
-  -- (a run is numbered: in its order, then those not on it, the fallen last)
-  local of = S and V.stopOf
-  if of then
-    local at, sorted = {}, {}
-    for k, b in ipairs(list) do sorted[k] = b; at[b] = (DG.IsDead(b.name) and 2000 or of[b.name] and of[b.name].n or 1000) + k / 1000 end
-    table.sort(sorted, function(a, b) return at[a] < at[b] end)
-    list = sorted
-  end
-  local _, h = sizeOf(V)
-  local room = math.max(3, math.floor(((V.fullH or h) - p.top - 20) / ROW))
-  p.off = math.max(0, math.min(p.off, #list - room))
-  local dead = 0
-  for _, b in ipairs(list) do if DG.IsDead(b.name) then dead = dead + 1 end end
-  p.count:SetText(#list > 0 and (dead .. " of " .. #list .. " defeated") or (S and "not known yet" or ""))
-  for k = 1, room do
-    local b = list[k + p.off]
-    local r = b and bossRow(V, k) or p.list[k]
-    if b then
-      local d = DG.IsDead(b.name)
-      r.boss = b
-      r.num:SetText(d and "" or of and (of[b.name] and tostring(of[b.name].n) or "-") or tostring(b.order or (k + p.off)))
-      r.check:SetShown(d and true or false)
-      r.name:SetText(b.name)
-      if d then r.name:SetTextColor(0.5, 0.47, 0.42, 1) else r.name:SetTextColor(0.97, 0.9, 0.78, 1) end
-      r:Show()
-    elseif r then
-      r.boss = nil; r:Hide()
-    end
-  end
-  for k = room + 1, #p.list do p.list[k].boss = nil; p.list[k]:Hide() end
-  p.more:SetText(#list > room and "Scroll for more" or "")
 end
--- the map beside the panel, or over the whole width with it folded away
+-- where the run on top, the map and the bar below sit
+local TOP, BAR = 32, 36
 function DM.Layout(V)
-  if not V.side then return end
-  local open = cfg().side ~= false
-  V.side:SetShown(open)
-  if V.unfold then V.unfold:SetShown(not open) end
-  local r = open and -SIDE or 0
+  if not V.strip then return end
+  V.strip:ClearAllPoints()
+  V.strip:SetPoint("TOPLEFT", V.frame, "TOPLEFT", 0, -(V.topH or 0)); V.strip:SetPoint("TOPRIGHT", V.frame, "TOPRIGHT", 0, -(V.topH or 0))
+  V.strip:SetHeight(math.max(1, V.stripH or 1))
   V.canvas:ClearAllPoints()
-  V.canvas:SetPoint("TOPLEFT", V.frame, "TOPLEFT", 0, 0)
-  V.canvas:SetPoint("BOTTOMRIGHT", V.frame, "BOTTOMRIGHT", r, 0)
+  V.canvas:SetPoint("TOPLEFT", V.frame, "TOPLEFT", 0, -(V.topH or 0) - (V.stripH or 0))
+  V.canvas:SetPoint("BOTTOMRIGHT", V.frame, "BOTTOMRIGHT", 0, V.botH or 0)
+end
+
+DM.CardWidth = cardWidth
+DM.StopsFor = stopsFor
+-- the run so far: how many are down; time, gold and XP where Questicus keeps them
+function DM.RunText(V)
+  local list, dead = runOrder(V)
+  local out = {}
+  local ok = pcall(function()
+    local R = _G.Questicus and _G.Questicus.Runs
+    local run = R and R.Current and R:Current()
+    if not (run and run.start) or not R.Clock or not R.Money then return end
+    out[1] = R.Clock(run.done or ((run.ended or (GetServerTime or time)()) - run.start))
+    out[2] = R.Money(run.money or 0)
+    if (run.xp or 0) > 0 then out[3] = "|cffc79bff" .. (BreakUpLargeNumbers and BreakUpLargeNumbers(run.xp) or tostring(run.xp)) .. " XP|r" end
+  end)
+  if not ok then out = {} end
+  if #list > 0 then out[#out + 1] = dead .. " of " .. #list .. " defeated" end
+  return table.concat(out, "   ")
 end
 
 -- ------------------------------------------------------------------ drawing a view
@@ -822,11 +1526,28 @@ function draw(V)
   if not (V and V.frame and V.frame:IsShown()) or (V.win and not V.win:IsShown()) then return end
   local S = DG.State()
   V.w, V.h = sizeOf(V)
-  V.nLines, V.nPics, V.nButtons, V.nLabels, V.nq, V.nt = 0, 0, 0, 0, 0, 0
+  V.nLines, V.nPics, V.nButtons, V.nLabels, V.nq, V.nt, V.nSigns, V.nShade = 0, 0, 0, 0, 0, 0, 0, 0
   V.rects, V.first, V.later, V.areas = {}, {}, {}, {}
+  if V.youPin then V.youPin.on = nil end
+  V.youAt = nil
   for _, m in pairs(V.marks) do m.used = nil end
   local foot, empty
   local n = {}
+  local function cardClaim()
+    -- (no name behind the card)
+    if cardWidth(V) > 0 then
+      local ch = V.card.GetHeight and V.card:GetHeight() or 0
+      if type(ch) == "number" and ch > 0 then claim(V, V.w / 2 - 10 - CARD / 2, V.h / 2 - 10 - ch / 2, CARD, ch) end
+    end
+  end
+  if S then stopsFor(V) end
+  if not V.mini then
+    -- (the run on top sets the map's height, the card its free width)
+    drawStrip(V, S)
+    drawCard(V, S)
+    V.w, V.h = sizeOf(V)
+    cardClaim()
+  end
   if S then
     local plainMini = V.mini and not V.full
     local e = DG.Estimate()
@@ -841,11 +1562,11 @@ function draw(V)
       local out = okI and indoors == false
       V.yards = (I.Ping and 2 * I.Ping.Radius() or (out and MINI_YARDS_OUT or MINI_YARDS)[z] or 180) / math.max(50, V.w)
     elseif V.follow and e then
-      V.cx, V.cy = e.x, e.y
+      V.cx, V.cy = e.x, e.y - cardWidth(V) / 2 * scaleOf(V)
       V.fitted = nil
-    elseif V.follow and V.fitted ~= S.inst .. ":" .. math.floor(V.w) then
+    elseif V.follow and V.fitted ~= S.inst .. ":" .. math.floor(V.w) .. ":" .. cardWidth(V) then
       -- (again when the world map's size changes)
-      if fit(V) then V.follow, V.fitted = true, S.inst .. ":" .. math.floor(V.w) elseif t then V.cx, V.cy = t.pt.x, t.pt.y end
+      if fit(V) then V.follow, V.fitted = true, S.inst .. ":" .. math.floor(V.w) .. ":" .. cardWidth(V) elseif t then V.cx, V.cy = t.pt.x, t.pt.y end
     end
     -- the floor shown: yours, unless you looked at another
     local myZ = e and e.z
@@ -876,7 +1597,24 @@ function draw(V)
     elseif not hasRooms and not V.mini then
       empty = "There's no map for this dungeon yet.\nThe game keeps its map files locked for now."
     end
-    -- the way, gold on dark; where it climbs or drops 5 yd or more over the next 30, an arrow
+    -- the way to the picked quest's next step, gold (not when that's where you're led)
+    local DQ = I.DungeonQuests
+    local quests = DQ and DQ.List() or {}
+    local sq = V.tabShown == "q" and V.qsel and DQ and DQ.Get(V.qsel) or nil
+    if sq and shown("route") and shown("quests") and not V.mini and not DQ.Leading(sq.qid) then
+      local p = sq.now and DQ.Nearest(sq.now)
+      local w = p and wayTo(V, p.x, p.y)
+      for pass = 1, 2 do
+        for k = 1, w and not w.guess and #w - 1 or 0 do
+          local x1, y1 = toPx(V, w[k].x, w[k].y)
+          local x2, y2 = toPx(V, w[k + 1].x, w[k + 1].y)
+          if inView(V, x1, y1, 200) or inView(V, x2, y2, 200) then
+            if pass == 1 then line(V, 0.08, 0.05, 0.02, 0.8, 5, x1, y1, x2, y2, 0) else line(V, COL.qway[1], COL.qway[2], COL.qway[3], 1, 2.5, x1, y1, x2, y2, 1) end
+          end
+        end
+      end
+    end
+    -- the way, green on dark; where it climbs or drops 5 yd or more over the next 30, an arrow
     local route = shown("route") and DG.Route() or nil
     if route then
       local nArrows, lastA = 0, nil
@@ -887,7 +1625,7 @@ function draw(V)
           local x2, y2 = toPx(V, q.x, q.y)
           if inView(V, x1, y1, 200) or inView(V, x2, y2, 200) then
             if pass == 1 then line(V, 0.08, 0.05, 0.02, 0.85, V.mini and 3 or 6, x1, y1, x2, y2, 1)
-            else line(V, COL.route[1], COL.route[2], COL.route[3], 1, V.mini and 2 or 3, x1, y1, x2, y2, 2) end
+            else line(V, COL.route[1], COL.route[2], COL.route[3], 1, V.mini and 2 or 3.5, x1, y1, x2, y2, 2) end
           end
           if pass == 2 and p.z and nArrows < 12 and shown("stairs") then
             local acc, j, dz = 0, k, 0
@@ -901,7 +1639,7 @@ function draw(V)
               lastA = p
               nArrows = nArrows + 1
               if inView(V, x1, y1, 0) then
-                mark(V, "ra:" .. nArrows, ARROW_TEX, V.mini and 10 or 14, x1, y1, 1, 0.82, 0.2, 1, dz > 0 and math.pi or 0)
+                mark(V, "ra:" .. nArrows, ARROW_TEX, V.mini and 10 or 14, x1, y1, 0.7, 1, 0.8, 1, dz > 0 and math.pi or 0)
               end
             end
           end
@@ -941,7 +1679,6 @@ function draw(V)
       end
     end
     -- the bosses, then the rare ones; names once every marker has its place
-    stopsFor(V)
     local hasMarker = {}
     n.stops = V.stopList and #V.stopList or nil
     for _, b in ipairs(DG.Bosses and DG.Bosses() or {}) do
@@ -951,10 +1688,13 @@ function draw(V)
         if x then
           local px, py = toPx(V, x, y)
           if inView(V, px, py, 0) then
-            local dead = bossMarker(V, b, px, py, room or nil)
+            local dead, big = bossMarker(V, b, px, py, room or nil)
             if V.stopOf and V.stopOf[b.name] then hasMarker[V.stopOf[b.name]] = true end
-            if not V.mini then
-              table.insert(V.later, dead and #V.later + 1 or 1, { b.name, px, py, V.nextStop and V.stopOf[b.name] == V.nextStop and 14 or 12, dead and { size = 11, c = { 0.62, 0.6, 0.56 }, pa = 0.5 } or { size = 13, c = { 1, 0.95, 0.82 }, pa = 0.8 } })
+            -- (his name: the next one, the one picked, those of the picked quest; everybody's with "Names")
+            local ofq = false
+            for _, st in ipairs(sq and sq.steps or {}) do if not st.done and st.bosses and st.bosses[b.name] then ofq = true end end
+            if not V.mini and (cfg().names == true or big or ofq) then
+              table.insert(V.later, dead and #V.later + 1 or 1, { (big or scaleOf(V) <= 1.5) and b.name or short(b.name), px, py, big and 20 or 17, dead and { size = 11, c = { 0.62, 0.6, 0.56 }, pa = 0.5 } or { size = 13, c = { 1, 0.95, 0.82 }, pa = 0.8 } })
             end
           end
         end
@@ -967,21 +1707,13 @@ function draw(V)
         if inView(V, px, py, 0) then
           bossMarker(V, b, px, py)
           if V.stopOf and V.stopOf[b.name] then hasMarker[V.stopOf[b.name]] = true end
-          if not V.mini and scaleOf(V) <= 1.3 then V.later[#V.later + 1] = { b.name, px, py, 8, { size = 11, c = { 0.82, 0.86, 1 }, pa = 0.6 } } end
+          if not V.mini and cfg().names == true and scaleOf(V) <= 1.3 then V.later[#V.later + 1] = { b.name, px, py, 8, { size = 11, c = { 0.82, 0.86, 1 }, pa = 0.6 } } end
         end
       end
     end
-    -- your quests' objective spots in here
-    local qs = clusters(DG.QuestSpots and DG.QuestSpots() or {})
-    n.quests = #qs
-    if shown("quests") then
-      for _, c in ipairs(qs) do
-        if V.nq < 60 then
-          local px, py = toPx(V, c.s.e.pt.x, c.s.e.pt.y)
-          if inView(V, px, py, 0) then V.nq = V.nq + 1; questMarker(V, c.s, px, py, c.n) end
-        end
-      end
-    end
+    -- your quests in here
+    n.quests = #quests
+    if shown("quests") then drawQuests(V, quests) end
     if not V.mini then drawStops(V, hasMarker) end
     -- what you're being led to
     if t and shown("route") then
@@ -996,12 +1728,38 @@ function draw(V)
         local rpx = math.max(24, (e.r or 10) / scaleOf(V) * 2)
         mark(V, "ring", I.MEDIA .. "qg_ring_soft", math.min(rpx, 1600), px, py, COL.you[1], COL.you[2], COL.you[3], 0.35)
       end
-      mark(V, "yourim", DISC, 17, px, py, 1, 1, 1, close and 1 or 0.6)
-      mark(V, "you", DISC, 12, px, py, COL.you[1], COL.you[2], COL.you[3], close and 1 or 0.7)
-      if not V.mini then label(V, close and "You" or "You were here", px, py, 10, { size = 12, c = { 0.75, 0.93, 1 }, pa = 0.75, force = false }) end
+      if V.mini then
+        mark(V, "yourim", DISC, 17, px, py, 1, 1, 1, close and 1 or 0.6)
+        mark(V, "you", DISC, 12, px, py, COL.you[1], COL.you[2], COL.you[3], close and 1 or 0.7)
+      elseif inView(V, px, py, 0) then
+        -- (over everything; beside a boss's head, not on it)
+        for k = 1, V.nButtons do
+          local b = V.buttons[k]
+          if b.boss and b.at and math.abs(b.at[1] - px) < 16 and math.abs(b.at[2] - py) < 16 then px, py = b.at[1] + 24, b.at[2] + 16; break end
+        end
+        local u = V.youPin
+        if not u then
+          u = CreateFrame("Frame", nil, V.canvas)
+          V.youPin = u
+          u:SetSize(20, 20)
+          if u.SetFrameLevel then u:SetFrameLevel((V.canvas:GetFrameLevel() or 1) + 12) end
+          if u.EnableMouse then u:EnableMouse(false) end
+          u.text = T.Text(u, 12, { 0.55, 1, 0.72, 1 }); u.text:SetPoint("LEFT", u, "RIGHT", 1, 0)
+          u.plate = u:CreateTexture(nil, "BACKGROUND"); u.plate:SetPoint("LEFT", u, "CENTER", 0, 0); u.plate:SetPoint("RIGHT", u.text, "RIGHT", 6, 0); u.plate:SetHeight(18); u.plate:SetColorTexture(0.015, 0.09, 0.045, 0.88)
+          u.rim = u:CreateTexture(nil, "BORDER"); u.rim:SetTexture(DISC); u.rim:SetSize(20, 20); u.rim:SetPoint("CENTER"); u.rim:SetVertexColor(COL.you[1], COL.you[2], COL.you[3], 1)
+          u.mid = u:CreateTexture(nil, "ARTWORK"); u.mid:SetTexture(DISC); u.mid:SetSize(15, 15); u.mid:SetPoint("CENTER"); u.mid:SetVertexColor(0.015, 0.09, 0.045, 1)
+          u.dot = u:CreateTexture(nil, "OVERLAY"); u.dot:SetTexture(DISC); u.dot:SetSize(8, 8); u.dot:SetPoint("CENTER"); u.dot:SetVertexColor(COL.you[1], COL.you[2], COL.you[3], 1)
+        end
+        u.text:SetText(close and "You" or "You were here")
+        u:SetAlpha(close and 1 or 0.75)
+        u:ClearAllPoints(); u:SetPoint("CENTER", V.canvas, "CENTER", px, py)
+        u.on = true
+        V.youAt = { px, py }
+      end
     end
     -- the names: yours and the doors first, then the living bosses, the fallen, the rare ones, the areas
     for _, l in ipairs(V.first) do label(V, l[1], l[2], l[3], l[4], l[5]) end
+    if V.youAt then claim(V, V.youAt[1] + 14, V.youAt[2], 56, 22) end
     for _, l in ipairs(V.later) do label(V, l[1], l[2], l[3], l[4], l[5]) end
     if shown("names") and not V.mini then
       local R = DG.Rooms(S.inst)
@@ -1040,21 +1798,22 @@ function draw(V)
     if V.title and V.title.SetText and S.name then V.title:SetText(S.name) end
   end
   if V.foot then V.foot:SetText(foot or "") end
+  if V.count then V.count:SetText(S and DM.RunText(V) or "") end
   if V.empty then V.empty:SetText(empty or "") end
   drawSide(V, S, n)
   for k = V.nLines + 1, #V.lines do V.lines[k]:Hide() end
   for k = V.nLabels + 1, #V.labels do V.labels[k].fs:Hide(); V.labels[k].plate:Hide() end
-  for k = V.nButtons + 1, #V.buttons do local b = V.buttons[k]; b:Hide(); b.onEnter, b.onClick, b.boss, b.quest, b.stair, b.stop = nil, nil, nil, nil, nil, nil end
-  -- (an open boss card follows its boss: killed, led to, moved with the view)
-  local card = V.card
-  if card and card:IsShown() and card.boss and not card.busy then
-    card.busy = true
-    local bx, by = DG.BossSpot(card.boss)
-    local cpx, cpy = 0, 0
-    if bx then cpx, cpy = toPx(V, bx, by) end
-    pcall(DM.ShowBoss, card.boss, cpx, cpy, V)
-    card.busy = nil
+  for k = V.nSigns + 1, #V.signs do local b = V.signs[k]; b:Hide(); b.quest, b.onEnter, b.onClick = nil, nil, nil end
+  if V.youPin then V.youPin:SetShown(V.youPin.on == true) end
+  for k = V.nShade + 1, #V.shades do V.shades[k]:Hide() end
+  if V.switches then
+    for _, b in ipairs(V.switches) do
+      local on = b.on()
+      T.SetBorderColor(b, T.rgba(on and T.c.accent or T.c.line)); b.label:SetTextColor(T.rgba(on and T.c.text or T.c.dim))
+      b.isOn = on
+    end
   end
+  for k = V.nButtons + 1, #V.buttons do local b = V.buttons[k]; b:Hide(); b.onEnter, b.onClick, b.boss, b.quest, b.stair, b.stop = nil, nil, nil, nil, nil, nil end
   for p, tx in pairs(V.byPic) do
     if tx._used then tx._used = nil
     else tx:Hide(); V.byPic[p] = nil; V.free[#V.free + 1] = tx end
@@ -1067,7 +1826,7 @@ function DM.Draw() for _, V in pairs(views) do pcall(draw, V) end end
 -- ------------------------------------------------------------------ building the views
 local function newView(kind, frame, canvas)
   local V = { kind = kind, frame = frame, canvas = canvas, lines = {}, nLines = 0, marks = {}, buttons = {}, nButtons = 0,
-    labels = {}, nLabels = 0, rects = {}, later = {}, areas = {},
+    labels = {}, nLabels = 0, rects = {}, later = {}, areas = {}, signs = {}, nSigns = 0, shades = {}, nShade = 0, tab = "b",
     byPic = {}, free = {}, nPics = 0, s = 1, cx = 0, cy = 0, follow = true }
   -- (the names lie over every marker)
   local over = CreateFrame("Frame", nil, canvas)
@@ -1091,19 +1850,41 @@ local function zoomBy(V, f, px, py)
 end
 DM.ZoomBy = zoomBy
 -- the controls of a view you work with; the mouse - drag to move, wheel to zoom
-local function controls(V, bar)
-  local zin = T.Button(bar, "+", 24, 20)
-  local zout = T.Button(bar, "-", 24, 20)
-  local whole = T.Button(bar, "Whole map", 78, 20)
-  local me = T.Button(bar, "Find me", 62, 20)
-  local up = T.Button(bar, "Up", 36, 20)
-  local down = T.Button(bar, "Down", 46, 20)
+local function controls(V, bar, top)
+  -- (what the map shows: the four you need most; the rest is in the legend)
+  V.switches = {}
+  local x = 8
+  local function switch(text, w, on, set, tipText)
+    local b = T.Button(bar, text, w, 22)
+    b:SetPoint("BOTTOMLEFT", x, 7)
+    x = x + w + 4
+    b.on, b.tip = on, tipText
+    b:SetScript("OnClick", function() set(); DM.Draw() end)
+    b:HookScript("OnLeave", function() draw(V) end)
+    V.switches[#V.switches + 1] = b
+    return b
+  end
+  switch("Way", 44, function() return shown("route") end, function() DM.Toggle("route") end, "The way you're led, and the one to the quest you picked")
+  switch("Bosses", 56, function() return shown("bosses") end, function() DM.Toggle("bosses") end, "The bosses on the map")
+  switch("Quests", 56, function() return shown("quests") end, function() DM.Toggle("quests") end, "Your quests' signs")
+  switch("Names", 52, function() return cfg().names == true end, function() cfg().names = cfg().names ~= true or nil end, "Every boss's name on the map")
+  local leg = T.Button(bar, "Legend", 62, 22)
+  leg:SetPoint("BOTTOMLEFT", x + 6, 7)
+  leg.tip = "What every sign on the map means"
+  leg:SetScript("OnClick", function() DM.Legend(V) end)
+  V.legend = leg
+  local zin = T.Button(bar, "+", 24, 22)
+  local zout = T.Button(bar, "-", 24, 22)
+  local whole = T.Button(bar, "Whole map", 74, 22)
+  local me = T.Button(bar, "Find me", 58, 22)
+  local up = T.Button(bar, "Up", 32, 22)
+  local down = T.Button(bar, "Down", 44, 22)
   V.ctl = { zin = zin, zout = zout, whole = whole, mine = me, up = up, down = down }
-  zin:SetPoint("BOTTOMRIGHT", -10, 8)
+  zin:SetPoint("BOTTOMRIGHT", -8, 7)
   zout:SetPoint("RIGHT", zin, "LEFT", -4, 0)
-  whole:SetPoint("RIGHT", zout, "LEFT", -8, 0)
+  whole:SetPoint("RIGHT", zout, "LEFT", -6, 0)
   me:SetPoint("RIGHT", whole, "LEFT", -4, 0)
-  down:SetPoint("RIGHT", me, "LEFT", -14, 0)
+  down:SetPoint("RIGHT", me, "LEFT", -10, 0)
   up:SetPoint("RIGHT", down, "LEFT", -4, 0)
   zin:SetScript("OnClick", function() zoomBy(V, 1 / 1.35) end)
   zout:SetScript("OnClick", function() zoomBy(V, 1.35) end)
@@ -1125,8 +1906,8 @@ local function controls(V, bar)
   end
   up:SetScript("OnClick", function() step(1) end)
   down:SetScript("OnClick", function() step(-1) end)
-  V.floorText = T.Text(bar, 12, T.c.gold)
-  V.floorText:SetPoint("RIGHT", up, "LEFT", -8, 0)
+  V.floorText = T.Text(bar, 11, T.c.gold)
+  V.floorText:SetPoint("RIGHT", up, "LEFT", -6, 0)
   local canvas = V.canvas
   canvas:EnableMouse(true)
   if canvas.EnableMouseWheel then canvas:EnableMouseWheel(true) end
@@ -1151,7 +1932,7 @@ local function controls(V, bar)
     V.drag = { mx = mx, my = my, cx = V.cx, cy = V.cy }
   end)
   canvas:SetScript("OnMouseUp", function() V.drag = nil end)
-  V.foot = T.Text(bar, 13, T.c.text)
+  V.foot = T.Text(top or bar, 12, T.c.dim)
   V.foot:SetJustifyH("LEFT")
   if V.foot.SetWordWrap then V.foot:SetWordWrap(false) end
   V.empty = V.over:CreateFontString(nil, "OVERLAY")
@@ -1176,33 +1957,51 @@ local function buildWorld()
   canvas:SetAllPoints(f)
   if canvas.SetClipsChildren then canvas:SetClipsChildren(true) end
   local V = newView("world", f, canvas)
-  V.W0, V.H0 = 800, 660
+  V.W0, V.H0 = 800, 560
+  V.topH, V.botH = TOP, BAR
   V.s = clampS(tonumber(cfg().scale) or 1)
-  buildSide(V)
-  -- (along the bottom of the map: where you are, the floors, the zoom)
+  buildStrip(V)
+  -- (along the bottom of the map: what it shows, the legend, the floors, the zoom)
   local bar = CreateFrame("Frame", nil, f)
-  bar:SetPoint("BOTTOMLEFT", canvas, "BOTTOMLEFT"); bar:SetPoint("BOTTOMRIGHT", canvas, "BOTTOMRIGHT"); bar:SetHeight(36)
+  bar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT"); bar:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT"); bar:SetHeight(BAR)
   if bar.SetFrameLevel then bar:SetFrameLevel((f:GetFrameLevel() or 1) + 30) end
+  bar:EnableMouse(true)
   local barBg = bar:CreateTexture(nil, "BACKGROUND")
-  barBg:SetAllPoints(); barBg:SetColorTexture(0.05, 0.035, 0.025, 0.88)
-  controls(V, bar)
-  V.foot:SetPoint("LEFT", bar, "LEFT", 12, 0)
-  V.foot:SetPoint("RIGHT", V.ctl.up, "LEFT", -130, 0)      -- (room for "Floor 10 of 10 (you)")
-  f.foot = V.foot
-  -- (along its top: the dungeon's name)
+  barBg:SetAllPoints(); barBg:SetColorTexture(0.05, 0.035, 0.025, 0.96)
+  -- (along its top: the dungeon's name, where you are, the run so far)
   local top = CreateFrame("Frame", nil, f)
-  top:SetPoint("TOPLEFT", canvas, "TOPLEFT"); top:SetPoint("TOPRIGHT", canvas, "TOPRIGHT"); top:SetHeight(34)
-  if top.SetFrameLevel then top:SetFrameLevel((f:GetFrameLevel() or 1) + 30) end
+  top:SetPoint("TOPLEFT", f, "TOPLEFT"); top:SetPoint("TOPRIGHT", f, "TOPRIGHT"); top:SetHeight(TOP)
+  if top.SetFrameLevel then top:SetFrameLevel((f:GetFrameLevel() or 1) + 31) end
+  top:EnableMouse(true)
   local topBg = top:CreateTexture(nil, "BACKGROUND")
-  topBg:SetAllPoints(); topBg:SetColorTexture(0.05, 0.035, 0.025, 0.72)
-  V.title = T.Text(top, 18, T.c.gold)
+  topBg:SetAllPoints(); topBg:SetColorTexture(0.03, 0.022, 0.016, 1)
+  V.title = T.Text(top, 16, T.c.gold)
   V.title:SetPoint("LEFT", 12, 0)
   -- "World map": the game's own map for now; back with "Dungeon map"
-  local away = T.Button(top, "World map", 84, 20)
+  local away = T.Button(top, "World map", 78, 20)
   away:SetPoint("RIGHT", -8, 0)
-  V.unfold = T.Button(top, "Legend", 64, 20)
-  V.unfold:SetPoint("RIGHT", away, "LEFT", -6, 0)
-  V.unfold:SetScript("OnClick", function() cfg().side = nil; DM.Layout(V); draw(V) end)
+  -- (the map drawn over the game: DungeonGlass.lua)
+  local glass = T.Button(top, "See-through", 80, 20)
+  glass:SetPoint("RIGHT", away, "LEFT", -4, 0)
+  glass.tip = "A see-through map over the game while you play. Click: show or hide it, and its options (size, transparency, a key)"
+  glass:SetScript("OnClick", function()
+    local GL = I.DungeonGlass
+    if not GL then return end
+    local on = not GL.On()
+    GL.Set(on); GL.Options(on)
+  end)
+  V.glass = glass
+  V.count = T.Text(top, 12, T.c.dim); V.count:SetPoint("RIGHT", glass, "LEFT", -12, 0); V.count:SetJustifyH("RIGHT")
+  controls(V, bar, top)
+  V.foot:SetPoint("LEFT", V.title, "RIGHT", 14, 0)
+  V.foot:SetPoint("RIGHT", V.count, "LEFT", -12, 0)
+  f.foot = V.foot
+  buildCard(V)
+  V.uncard = T.Button(f, "Boss and quests", 104, 22)
+  V.uncard:SetPoint("TOPRIGHT", canvas, "TOPRIGHT", -10, -10)
+  if V.uncard.SetFrameLevel then V.uncard:SetFrameLevel((f:GetFrameLevel() or 1) + 33) end
+  V.uncard:SetScript("OnClick", function() V.cardOff = nil; draw(V) end)
+  V.uncard:Hide()
   local back = T.Button(WorldMapFrame, "Dungeon map", 100, 20)
   back:SetPoint("TOPRIGHT", host, "TOPRIGHT", -10, -8)
   if back.SetFrameLevel then back:SetFrameLevel(math.min(9100, (host:GetFrameLevel() or 1) + 5010)) end
@@ -1227,8 +2026,21 @@ function DM.SyncWorld()
       -- (opened: on you, your floor; where you are not known: the whole dungeon)
       if not V.frame:IsShown() then
         V.vz, V.follow, V.fitted = nil, true, nil
+        V.sel, V.cardAt = nil, 0
         V.s = clampS(tonumber(cfg().scale) or 1)
+        local DQ = I.DungeonQuests
+        if V.tab == "q" and not (DQ and #DQ.List() > 0) then V.tab = "b" end
         V.frame:Show()
+        -- (led somewhere: you and the way there, when that's readable; followed by a ping: you, as you go)
+        local e, t = DG.Estimate(), DG.Target()
+        if e and t and not e.live then
+          draw(V)
+          local pts = { e, t.pt }
+          for _, p in ipairs(DG.Route() or {}) do pts[#pts + 1] = p end
+          local s0 = V.s
+          frameOn(V, pts)
+          if V.s > 1.6 then V.s, V.follow = s0, true end
+        end
       end
       draw(V)
     end
@@ -1236,7 +2048,7 @@ function DM.SyncWorld()
     V.frame:Hide(); V.back:Hide()
     V.drag = nil
     if not open then V.away = nil end
-    if V.card then V.card.boss = nil; V.card:Hide() end
+    if V.side then V.side:Hide() end
   end
 end
 local hooked
@@ -1314,24 +2126,24 @@ end
 -- a window of its own: only where the client has no world map frame
 local function buildWindow()
   if views.window then return views.window end
-  local W, H = 640, 460
+  local W, H = 800, 560
   local f = T.Window("EverArrowDungeonMap", W + 20, H + 76, "Dungeon map", cfg())
   local body = CreateFrame("Frame", nil, f)
   body:SetSize(W, H)
-  body:SetPoint("TOP", 0, -32)
+  body:SetPoint("TOP", 0, -28)
   local canvas = CreateFrame("Frame", nil, body)
   canvas:SetAllPoints(body)
   if canvas.SetClipsChildren then canvas:SetClipsChildren(true) end
   local bg = canvas:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints(); bg:SetColorTexture(0.05, 0.04, 0.03, 1)
   local V = newView("window", body, canvas)
-  V.W0, V.H0 = W - SIDE, H
+  V.W0, V.H0 = W, H
   V.title = f.title
   V.win = f
-  buildSide(V)
+  buildStrip(V)
+  buildCard(V)
   controls(V, f)
-  V.foot:SetPoint("BOTTOMLEFT", 12, 12)
-  V.foot:SetPoint("BOTTOMRIGHT", -430, 12)
+  V.foot:SetPoint("LEFT", f.title, "RIGHT", 14, 0)
   f.foot = V.foot
   DM.Layout(V)
   f:SetScript("OnShow", function() draw(V) end)
@@ -1356,9 +2168,35 @@ function DM.Show()
   V.win:Show()
   draw(V)
 end
+-- (R-13, Questicus 2026-12-23) the map with a spot in its middle, its floor too; with a boss's name his card, with a quest's id its steps:
+-- { name, x, y, title, qid }
+function DM.Focus(p)
+  if type(p) ~= "table" or not DG.State() then return false end
+  local V = DM.Main()
+  if not (V and V.frame:IsShown() and (V.win or V.frame):IsVisible()) then DM.Show(); V = DM.Main() end
+  -- (the map turned off in the world map: nothing to show it on)
+  if not (V and V.frame:IsShown()) then return false end
+  if p.qid and I.DungeonQuests and I.DungeonQuests.Get(p.qid) then DM.ShowQuest(p.qid, V) return true end
+  if p.name then
+    for _, l in ipairs({ DG.Bosses(), DG.Rares() }) do
+      for _, b in ipairs(l) do
+        if b.name == p.name then
+          DM.ShowBoss(b, 0, 0, V, type(p.x) == "number")
+          if type(p.x) == "number" and type(p.y) == "number" then frameOn(V, { p }, math.min(V.s or 1, 1)); V.vz = nil; floorOf(V, p.x, p.y); draw(V) end
+          return true
+        end
+      end
+    end
+  end
+  if type(p.x) ~= "number" or type(p.y) ~= "number" then return false end
+  frameOn(V, { p }, math.min(V.s or 1, 1))
+  V.vz = nil; floorOf(V, p.x, p.y)
+  draw(V)
+  return true
+end
 function DM.Hide()
   for _, V in pairs(views) do
-    if V.card then V.card.boss = nil; V.card:Hide() end
+    if V.side then V.side:Hide() end
     if V.kind ~= "mini" then (V.win or V.frame):Hide() end
   end
   if views.world and views.world.back then views.world.back:Hide() end
@@ -1393,6 +2231,7 @@ ticker:SetScript("OnUpdate", function(_, el)
   end
   if acc < (dragging and 0.03 or 0.25) then return end
   acc = 0
+  if DG.State() and (asking or #askList > 0) then pcall(askNext) end
   if not DG.State() then
     if views.mini and views.mini.frame:IsShown() then views.mini.frame:Hide() end
     return
@@ -1418,6 +2257,7 @@ I:On("PLAYER_ENTERING_WORLD", function()
   end)
 end)
 I:On("IN_DUNGEON", function() DM.Draw() end)
+I:On("IN_DUNGEON_PICK", function() I.Throttle("eadmpick", 0.05, function() DM.Draw() end) end)
 
 I:Command("dmap", "the dungeon map (in a dungeon it's in the world map, M); 'world' / 'mini' turn it on / off in the world map / over the minimap; 'mini full': the whole picture over the minimap", function(arg)
   if arg == "world" then

@@ -93,6 +93,7 @@ local function slider(parent, label, lo, hi, step, get, set, fmt, tip)
   return f
 end
 
+T.Slider = slider            -- (the see-through dungeon map's options use it too)
 local function check(parent, text, get, set, tip)
   local b = T.Check(parent, text, get, set, tip)
   refreshers[#refreshers + 1] = function() b:Refresh() end

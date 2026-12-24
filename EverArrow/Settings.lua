@@ -426,6 +426,12 @@ local function buildSettings()
   hreset:SetPoint("LEFT", move, "RIGHT", 12, 0)
   hreset:SetScript("OnClick", function() hudReset(form) end)
   form.y = form.y - 32
+  form.head("Dungeon map")
+  form.dropdown("See-through map in dungeons", ONOFF, function() return I.DungeonGlass.On() end, function(id) I.DungeonGlass.Set(id) end)
+  local gl = T.Button(f, "Size, transparency, its key", 272, 24, true)
+  gl:SetPoint("TOPLEFT", 14, form.y)
+  gl:SetScript("OnClick", function() f:Hide(); I.DungeonGlass.Options(true) end)
+  form.y = form.y - 32
   form.head("Look")
   form.note("The look of the arrow and the step card is set in the layout: click a box there and its settings open beside it.", 2)
   local edit = T.Button(f, "Edit layout and look", 272, 26, true)

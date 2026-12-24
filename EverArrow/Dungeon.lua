@@ -968,14 +968,22 @@ function DG.BossSpot(b)
   if b.x then return b.x, b.y, false end
   local d = S and EverArrowCollect and type(EverArrowCollect.dg) == "table" and EverArrowCollect.dg[S.inst]
   local R = S and DG.Rooms(S.inst)
-  if not (R and type(d) == "table" and type(d.at) == "table") then return nil end
+  if not S then return nil end
   local best, bn
-  for room, seen in pairs(d.at) do
+  for room, seen in pairs(R and type(d) == "table" and type(d.at) == "table" and d.at or {}) do
     local c = type(seen) == "table" and tonumber(seen["n:" .. b.name])
     local n = R.byName[room]
     if c and n and n.useful and (not bn or c > bn or (c == bn and room < best)) then best, bn = room, c end
   end
-  if not best then return nil end
+  if not best then
+    -- (r96: nobody has recorded him anywhere, but where he comes is known: DungeonQuests.lua AT)
+    local at = I.DungeonQuests and I.DungeonQuests.AT[S.inst]
+    local key = at and b.id and at[b.id]
+    local p = key and (index(S.inst).keys[key] or {})[1]
+    if not p then return nil end
+    local g = DG.RoomAt(S.inst, p.x, p.y)
+    return p.x, p.y, g and g.name or S.name or "here"
+  end
   local n = R.byName[best]
   return (n.x0 + n.x1) / 2, (n.y0 + n.y1) / 2, best
 end
@@ -1418,11 +1426,13 @@ function DG.Pick(p)
   if p and was and was.kind == p.kind and math.abs(was.x - p.x) < 1 and math.abs(was.y - p.y) < 1 then p = nil end
   S.pick = p
   if not p then
-    if was then I:ClearTarget(PICK, true) end
+    if was then I:ClearTarget(PICK, true); I:Fire("IN_DUNGEON_PICK", nil) end
     return true
   end
   I:SetTarget({ source = PICK, i = S.inst, wx = p.x, wy = p.y, title = p.title, priority = 92, stay = true, quiet = true,
     nopin = true, data = p.qid })
+  -- (R-13, Questicus 2026-12-23: others see a pick made on the map: EverArrow:On("IN_DUNGEON_PICK", function(pick or nil) end))
+  I:Fire("IN_DUNGEON_PICK", p)
   return true
 end
 function DG.Picked() return S and S.pick end
@@ -1539,6 +1549,7 @@ local function objectiveName(text)
   return s
 end
 local itemIds                                   -- [item name] = id (once a session)
+DG.ObjectiveName = objectiveName
 local function itemSources(name)
   local db = D.db
   if not (db and db.item) then return {} end
@@ -1630,6 +1641,27 @@ local function questTitle(qid)
   end
   return "Quest"
 end
+DG.QuestIds, DG.QuestTitle = questIds, questTitle
+-- all the spots of one quest in this instance: { key, name, pt, obj } or nil
+function DG.QuestEntries(qid)
+  local O = I.Objectives
+  if not (S and O and O.ForeverSpots) then return nil end
+  local entries = spotsCache[qid]
+  if entries == nil then
+    -- (this instance's own spawns of a creature / object: ForeverDB's spawns in here)
+    local ix = index(S.inst)
+    local inst = S.inst
+    local function points(key)
+      local out = {}
+      for _, p in ipairs(ix.keys[key] or {}) do out[#out + 1] = { i = inst, x = p.x, y = p.y } end
+      return out
+    end
+    local ok, list = pcall(O.ForeverSpots, qid, points)
+    entries = ok and list or false
+    spotsCache[qid] = entries
+  end
+  return entries or nil
+end
 -- every open objective spot of your quests in this instance: { qid, e } (kept a second: the map asks 4 times a second)
 local qsList, qsAt = nil, -1
 function DG.QuestSpots()
@@ -1641,20 +1673,7 @@ function DG.QuestSpots()
   for _, qid in ipairs(questIds()) do
     local open, any = openLines(qid)
     if any ~= false then
-      local entries = spotsCache[qid]
-      if entries == nil then
-        -- (this instance's own spawns of a creature / object: ForeverDB's spawns in here)
-        local ix = index(S.inst)
-        local inst = S.inst
-        local function points(key)
-          local out = {}
-          for _, p in ipairs(ix.keys[key] or {}) do out[#out + 1] = { i = inst, x = p.x, y = p.y } end
-          return out
-        end
-        local ok, list = pcall(O.ForeverSpots, qid, points)
-        entries = ok and list or false
-        spotsCache[qid] = entries
-      end
+      local entries = DG.QuestEntries(qid)
       for _, e in ipairs(entries or {}) do
         if e.pt and e.pt.i == S.inst and (not open or (e.obj and open[e.obj]) or (not e.obj and any)) then
           out[#out + 1] = { qid = qid, e = e }
