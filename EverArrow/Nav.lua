@@ -644,7 +644,7 @@ local function meshPath(from, to, roads)
   local fk = inst .. ":" .. math.floor(to.x / 10) .. ":" .. math.floor(to.y / 10) .. ":" .. tostring(roads) .. ":" .. tostring(from.fz) .. ":" .. tostring(to.fz) .. ":" .. tostring(from.z and math.floor(from.z / 10))
   local now = GetTime and GetTime() or 0
   local fl = meshFails[fk]
-  if fl and now - fl.t < 60 and D.Dist(from, fl.from) < 300 then N.last = { t = now, src = "mesh failed a moment ago" } return nil end
+  if fl and now - fl.t < 60 and D.Dist(from, fl.from) < (fl.here and 5 or 300) then N.last = { t = now, src = "mesh failed a moment ago" } return nil end
   -- (the ends' heights when known: a caller's z, else a map that is under the ground - Undercity - so the
   -- way goes down its lifts instead of to the ground above it)
   -- (you down below, and a place with no height over the same city - most of them: Questicus' and the
@@ -721,7 +721,10 @@ local function meshPath(from, to, roads)
   end
   if N.last then N.last.found, N.last.len = p and #p or 0, len end
   if not p then
-    meshFails[fk] = { t = GetTime and GetTime() or 0, from = { i = from.i, x = from.x, y = from.y } }
+    -- (no way because of the very spot you stood on - a rock, a roof, the edge of a cliff: only that spot is remembered. It
+    -- shut the walking map for a minute and 300 yards round it: one straight line through the hill above Dire Maul's back
+    -- door, B-12. A target nobody can walk to stays remembered: looking for a way there takes the longest)
+    meshFails[fk] = { t = GetTime and GetTime() or 0, from = { i = from.i, x = from.x, y = from.y }, here = Mh.badStart or nil }
     return nil
   end
   local px, py = from.x, from.y

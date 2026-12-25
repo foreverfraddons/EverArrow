@@ -1324,7 +1324,8 @@ path = function(inst, ax, ay, bx, by, opts)
   end
   if not opts.Ac then A = above(A, opts.aAbove, ax, ay) end
   if not opts.Bc then Bc = above(Bc, opts.bAbove, bx, by) end
-  if not A or not Bc then return nil end
+  -- (M.badStart: no way because of where you stand - off the map, on a rock or a roof; not because of the target)
+  if not A or not Bc then M.badStart = Bc ~= nil return nil end
   local goal = {}
   for _, c in ipairs(Bc) do goal[c[1]] = true end
   -- (a pocket - a ledge, a closed room - holds few polygons: flood each end a little first; one that runs out
@@ -1345,7 +1346,8 @@ path = function(inst, ax, ay, bx, by, opts)
   end
   local startSet = {}
   for _, c in ipairs(A) do startSet[c[1]] = true end
-  if pocket(Bc, startSet) or pocket(A, goal) then return nil end
+  if pocket(Bc, startSet) then M.badStart = false return nil end
+  if pocket(A, goal) then M.badStart = true return nil end
   local cost = {}
   for k, v in pairs(M.COST) do cost[k] = v end
   if opts.roads then cost[1] = cost[1] / M.ROAD_BIAS; cost[2] = cost[2] / M.ROAD_BIAS end
@@ -1404,7 +1406,7 @@ path = function(inst, ax, ay, bx, by, opts)
       closed[cur] = true
       if goal[cur] then found = cur; break end
       seen = seen + 1
-      if seen > maxN then return nil end
+      if seen > maxN then M.badStart = false return nil end
       if opts.tick and seen % 8 == 0 then opts.tick() end      -- (its own time check: often - a slice ends on time)
       local t, k = nodeT[cur], nodeP[cur]
       -- (each way on: no table made for it - in-tile edges straight from the tile, the tile edges' and links' lists
@@ -1431,7 +1433,7 @@ path = function(inst, ax, ay, bx, by, opts)
       end
     end
   end
-  if not found then return nil end
+  if not found then M.badStart = false return nil end
   -- the chain of polygons -> portals, left / right as seen walking through
   local chain = {}
   local id = found
