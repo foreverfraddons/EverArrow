@@ -69,7 +69,7 @@ local function questicusContext()
     or (t == "explore" and "Explore") or "Next step"
   return { kind = kind, name = name, sub = sub }
 end
-function B.Context()
+local function context()
   local aim = Q.Track and Q.Track:Current()
   local tgt = Q.GetTarget and Q:GetTarget()
   if aim and tgt then
@@ -102,6 +102,12 @@ function B.Context()
     return { kind = "pin", name = L["Map pin"], sub = coordText(wp.uiMapID, x, y) }
   end
   return { kind = "pin", name = "Waypoint" }
+end
+-- (what you're sent for as its picture, the same as on the maps: Track.lua's TK.Mark)
+function B.Context()
+  local c = context()
+  if c.kind ~= "pin" and c.kind ~= "corpse" and Q.Track and Q.Track.Mark and not Q.Track.OnTheWay() then c.icon = (Q.Track.Mark()) end
+  return c
 end
 
 local function colorOf(kind)
@@ -278,7 +284,7 @@ end
 local function tint(c, kind)
   local col = colorOf(kind)
   local conf = cfg()
-  local ic = ICONS[kind] or ICONS.pin
+  local ic = c.icon or ICONS[kind] or ICONS.pin
   for _, t in ipairs({ frame.wp.back, frame.nv.back, frame.pp.tail }) do t:SetVertexColor(col[1], col[2], col[3], 1) end
   frame.wp.edge:SetVertexColor(1, 1, 1, 0.9)
   frame.wp.glow:SetVertexColor(col[1], col[2], col[3], 0.55)
@@ -376,7 +382,7 @@ function B:Update()
   if d <= hideAt then frame:Hide(); return end
 
   local ctx = B.Context()
-  local key = ctx.kind .. "|" .. (ctx.name or "") .. "|" .. (ctx.sub or "")
+  local key = ctx.kind .. "|" .. (ctx.name or "") .. "|" .. (ctx.sub or "") .. "|" .. tostring(ctx.icon or "")
   if key ~= lastKey then
     tint(ctx, ctx.kind)
     lastKey = key

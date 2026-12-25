@@ -222,7 +222,7 @@ local function updateMini()
   for _, e in ipairs(sp.entries) do
     if e.pt.i == here.i then
       local ex, ny = -(e.pt.y - here.y) * k, (e.pt.x - here.x) * k
-      if rot then ex, ny = ex * cs - ny * sn, ex * sn + ny * cs end
+      if rot then ex, ny = ex * cs + ny * sn, ny * cs - ex * sn end      -- (turned by MINUS your facing: what you face is at the top)
       if ex * ex + ny * ny < half * half then
         used = used + 1
         local d = dot(used)

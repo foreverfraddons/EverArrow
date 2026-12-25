@@ -394,13 +394,21 @@ local function choose(s, here)
   return best, "open"
 end
 
+-- what the line asks for (the sign on the maps: Track.lua's TK.Mark)
+local LINE = { monster = "kill", player = "kill", item = "loot", object = "use" }
+local function lineWhat(qid, e)
+  local ok, list = pcall(function() return C_QuestLog.GetQuestObjectives(qid) end)
+  local o = ok and type(list) == "table" and list[e.obj or (#list == 1 and 1) or 0]
+  local t = type(o) == "table" and o.type
+  return type(t) == "string" and not I.Secret(t) and LINE[t] or nil
+end
 local function point(s, e, quiet)
   s.cur, s.at, s.seenAt, s.stillAt = e, nil, nil, nil
   local label = e.name and (s.title .. ": " .. e.name) or s.title
   -- (no creature key on the target: Track.lua lights and measures the name plate of a target creature,
   -- which is only allowed for friendly NPCs - quest mobs are hostile and their plates restricted)
   I:SetTarget({ source = "quest", pt = e.pt, title = label, nopin = true, stay = true, quiet = quiet, data = s.qid,
-    mob = type(e.key) == "string" and e.key:sub(1, 1) == "c" and e.key or nil })      -- (Patrol.lua: one that walks a route)
+    what = lineWhat(s.qid, e), mob = type(e.key) == "string" and e.key:sub(1, 1) == "c" and e.key or nil })      -- (Patrol.lua: one that walks a route)
 end
 
 -- ------------------------------------------------------------------ is it there?

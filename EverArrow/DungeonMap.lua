@@ -352,6 +352,7 @@ local function button(V, px, py, size, c, sign, rim)
   end
   -- (used again from the last drawing: nothing of what it was - an entrance kept a boss's click)
   b.onEnter, b.onClick, b.boss, b.quest, b.stair, b.stop = nil, nil, nil, nil, nil, nil
+  if b.SetAlpha then b:SetAlpha(1) end
   b.at = { px, py }
   if b.SetFrameLevel and V.canvas.GetFrameLevel then b:SetFrameLevel((V.canvas:GetFrameLevel() or 1) + 5) end
   b:SetSize(size, size)
@@ -688,12 +689,12 @@ local function runOrder(V)
   local at = {}
   for k, b in ipairs(DG.Bosses and DG.Bosses() or {}) do
     list[#list + 1] = b
-    at[b] = (DG.IsDead(b.name) and 0 or of and (of[b.name] and 1000 + (tonumber(of[b.name].n) or 0) * 10 or 5000) or 1000) + k / 1000
+    at[b] = (DG.IsDead(b.name) and 0 or DG.OtherHalf(nil, nil, nil, b.name) and 9000 or of and (of[b.name] and 1000 + (tonumber(of[b.name].n) or 0) * 10 or 5000) or 1000) + k / 1000
   end
   table.sort(list, function(a, b) return at[a] < at[b] end)
   local dead, nxt = 0, nil
   for _, b in ipairs(list) do
-    if DG.IsDead(b.name) then dead = dead + 1 elseif not nxt and (not of or of[b.name]) then nxt = b end
+    if DG.IsDead(b.name) then dead = dead + 1 elseif not nxt and (not of or of[b.name]) and not DG.OtherHalf(nil, nil, nil, b.name) then nxt = b end
   end
   return list, dead, nxt
 end
@@ -992,6 +993,8 @@ local function signFor(V, q, s, px, py, size, p, count)
   local b = sign(V, px, py, size)
   setSign(b, s.kind, size, { n = q.ordered and s.k or nil, sel = sel or on, new = q.new, later = s.later })
   if b.SetFrameLevel and V.canvas.GetFrameLevel then b:SetFrameLevel((V.canvas:GetFrameLevel() or 1) + (sel and 9 or 7)) end
+  -- (a quest of the half you aren't doing stands back)
+  if b.SetAlpha and not (sel or on) and DG.OtherHalf(p.x, p.y, p.key) then b:SetAlpha(0.35) end
   b.quest = { qid = q.qid, step = s, e = { obj = s.obj, pt = p, key = p.key } }
   claim(V, px, py, size + 4, size + 4)
   b.onEnter = function(self) DM.QuestTip(self, q, s, count, on) end
@@ -1031,11 +1034,15 @@ local function bossMarker(V, b, px, py, room)
     btn.icon:SetVertexColor(1, 1, 1, 0.9)
   end
   btn.boss = b
+  -- (in the half you aren't doing: he stands back)
+  local other = not dead and not sel and DG.OtherHalf(b.x, b.y, b.key, not b.rare and b.name or nil)
+  if btn.SetAlpha then btn:SetAlpha(other and 0.35 or 1) end
   if not b.rare and btn.SetFrameLevel and V.canvas.GetFrameLevel then btn:SetFrameLevel((V.canvas:GetFrameLevel() or 1) + (dead and 5 or (sel or nxt) and 7 or 6)) end
   claim(V, px, py, size + 4, size + 4)
   btn.onEnter = function(self)
     local l = { { b.name }, { kindOf(b, dead), 0.8, 0.8, 0.8 } }
     if st and not dead then l[#l + 1] = { nxt and "The next stop of your run" or ("Stop " .. st.n .. " of your run"), COL.stop[1], COL.stop[2], COL.stop[3] } end
+    if other then l[#l + 1] = { "In the part you aren't doing", 0.8, 0.8, 0.8 } end
     if room then l[#l + 1] = { "Appears somewhere in " .. room, 0.8, 0.8, 0.8 } end
     if (b.spots or 1) > 1 then l[#l + 1] = { "One of " .. b.spots .. " places it can be", 0.8, 0.8, 0.8 } end
     local loot = DG.Loot and DG.Loot(b.id) or {}
@@ -1379,7 +1386,7 @@ local function drawStrip(V, S)
       if d then h.icon:SetVertexColor(0.24, 0.23, 0.22, 1); h.tick:Show(); h.tick:SetSize(head * 0.55, head * 0.55); h.sign:SetText("")
       else h.icon:SetVertexColor(COL.boss[1], COL.boss[2], COL.boss[3], 1) end
     end
-    local off = V.run and not d and not V.run[b.name]
+    local off = not d and (V.run and not V.run[b.name] or DG.OtherHalf(nil, nil, nil, b.name))
     h:SetAlpha(off and 0.5 or 1)
     local c = cur == b and { 1, 0.92, 0.47 } or d and { 0.35, 0.32, 0.28 } or (V.run and nxt == b) and { 0.94, 0.71, 0.27 } or { 0.72, 0.6, 0.42 }
     h.rim:SetVertexColor(c[1], c[2], c[3], 1)

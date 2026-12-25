@@ -824,6 +824,12 @@ local function newDeath(key, how)
 end
 local function sure(list, r, why, key, slack)
   learn(key)
+  -- (you've said which half of the place you're doing: one of those there, when there are any)
+  if list and #list > 1 and DG.Part and DG.Part() then
+    local here = {}
+    for _, q in ipairs(list) do if not DG.OtherHalf(q.x, q.y, q.key) then here[#here + 1] = q end end
+    if #here > 0 and #here < #list then list = here end
+  end
   -- (one of its kind in the whole place - a boss, a named NPC: you're there, wherever you were taken to be)
   if list and #list == 1 then remember(list, r, slack); note(why); return DG.SetAnchor(list[1].x, list[1].y, nil, r, why) end
   local x, y, spread, c = fit(list, r, slack)
@@ -1927,6 +1933,66 @@ function DG.Stops()
   run.inst = run.inst or S.inst
   return run.inst == S.inst and run.list or nil
 end
+-- ------------------------------------------------------------------ which half of the place (R-16, Questicus V2)
+-- (user 2026-12-24: "When entering black rock spire the route planner needs to prompt the user if they are doing lower or upper as there is no
+-- way to tell, based on response ever arrow also needs to be told") DG.SetPart(source, { inst = 229, key = "Lower", title, bosses = { names } })
+-- or nil = not known. Kept by instance: it can come before the dungeon is known here. What's in the other half doesn't lead, stands back on the
+-- map and in the list, and isn't where you're taken to be.
+local part = nil
+-- (on the flat map these are nearer to a boss of the other half)
+local OWN = { [229] = { c10257 = "Lower", o175334 = "Lower", c10299 = "Lower", c10799 = "Lower", c15560 = "Lower" } }
+function DG.SetPart(source, p)
+  source = tostring(source or "?")
+  if type(p) ~= "table" or type(plain(p.inst)) ~= "number" then
+    if part and part.source == source then part = nil end
+  else
+    local set = {}
+    for _, b in ipairs(type(p.bosses) == "table" and p.bosses or {}) do if type(plain(b)) == "string" then set[b] = true end end
+    part = next(set) and { source = source, inst = p.inst, key = plain(p.key), title = plain(p.title), bosses = set, seen = {} } or nil
+  end
+  if S and DG.LeadSoon then DG.LeadSoon() end
+  return true
+end
+function DG.Part() return S and part and part.inst == S.inst and part or nil end
+-- is it asking you right now which half you're doing? (then nothing in here leads by itself)
+function DG.PartAsked()
+  local RG = rawget(_G, "Questicus") and Questicus.RunGuide
+  if not (S and not DG.Part() and type(RG) == "table" and type(RG.Asking) == "function") then return false end
+  local okO, on = true, true
+  if type(RG.On) == "function" then okO, on = pcall(RG.On) end
+  if not (okO and on) then return false end
+  local ok, v = pcall(RG.Asking)
+  return ok and v == true
+end
+-- a boss (name), a creature / object at a spot: in the half you aren't doing? (false while no half is known, or it isn't clear)
+function DG.OtherHalf(x, y, key, name)
+  local p = DG.Part()
+  if not p then return false end
+  if name and p.bosses[name] then return false end
+  local all = DG.Bosses()
+  -- (names that fit nobody in here: as if nothing had been said)
+  if p.fits == nil then p.fits = false; for _, b in ipairs(all) do if p.bosses[b.name] then p.fits = true break end end end
+  if not p.fits then return false end
+  if name then for _, b in ipairs(all) do if b.name == name then return true end end end
+  local own = OWN[p.inst] and key and OWN[p.inst][key]
+  if own then return own ~= p.key end
+  if type(x) ~= "number" or type(y) ~= "number" then return false end
+  local id = math.floor(x) .. ":" .. math.floor(y)
+  if p.seen[id] ~= nil then return p.seen[id] end
+  local z = spawnZ(x, y)
+  local mine, theirs = math.huge, math.huge
+  for _, b in ipairs(all) do
+    if b.x then
+      b.z = b.z or spawnZ(b.x, b.y)
+      -- (the halves lie over each other: a floor apart is a long way)
+      local d = math.sqrt((b.x - x) ^ 2 + (b.y - y) ^ 2 + (z and b.z and ((b.z - z) * 3) ^ 2 or 0))
+      if p.bosses[b.name] then mine = math.min(mine, d) else theirs = math.min(theirs, d) end
+    end
+  end
+  local other = theirs + 20 < mine
+  p.seen[id] = other
+  return other
+end
 -- the quest's own page in the quest log
 function DG.OpenQuest(qid)
   qid = tonumber(qid)
@@ -2194,7 +2260,14 @@ local function leadQuests()
   if okD and plain(dead) then return dropQuest() end
   local other = I.BestTargetExcept and I:BestTargetExcept(QSRC)
   if other and ((other.pt and other.pt.i == S.inst) or I:TargetPriority(other) >= 60) then return dropQuest() end
+  -- (Questicus is asking which half you're doing: nothing leads until you've said)
+  if DG.PartAsked() then return dropQuest() end
   local spots = DG.QuestSpots()
+  if DG.Part() then
+    local here = {}
+    for _, s in ipairs(spots) do if not DG.OtherHalf(s.e.pt.x, s.e.pt.y, s.e.key) then here[#here + 1] = s end end
+    spots = here
+  end
   if #spots == 0 then return dropQuest() end
   -- (the one being led to stays while it's open)
   local pick

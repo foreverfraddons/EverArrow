@@ -52,7 +52,7 @@ function TK:Path(here)
 end
 
 -- ------------------------------------------------------------------ the game's waypoint pin (Waypoint.lua)
-local function pin(pt, label, area) return I.Waypoint:Pin(pt, label, area) end
+local function pin(pt, label, area, tight) return I.Waypoint:Pin(pt, label, area, tight) end
 local function unpin() I.Waypoint:Clear() end
 
 -- ------------------------------------------------------------------ the arrow
@@ -553,6 +553,88 @@ function TK.Frame()
   return arrow
 end
 
+-- ------------------------------------------------------------------ what you're sent for: its sign
+-- (user 2026-12-24: "the pin in routes should change based on what we are being routed to, kills, loot, objects, quests, etc etc and if there is
+-- already an icon there just route to that icon, I don't like that yellow pin you add all the time for everything, that pin should only be used
+-- for going to a location") The dungeon map's own signs.
+-- TK.Mark() -> the sign's picture (nil: a place - the pin), true when another addon has its own icon there (nothing of ours is drawn)
+local SIGN = { kill = "dq_kill", prep = "dq_kill", loot = "dq_bag", use = "dq_use", talk = "dq_talk", accept = "dq_take", turnin = "dq_give" }
+local GAMES = { buy = "Interface\\GossipFrame\\VendorGossipIcon", fp = "Interface\\GossipFrame\\TaxiGossipIcon", fly = "Interface\\GossipFrame\\TaxiGossipIcon",
+  corpse = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull" }
+local PLACES = { pin = true, way = true, tomtom = true }        -- (your own pin, a pasted /way: always a place)
+local function signOf(what) return SIGN[what] and (I.MEDIA .. SIGN[what]) or GAMES[what] end
+local function flag(fn, qid)
+  local f = C_QuestLog and C_QuestLog[fn]
+  local ok, v = pcall(f, qid)
+  return ok and v ~= nil and not I.Secret(v) and v == true
+end
+function TK.Mark()
+  local t = I.GetTarget and I:GetTarget()
+  if not (aim and t) then return nil end
+  local d = type(t.data) == "table" and t.data or nil
+  local hide = d and d.pinned == true or false
+  if t.source == "corpse" or (t.source == "Questicus" and tonumber(t.priority) == 95) then return GAMES.corpse, hide end
+  if PLACES[t.source] or tostring(t.source):find("/way", 1, true) then return nil, hide end
+  local what = type(t.what) == "string" and t.what or d and type(d.what) == "string" and d.what or d and type(d.type) == "string" and d.type or nil
+  if what and signOf(what) then return signOf(what), hide end
+  -- (explore, a boat, a hearth ...: a place)
+  if what and what ~= "complete" then return nil, hide end
+  if t.source == "quest" and type(t.data) == "number" then
+    if flag("ReadyForTurnIn", t.data) or flag("IsComplete", t.data) then return signOf("turnin"), hide end
+  end
+  if type(t.icon) == "number" or type(t.icon) == "string" and t.icon ~= "" then return t.icon, hide end
+  local key = type(t.key) == "string" and t.key or type(t.mob) == "string" and t.mob or aim.key
+  local kind = type(key) == "string" and key:match("^([co])%d+$")
+  if kind == "o" then return signOf("use"), hide end
+  if kind == "c" then
+    local f, me = D:Faction(tonumber(key:sub(2))), I.player and I.player.faction
+    if t.npcName or type(f) == "string" and f == me then return signOf("talk"), hide end
+    -- ("AH" is a neutral trader as well as a neutral boar: neither the bubble nor the sword)
+    return f == "AH" and (I.MEDIA .. "dq_find") or signOf("kill"), hide
+  end
+  if t.npcName then return signOf("talk"), hide end
+  if what == "complete" then return signOf("kill"), hide end
+  -- (a spot the game gives for a quest)
+  if t.source == "quest" then return I.MEDIA .. "dq_find", hide end
+  return nil, hide
+end
+-- led to a flight master, a dock ... on the way there first: that's a place
+function TK.OnTheWay() return aim ~= nil and goal ~= nil and goal ~= aim.pt end
+-- a sign: the picture on a dark disc with a gold rim, as large as the game's own pin
+local function newMark(parent)
+  local f = CreateFrame("Frame", nil, parent)
+  f.rim = f:CreateTexture(nil, "ARTWORK", nil, 1); f.rim:SetTexture(I.MEDIA .. "disc"); f.rim:SetAllPoints()
+  f.rim:SetVertexColor(T.c.gold[1], T.c.gold[2], T.c.gold[3], 1)
+  f.disc = f:CreateTexture(nil, "ARTWORK", nil, 2); f.disc:SetTexture(I.MEDIA .. "disc"); f.disc:SetVertexColor(0.09, 0.07, 0.05, 1)
+  f.disc:SetPoint("CENTER")
+  f.tex = f:CreateTexture(nil, "ARTWORK", nil, 3); f.tex:SetPoint("CENTER")
+  if f.CreateMaskTexture and f.tex.AddMaskTexture then
+    f.mask = f:CreateMaskTexture()
+    f.mask:SetTexture(I.MEDIA .. "disc", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    f.mask:SetAllPoints(f.disc)
+    f.tex:AddMaskTexture(f.mask)
+  end
+  f:Hide()
+  return f
+end
+local function setMark(f, art, size)
+  if f.size ~= size then
+    f.size = size
+    f:SetSize(size, size)
+    f.disc:SetSize(size * 0.88, size * 0.88)
+    f.art = nil
+  end
+  if f.art ~= art then
+    f.art = art
+    f.tex:SetTexture(art)
+    -- (an item's or spell's picture is a square with an edge of its own: it fills the disc)
+    local square = type(art) == "number" or art:lower():find("interface\\icons\\", 1, true) ~= nil
+    f.tex:SetSize(size * (square and 0.88 or 0.74), size * (square and 0.88 or 0.74))
+    if square then f.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92) else f.tex:SetTexCoord(0, 1, 0, 1) end
+  end
+end
+TK.NewMark, TK.SetMark = newMark, setMark
+
 -- ------------------------------------------------------------------ the world map: pin and line
 local wm = { lines = {} }
 local function canvasOf()
@@ -617,6 +699,8 @@ function TK:RefreshMap()
   for _, l in ipairs(wm.lines) do l.bg:Hide(); l.fg:Hide() end
   if wm.aim then wm.aim:Hide() end
   if wm.goal then wm.goal:Hide() end
+  if wm.sign then wm.sign:Hide() end
+  I.Waypoint:Uncover()
   if not aim then return end
   local mapID = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
   if not mapID then return end
@@ -654,11 +738,23 @@ function TK:RefreshMap()
       px, py = x, y
     end
   end
+  local art, hide = TK.Mark()
+  local function sign(px, py)
+    wm.sign = wm.sign or newMark(wm.frame)
+    setMark(wm.sign, art, 24)
+    wm.sign:SetScale(1 / scale)
+    wm.sign:ClearAllPoints()
+    wm.sign:SetPoint("CENTER", canvas, "TOPLEFT", px * cw * scale, -py * ch * scale)
+    wm.sign:Show()
+  end
+  local far = TK.OnTheWay()
   local x, y = mapXY(aim.pt, mapID)
-  if x then wmPin("aim", canvas, x, y, cw, ch, size, T.c.gold) end
-  if goal and goal ~= aim.pt then
+  if x and (far or not (art or hide)) then wmPin("aim", canvas, x, y, cw, ch, size, T.c.gold)
+  elseif x and not hide then sign(x, y) end
+  if far then
     local gx, gy = mapXY(goal, mapID)
-    if gx then wmPin("goal", canvas, gx, gy, cw, ch, size * 0.8, T.c.teal) end
+    if gx and not (art or hide) then wmPin("goal", canvas, gx, gy, cw, ch, size * 0.8, T.c.teal)
+    elseif gx and not hide then sign(gx, gy) end
   end
 end
 local mapHooked
@@ -703,7 +799,8 @@ local function updateMinimap(here)
   if not Minimap then return end
   for _, l in ipairs(mm.lines) do l.bg:Hide(); l.fg:Hide() end
   if mm.dot then mm.dot:Hide() end
-  if not (aim and here and here.i == aim.pt.i and I.db.line) or I.OnTaxi() or not Minimap:IsVisible() then return end
+  if mm.sign then mm.sign:Hide() end
+  if not (aim and here and here.i == aim.pt.i) or I.OnTaxi() or not Minimap:IsVisible() then return end
   if not mm.frame then
     mm.frame = CreateFrame("Frame", nil, Minimap)
     mm.frame:SetAllPoints(Minimap)
@@ -722,7 +819,7 @@ local function updateMinimap(here)
   -- world yards -> minimap pixels from its centre (east is minus world y)
   local function px(p)
     local ex, ny = -(p.y - here.y) * k, (p.x - here.x) * k
-    if rot then ex, ny = ex * cs - ny * sn, ex * sn + ny * cs end
+    if rot then ex, ny = ex * cs + ny * sn, ny * cs - ex * sn end      -- (turned by MINUS your facing: what you face is at the top)
     return ex, ny
   end
   local lx, ly = 0, 0
@@ -730,7 +827,8 @@ local function updateMinimap(here)
   -- (a lift on the way: the line ends at it, with the pin there - the way on is on the other level, and drawn
   -- over this one it ran back past you and on through the walls; user: "look at the line")
   local stopAt
-  local way = TK:Path(here)
+  local lined = I.db.line
+  local way = lined and TK:Path(here) or nil
   if way and way.pending then way = nil end            -- (no line till the way is found)
   for _, p in ipairs(way or {}) do
     local x, y = px(p)
@@ -752,7 +850,24 @@ local function updateMinimap(here)
     if p.lift then stopAt = p break end
     if n >= 12 then break end
   end
-  local tx, ty = px(stopAt or aim.pt)
+  -- (its sign instead of the pin, unless it's a place - or none, when the addon that sent you has one there. The game draws its own pin on the
+  -- minimap, which no addon can hide: the sign stands on it)
+  local art, hide = nil, nil
+  if not stopAt and not TK.OnTheWay() then art, hide = TK.Mark() end
+  if hide or not (art or lined) then return end
+  local at = art and I.Waypoint:At()
+  if at and not (at.i == aim.pt.i and D.Dist(at, aim.pt) <= 45) then at = nil end
+  local tx, ty = px(stopAt or at or aim.pt)
+  if art then
+    if tx * tx + ty * ty < half * half then
+      mm.sign = mm.sign or newMark(mm.frame)
+      setMark(mm.sign, art, 20)
+      mm.sign:ClearAllPoints()
+      mm.sign:SetPoint("CENTER", Minimap, "CENTER", tx, ty)
+      mm.sign:Show()
+    end
+    return
+  end
   if tx * tx + ty * ty < half * half then
     mm.dot:ClearAllPoints()
     mm.dot:SetPoint("BOTTOM", Minimap, "CENTER", tx, ty)
@@ -964,7 +1079,7 @@ I:On("NAME_PLATE_UNIT_REMOVED", function(unit)
   if plate and lights[plate] then lights[plate]:Hide() end
   if plate then showPlate(plate) end
 end)
-I:On("IN_TARGET_INFO", function() if arrow and aim then pcall(updateArrow, D:PlayerPos()) end end)
+I:On("IN_TARGET_INFO", function() if arrow and aim then pcall(updateArrow, D:PlayerPos()) end; I.Throttle("wmsign", 0.1, function() TK:RefreshMap() end) end)
 I:On("PLAYER_REGEN_ENABLED", function() if wantPlates ~= nil and wantPlates ~= (platesOn or false) then setPlates(wantPlates) end end)
 -- (left on by a crash or a log out while close to a target: put back)
 I:On("IN_READY", function() if I.db.cvarPrev then platesOn = true; setPlates(false) end end)
@@ -1166,7 +1281,7 @@ function TK:Aim(a, tripEnd)
     hookMap()
     -- (keeppin: a short bend on the way - the pin stays on what you're being led to)
     if a.keeppin then
-    elseif a.nopin then unpin() else pin(a.pt, a.label, a.area) end
+    elseif a.nopin then unpin() else pin(a.pt, a.label, a.area, a.tight) end
   end
   if wantPlates then setPlates(false) end
   relight()

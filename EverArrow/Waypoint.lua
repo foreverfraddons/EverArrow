@@ -93,32 +93,68 @@ local MINGAP, AREAGAP = 2, 6
 local pending
 -- (area: the spots of a kill / loot step in a camp - user: "Its mostly during kill based quests. In areas with a
 -- bunch condensed it is going off alot": the pin marks the camp, moving only for a spot 25+ yd off, every 6 s at most)
-local function tooClose(pt, area)
+-- (tight: an icon of the addon that sent you stands on the very spot: the pin stays near enough to be under it)
+local function tooClose(pt, area, tight)
   if not (setAt and setAt.pt and W:IsOurs() and setAt.pt.i == pt.i) then return false end
   local here = D:PlayerPos()
   local far = here and here.i == pt.i and D.Dist(here, pt) or 200
-  local room = math.max(area and 25 or 5, math.min(40, far * 0.2))
+  local room = tight and math.max(5, math.min(40, far * 0.1)) or math.max(area and 25 or 5, math.min(40, far * 0.2))
   return D.Dist(setAt.pt, pt) <= room
 end
 W.TooClose = tooClose
-function W:Pin(pt, label, area)
+function W:Pin(pt, label, area, tight)
   if not pt then return false end
-  want = { pt = pt, label = label, area = area }
+  want = { pt = pt, label = label, area = area, tight = tight }
   W.foreign = nil
-  if tooClose(pt, area) then return true end
+  if tooClose(pt, area, tight) then return true end
   local now = GetTime and GetTime() or 0
-  local gap = area and AREAGAP or MINGAP
+  local gap = tight and 3 or area and AREAGAP or MINGAP
   if setAt and W:IsOurs() and now - (setAt.t or 0) < gap then
     if not pending then
       pending = true
       I.After(gap - (now - (setAt.t or 0)) + 0.05, function()
         pending = nil
-        if want and not W.foreign and not tooClose(want.pt, want.area) then put(want.pt, want.label) end
+        if want and not W.foreign and not tooClose(want.pt, want.area, want.tight) then put(want.pt, want.label) end
       end)
     end
     return true
   end
   return put(pt, label)
+end
+
+-- where EverArrow's pin stands right now (nil: none, or it's yours)
+function W:At() return setAt and setAt.pt and W:IsOurs() and setAt.pt or nil end
+
+-- (R-17, Questicus 2026-12-24; user: "I don't like that yellow pin you add all the time for everything, that pin should only be used for going
+-- to a location") The game's marker in the world only works with its pin set, so the pin stays - but unless it marks a place its picture on the
+-- world map is see-through: Track.lua draws the sign of what you're sent for there.
+-- W:GivesWay() -> true while EverArrow's pin is up and isn't for a place (for other addons that draw the pin themselves).
+function W:GivesWay()
+  if not W:IsOurs() then return false end
+  local TK = I.Track
+  local art, hide = TK.Mark()
+  return (art ~= nil or hide) and not TK.OnTheWay() or false
+end
+local cleared = setmetatable({}, { __mode = "k" })      -- [the map's pin] = true: made see-through by us
+function W:Uncover()
+  local map = WorldMapFrame
+  if not (map and map.EnumeratePinsByTemplate) then return end
+  -- (Questicus does that itself for its own steps: two hands on one pin's alpha would leave it see-through)
+  local t = I.GetTarget and I:GetTarget()
+  local hide = W:GivesWay() and not (t and type(t.data) == "table" and t.data.pinned)
+  -- (a pin of yours is never see-through, whoever made it so: Questicus gives a pin back the alpha it found on it, ours of a moment ago)
+  local yours = not hide and current() ~= nil and (not W:IsOurs() or t and t.source == "pin")
+  pcall(function()
+    for p in map:EnumeratePinsByTemplate("WaypointLocationPinTemplate") do
+      if hide then
+        cleared[p] = true
+        if (p:GetAlpha() or 1) > 0 then p:SetAlpha(0) end
+      elseif cleared[p] or yours and (p:GetAlpha() or 1) < 0.05 then
+        cleared[p] = nil
+        p:SetAlpha(1)
+      end
+    end
+  end)
 end
 
 -- EverArrow is done with it: its own pin goes (yours stays)
@@ -132,6 +168,9 @@ end
 
 -- pins put down some other way while EverArrow is leading you: yours win; EverArrow's comes back after
 I:On("USER_WAYPOINT_UPDATED", function()
+  local function look() if WorldMapFrame and WorldMapFrame:IsShown() then W:Uncover() end end
+  I.After(0, look)
+  I.After(0.6, look)                      -- (after Questicus has looked at it: 0.3 s)
   I.After(0, function()
     if not want then return end
     local m, x, y = current()

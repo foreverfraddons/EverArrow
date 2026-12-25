@@ -243,7 +243,7 @@ end
 local function aimStep()
   local c = cur.c
   local s = cur.route.steps[cur.idx]
-  local a = { label = s.text, final = s.final, nopin = c.nopin, keeppin = c.keeppin, area = c.area }
+  local a = { label = s.text, final = s.final, nopin = c.nopin, keeppin = c.keeppin, area = c.area, tight = c.tight }
   if s.type == "fly" and (I.OnTaxi() or TR.flight) then
     a.pt, a.radius, a.label = s.to, 0, s.node and ("In flight to " .. (s.node.name:match("^(.-),") or s.node.name)) or "In flight"
   elseif s.type == "fly" then
@@ -520,7 +520,7 @@ function I:Go(c, mode)
     I:Print("You're there: |cffe0b04a" .. c.name .. "|r.")
   end
   local key = (c.id and ("c" .. c.id)) or c.key
-  TK:Aim({ pt = c.pt, label = c.name, key = key, final = true, nopin = c.nopin, keeppin = c.keeppin, area = c.area,
+  TK:Aim({ pt = c.pt, label = c.name, key = key, final = true, nopin = c.nopin, keeppin = c.keeppin, area = c.area, tight = c.tight,
     npcName = c.npcName or (c.key and c.key:sub(1, 1) == "c" and c.name) or nil,
     far = (here and here.i ~= c.pt.i) and "on another continent - try Guide me" or nil })
   if mode ~= "guide" and not c.quiet then I:Print("Waypoint: |cffe0b04a" .. c.name .. "|r" .. (D:ZoneName(c.pt) and (" in " .. D:ZoneName(c.pt)) or "") .. ".") end

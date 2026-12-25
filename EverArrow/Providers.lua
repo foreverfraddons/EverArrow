@@ -132,6 +132,8 @@ local function lead(t)
   if not I.ready or not D:Load() then return false end
   local c = { pt = t.pt, name = t.title or "Target", key = t.key, npcName = t.npcName, nopin = t.nopin, keeppin = t.keeppin, stay = t.stay, quiet = t.quiet }
   -- (a guide's step to do objectives - kill / loot - leads to spots in a camp: its pin marks the area)
+  -- (the addon that hands it over has an icon there itself: the game's pin stays close under it)
+  c.tight = type(t.data) == "table" and t.data.pinned == true or nil
   c.area = t.area or (type(t.data) == "table" and t.data.type == "complete") or nil
   local mode = t.mode or I.db.mode or "smart"
   -- (a creature that walks a long route: to the nearer end of it first, then along the whole of it - Patrol.lua)
@@ -221,6 +223,8 @@ end)
 -- ------------------------------------------------------------------ public API
 -- EverArrow:SetTarget{ source, map, x, y | i, wx, wy | pt, title, key = "c123"/"o123", npcName,
 --                      mode = "smart"/"guide"/"waypoint", priority, nopin, icon,
+--                      what = "kill"/"loot"/"use"/"talk"/"buy"/"accept"/"turnin"/"explore" (or data.what): its sign on the maps and in
+--                      the world; the yellow pin is only for a place. data.pinned = true: your addon has an icon there, EverArrow draws none
 --                      stay = true (being there doesn't end it: the caller clears it), quiet = true (no chat line) }
 --                      -> true / false, reason
 function I:SetTarget(t)
@@ -245,6 +249,7 @@ function I:SetTarget(t)
     if t.data ~= nil then old.data = t.data end
     if t.icon ~= nil then old.icon = t.icon end
     if t.npcName ~= nil then old.npcName = t.npcName end
+    if t.what ~= nil then old.what = t.what end
     if old == current then I:Fire("IN_TARGET_INFO", old) end
     return true
   end
@@ -266,7 +271,7 @@ function I:SetTarget(t)
   seq = seq + 1
   targets[source] = { source = source, pt = pt, title = t.title, key = t.key, npcName = t.npcName,
     mode = t.mode, priority = t.priority, nopin = t.nopin, keeppin = t.keeppin, icon = t.icon, data = t.data, seq = seq,
-    stay = t.stay, quiet = t.quiet, mob = t.mob, patrol = patrol }
+    stay = t.stay, quiet = t.quiet, mob = t.mob, patrol = patrol, what = t.what }
   if current and current.source == source then current = nil end
   P:Refresh()
   return true

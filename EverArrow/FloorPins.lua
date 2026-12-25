@@ -155,7 +155,7 @@ local function updateMini()
       for e = 1, (lift and 1 or 2) do
         local wx, wy = n[e * 2 - 1], n[e * 2]
         local ex, ny = -(wy - here.y) * k, (wx - here.x) * k
-        if rot then ex, ny = ex * cs - ny * sn, ex * sn + ny * cs end
+        if rot then ex, ny = ex * cs + ny * sn, ny * cs - ex * sn end      -- (turned by MINUS your facing: what you face is at the top)
         if ex * ex + ny * ny < half * half then
           used = used + 1
           local b = mm.pins[used]
