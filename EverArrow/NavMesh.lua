@@ -345,24 +345,66 @@ function M.OnMesh(inst, x, y)
   return false
 end
 
--- is this height the hidden terrain under a city (Under.lua)? Heights learned while a floor there was still followed say so
-function M.FakeHeight(inst, x, y, z)
-  if not (z and M.HIDDEN and M.HIDDEN[inst]) then return false end
-  local tx, ty = tileOf(inst, x, y)
-  if not tx or not M.HIDDEN[inst][tx .. "_" .. ty] then return false end
-  local t = getTile(inst, tx, ty)
-  if not (t and t.dead) then return false end
-  for k in pairs(t.dead) do
-    if inside(t, k, x, y) and math.abs((M.HeightAt(t, k, x, y) or t.cz[k]) - z) < 3 then
-      -- (a real floor at that height as well: not fake)
-      local BS = t.T / 16
-      for _, k2 in ipairs(t.bucket[floor((t.X1 - x) / BS) * 16 + floor((t.Y1 - y) / BS)] or {}) do
-        if inside(t, k2, x, y) and math.abs((M.HeightAt(t, k2, x, y) or t.cz[k2]) - z) < 3 then return false end
+-- is this height the bare terrain under a city (Under.lua)? Heights learned while a floor there was still followed say so. By its outlines
+-- (R-18, ForeverDB chat 2026-12-25): the walking map from navmesh N-6 on hasn't got that ground any more
+local CELL = 16
+local under = {}                    -- [map] = { [cell] = { corners, ... } }, read the first time it's asked for
+local function underAt(inst, x, y)
+  local u = M.BARE and M.BARE[inst]
+  if not u or x < u[1] or y < u[2] or x > u[3] or y > u[4] then return nil end
+  local g = under[inst]
+  if not g then
+    g = {}
+    under[inst] = g
+    for line in u[5]:gmatch("[^;]+") do
+      local p, a, b, c = {}, 0, 0, 0
+      local x0, x1, y0, y1 = huge, -huge, huge, -huge
+      for dx, dy, dz in line:gmatch("(-?%d+),(-?%d+),(-?%d+)") do
+        a, b, c = a + dx, b + dy, c + dz
+        p[#p + 1], p[#p + 2], p[#p + 3] = a / 10, b / 10, c / 10
+        x0, x1, y0, y1 = math.min(x0, a / 10), math.max(x1, a / 10), math.min(y0, b / 10), math.max(y1, b / 10)
       end
-      return true
+      for cx = floor(x0 / CELL), floor(x1 / CELL) do
+        for cy = floor(y0 / CELL), floor(y1 / CELL) do
+          local id = cx * 4096 + cy
+          g[id] = g[id] or {}
+          table.insert(g[id], p)
+        end
+      end
     end
   end
-  return false
+  return g[floor((x - u[1]) / CELL) * 4096 + floor((y - u[2]) / CELL)], x - u[1], y - u[2]
+end
+-- the height of an outline (convex, corners x, y, z one after the other) at x, y; nil outside it
+local function heightIn(p, x, y)
+  for j = 4, #p - 5, 3 do
+    local ax, ay, bx, by, cx, cy = p[1], p[2], p[j], p[j + 1], p[j + 3], p[j + 4]
+    local det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+    if det ~= 0 then
+      local u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / det
+      local v = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / det
+      if u >= -0.001 and v >= -0.001 and u + v <= 1.001 then return u * p[3] + v * p[j + 2] + (1 - u - v) * p[j + 5] end
+    end
+  end
+end
+function M.FakeHeight(inst, x, y, z)
+  if not z then return false end
+  local list, ux, uy = underAt(inst, x, y)
+  local fake = false
+  for _, p in ipairs(list or {}) do
+    local h = heightIn(p, ux, uy)
+    if h and math.abs(h - z) < 3 then fake = true break end
+  end
+  if not fake then return false end
+  -- (a real floor at that height as well: not fake. Without the map here nobody can tell)
+  local tx, ty = tileOf(inst, x, y)
+  local t = tx and getTile(inst, tx, ty)
+  if not t then return false end
+  local BS = t.T / 16
+  for _, k in ipairs(t.bucket[floor((t.X1 - x) / BS) * 16 + floor((t.Y1 - y) / BS)] or {}) do
+    if inside(t, k, x, y) and math.abs((M.HeightAt(t, k, x, y) or t.cz[k]) - z) < 3 then return false end
+  end
+  return true
 end
 
 -- shortest distance from a spot to a polygon's edges (0 inside)

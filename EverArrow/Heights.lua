@@ -54,7 +54,7 @@ function H.Right(key, i, x, y, z)
   if Mh and Mh.FakeHeight and Mh.FakeHeight(i, x, y, z) then return nil, true end
   return z, false
 end
--- (once: the ones already kept)
+-- (once with each walking map: the ones already kept)
 function H.Clean()
   local n = 0
   for key, list in pairs(store()) do
@@ -71,9 +71,14 @@ I:On("PLAYER_ENTERING_WORLD", function()
   I.After(8, function()
     -- (only with the walking map of the continents loaded already: in a dungeon it isn't, and it is big)
     local nav = _G.ForeverDBNav
-    if I.db.heightsClean == 1 or I.InCombat() or not (D.db and D.db.spwz) or not (type(nav) == "table" and nav[0] and nav[1]) then return end
-    I.db.heightsClean = 1
+    local get = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+    local okV, ver = pcall(function() return get("ForeverDB_Nav", "Version") end)
+    ver = okV and type(ver) == "string" and ver or 1
+    if I.db.heightsClean == ver or I.InCombat() or not (D.db and D.db.spwz) or not (type(nav) == "table" and nav[0] and nav[1]) then return end
+    local first = I.db.heightsClean == nil
+    I.db.heightsClean = ver
     pcall(H.Clean)
+    if not first then return end
     -- (and what was noted about floors by the area's name: made with the hidden terrain among them; made anew as you walk)
     I.db.floorHints, I.db.floorHintsN = nil, nil
   end)
