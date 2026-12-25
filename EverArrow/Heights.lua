@@ -32,6 +32,53 @@ function H.KeyOf(guid)
   if kind == "GameObject" then return "o" .. id end
 end
 
+-- a height kept for `key` that can't be: on the hidden terrain under a city (NavMesh FakeHeight), or not one of the heights it stands at there
+-- (ForeverDB spwz: its spawns within 10 yd, all more than 6 yd off). User 2026-12-24: the auctioneers of Orgrimmar were kept at -3, they
+-- stand at 20: led out of the city's gate to get under it. -> the right height (or nil: not known), true when it was wrong
+function H.Right(key, i, x, y, z)
+  if type(z) ~= "number" then return z, false end
+  local near, nd
+  for _, s in ipairs(D.db and D.db.spwz and D.db.spwz[key] or {}) do
+    if s[1] == i then
+      for j = 2, #s - 2, 3 do
+        if (s[j] - x) ^ 2 + (s[j + 1] - y) ^ 2 <= 100 then
+          local d = math.abs(s[j + 2] - z)
+          if not nd or d < nd then near, nd = s[j + 2], d end
+        end
+      end
+    end
+  end
+  if nd and nd <= 6 then return z, false end
+  if near then return near, true end
+  local Mh = I.Mesh
+  if Mh and Mh.FakeHeight and Mh.FakeHeight(i, x, y, z) then return nil, true end
+  return z, false
+end
+-- (once: the ones already kept)
+function H.Clean()
+  local n = 0
+  for key, list in pairs(store()) do
+    if type(list) == "table" then
+      for k = #list, 1, -1 do
+        local e = list[k]
+        if type(e) == "table" and type(e.x) == "number" and type(e.y) == "number" and select(2, H.Right(key, e.i, e.x, e.y, e.z)) then table.remove(list, k); n = n + 1 end
+      end
+    end
+  end
+  return n
+end
+I:On("PLAYER_ENTERING_WORLD", function()
+  I.After(8, function()
+    -- (only with the walking map of the continents loaded already: in a dungeon it isn't, and it is big)
+    local nav = _G.ForeverDBNav
+    if I.db.heightsClean == 1 or I.InCombat() or not (D.db and D.db.spwz) or not (type(nav) == "table" and nav[0] and nav[1]) then return end
+    I.db.heightsClean = 1
+    pcall(H.Clean)
+    -- (and what was noted about floors by the area's name: made with the hidden terrain among them; made anew as you walk)
+    I.db.floorHints, I.db.floorHintsN = nil, nil
+  end)
+end)
+
 local recent = {}                       -- key -> time: the same thing again within a few seconds is one record
 -- record where you stand now as where `key` is reached from. -> true, or false and why not
 function H.Record(key, why)
@@ -50,6 +97,12 @@ function H.Record(key, why)
   if not z then return false, "height not known here (" .. tostring(src) .. ")" end
   -- (only standing on a floor: in the air - falling, a jump - or on a moving lift car it isn't the spot's height)
   if src ~= "floor" then return false, "not on a floor (" .. tostring(src) .. ")" end
+  -- (not where it stands: the floor you're followed on is the wrong one. Not kept, and you're put on the right one)
+  local right, wrong = H.Right(key, here.i, here.x, here.y, z)
+  if wrong then
+    if right and N.PutOnFloor then N.PutOnFloor(here, right) end
+    return false, "the wrong floor"
+  end
   recent[key] = t
   local m = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
   local sub = GetSubZoneText and GetSubZoneText() or nil
@@ -95,8 +148,9 @@ end
 function H.At(key, pt, r)
   if not key or not pt then return nil end
   local z, e = H.AtIn(store()[key], pt, r)
-  if z then return z, e end
-  return H.AtIn(shipped(key), pt, r)
+  if not z then z, e = H.AtIn(shipped(key), pt, r) end
+  if not z then return nil end
+  return (H.Right(key, pt.i, pt.x, pt.y, z)), e
 end
 function H.AtIn(list, pt, r)
   if type(list) ~= "table" or not pt then return nil end

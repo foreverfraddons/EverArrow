@@ -56,6 +56,7 @@ local function tileKey(tx, ty) return tx * 64 + ty end
 -- (a search in the background passes its tick: unpacking a big tile takes tens of ms, so it pauses
 -- inside that too)
 local liveTick
+function M.PolyKey(x, y, z) return floor(x * 2 + 0.5) .. "," .. floor(y * 2 + 0.5) .. "," .. floor(z * 2 + 0.5) end
 local function decode(inst, tx, ty)
   local d = data(inst)
   local s = d and d.tiles[tx .. "_" .. ty]
@@ -127,7 +128,23 @@ local function decode(inst, tx, ty)
       end
     end
   end
-  return { inst = inst, tx = tx, ty = ty, X1 = X1, Y1 = Y1, T = T, vx = vx, vy = vy, vz = vz, pa = pa, ps = ps, pn = pn,
+  -- the bare terrain under a city (Under.lua): in the game's files, but nobody can stand there. Out of the buckets, joined to nothing
+  local dead
+  local hid = M.HIDDEN and M.HIDDEN[inst] and M.HIDDEN[inst][tx .. "_" .. ty]
+  if hid then
+    dead = {}
+    for k = 1, np do
+      if liveTick and k % 300 == 0 then liveTick() end
+      if hid[M.PolyKey(cx[k], cy[k], cz[k])] then dead[k] = true end
+    end
+    for k = 1, np do for j = ps[k], ps[k] + pn[k] - 1 do if dead[k] or dead[ne[j]] then ne[j] = 0 end end end
+    for bk, l in pairs(bucket) do
+      local l2 = {}
+      for _, k in ipairs(l) do if not dead[k] then l2[#l2 + 1] = k end end
+      bucket[bk] = l2
+    end
+  end
+  return { inst = inst, tx = tx, ty = ty, X1 = X1, Y1 = Y1, T = T, dead = dead, vx = vx, vy = vy, vz = vz, pa = pa, ps = ps, pn = pn,
            pi = pi, cx = cx, cy = cy, cz = cz, pr = pr, ne = ne, bucket = bucket, np = np, cross = {} }
 end
 
@@ -328,6 +345,26 @@ function M.OnMesh(inst, x, y)
   return false
 end
 
+-- is this height the hidden terrain under a city (Under.lua)? Heights learned while a floor there was still followed say so
+function M.FakeHeight(inst, x, y, z)
+  if not (z and M.HIDDEN and M.HIDDEN[inst]) then return false end
+  local tx, ty = tileOf(inst, x, y)
+  if not tx or not M.HIDDEN[inst][tx .. "_" .. ty] then return false end
+  local t = getTile(inst, tx, ty)
+  if not (t and t.dead) then return false end
+  for k in pairs(t.dead) do
+    if inside(t, k, x, y) and math.abs((M.HeightAt(t, k, x, y) or t.cz[k]) - z) < 3 then
+      -- (a real floor at that height as well: not fake)
+      local BS = t.T / 16
+      for _, k2 in ipairs(t.bucket[floor((t.X1 - x) / BS) * 16 + floor((t.Y1 - y) / BS)] or {}) do
+        if inside(t, k2, x, y) and math.abs((M.HeightAt(t, k2, x, y) or t.cz[k2]) - z) < 3 then return false end
+      end
+      return true
+    end
+  end
+  return false
+end
+
 -- shortest distance from a spot to a polygon's edges (0 inside)
 local function edgeDist(t, k, x, y)
   if inside(t, k, x, y) then return 0 end
@@ -444,6 +481,7 @@ local function borderLinks(t, k)
   if c then return c end
   c = {}
   t.cross[k] = c
+  if t.dead and t.dead[k] then return c end
   local n, s0 = t.pn[k], t.ps[k]
   local T = t.T
   for j = 0, n - 1 do
@@ -466,6 +504,7 @@ local function borderLinks(t, k)
         local za = (t.vz[a] + t.vz[b]) / 2
         for k2 = 1, u.np do
           local n2, s2 = u.pn[k2], u.ps[k2]
+          if u.dead and u.dead[k2] then n2 = 0 end
           for j2 = 0, n2 - 1 do
             local a2, b2 = u.pi[s2 + j2], u.pi[s2 + ((j2 + 1) % n2)]
             local on

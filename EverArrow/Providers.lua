@@ -67,6 +67,13 @@ local function pointOf(t)
     -- (else its spawn's own height - ForeverDB spwz: the trainer upstairs in Brill's inn is at 41, the bar under
     -- it at 34 - so the pin, the way and "you're there" all go by the right floor; user 2026-12-14)
     if p.z == nil and t.z == nil and t.key and I.Mesh and I.Mesh.SpawnZ then p.z = I.Mesh.SpawnZ(p.i, p.x, p.y) end
+    -- (a height that can't be: under a city, or not where this one stands - Heights.lua)
+    if t.key and I.Heights then
+      local z, wrong = I.Heights.Right(t.key, p.i, p.x, p.y, p.z)
+      if wrong then p.z = z end
+      local fz, wrongF = I.Heights.Right(t.key, p.i, p.x, p.y, p.fz)
+      if wrongF then p.fz = fz end
+    end
     if p.fz == nil then p.fz = tonumber(p.z or t.z) or hintOf(p.m) end
     return p
   end

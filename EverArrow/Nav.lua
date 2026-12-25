@@ -1677,6 +1677,23 @@ local function followFloor(here, ticker)
   return fol
 end
 N.Follow = followFloor
+-- the floor you're on, told by something that knows: the floor under you nearest height z (within 6 yd)
+function N.PutOnFloor(here, z)
+  local Mh = Q.Mesh
+  if not (Mh and Mh.Candidates and Mh.Has and Mh.Has(here.i)) or airborne() then return false end
+  local best, bd
+  for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2) or {}) do
+    local d = math.abs((Mh.HeightAt(c[2], c[3], here.x, here.y) or c[2].cz[c[3]]) - z)
+    if d <= 6 and (not bd or d < bd) then best, bd = c, d end
+  end
+  if not best then return false end
+  local now = GetTime and GetTime() or 0
+  local set = { { best[1], best[2], best[3] } }
+  local sz = surf(set, here.x, here.y, nil)
+  local h = sz or setZ(set)
+  fol = { i = here.i, x = here.x, y = here.y, set = set, z = h, sz = sz, lastZ = h, lost = 0, t = now, seen = now, zx = here.x, zy = here.y }
+  return true
+end
 -- your height on the walking map's surface where you stand (the polygon you're followed on, its own slope - not its
 -- middle) - nil while not known
 function N.SurfaceZ(f, x, y)
