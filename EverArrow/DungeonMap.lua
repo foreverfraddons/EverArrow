@@ -2197,7 +2197,7 @@ local function buildWorld()
   back:SetPoint("TOP", host, "TOP", 0, -8)   -- (the corners have the game's and other addons' buttons)
   if back.SetFrameLevel then back:SetFrameLevel(f:GetFrameLevel()) end
   away:SetScript("OnClick", function() V.away = true; f:Hide(); back:Show() end)
-  back:SetScript("OnClick", function() V.away = nil; back:Hide(); f:Show(); draw(V) end)
+  back:SetScript("OnClick", function() V.away = nil; back:Hide(); f:Show(); draw(V); DM.Fresh() end)
   back:Hide()
   V.away_btn, V.back = away, back
   DM.Layout(V)
@@ -2243,13 +2243,64 @@ function DM.SyncWorld()
   end
 end
 local hooked
+-- browsing to another map is yours alone: a click on the map's window (its bar, the quest log, a menu of it) or its search box just before the
+-- map changes. Questicus Maps changes the zone under its view by itself a moment after the map opens, and in a dungeon nothing holds it on a
+-- place: taken for browsing, only the "Dungeon map" button was left (user 2026-12-24: "If I'm in a dungeon and press M it should
+-- automatically show me that.")
+local tapAt, tapFor = nil, 0
+local function tapped(sec) tapAt, tapFor = GetTime(), sec end
+local function partOf(f, top)
+  for _ = 1, 40 do
+    if type(f) ~= "table" then return false end
+    if f == top then return true end
+    if f.IsForbidden and f:IsForbidden() then return false end
+    f = f.GetParent and f:GetParent()
+  end
+  return false
+end
+local downAt, openAt, turnedAt                             -- (the last click anywhere; when the map opened)
+local function onTap()
+  downAt = GetTime()
+  if turnedAt == downAt and views.world and views.world.frame:IsShown() then turnedAt = nil; views.world.away = true; pcall(DM.SyncWorld) return end
+  local V = views.world
+  if not (V and V.frame:IsShown() and WorldMapFrame:IsShown()) then return end
+  local f
+  if GetMouseFoci then local l = GetMouseFoci(); f = type(l) == "table" and l[1] or nil elseif GetMouseFocus then f = GetMouseFocus() end
+  if type(f) ~= "table" or f == WorldFrame then return end
+  if partOf(f, V.frame) then tapAt = nil return end                -- (on the dungeon's map: nothing of the world's)
+  local st = not (f.IsForbidden and f:IsForbidden()) and f.GetFrameStrata and f:GetFrameStrata() or ""
+  -- (its own window, or a menu; anything else, a quest tracker's line, changes the map at once or not at all)
+  tapped((partOf(f, WorldMapFrame) or st == "FULLSCREEN_DIALOG" or st == "TOOLTIP") and 1.5 or 0.15)
+end
+for _, e in ipairs({ "GLOBAL_MOUSE_DOWN", "GLOBAL_MOUSE_UP" }) do I:On(e, function() pcall(onTap) end) end
+local function mapNow()
+  local okM, m = pcall(WorldMapFrame.GetMapID, WorldMapFrame)
+  return okM and m or nil
+end
+-- (just opened, or brought back: nothing browsed yet)
+function DM.Fresh()
+  tapAt, openAt, turnedAt = nil, nil, nil
+  if views.world and WorldMapFrame then views.world.openMap = mapNow() end
+end
+-- (4 a second) typing in the map's search box; and inside with the map open and nothing over it, whatever the reason: ours comes
+function DM.KeepWorld()
+  if not (hooked and WorldMapFrame and WorldMapFrame:IsShown()) then return end
+  local V = views.world
+  if V and V.frame:IsShown() then
+    local box = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+    if box and partOf(box, WorldMapFrame) and not partOf(box, V.frame) then tapped(1.5) end
+  elseif DG.State() and worldOn() and not (V and V.away) then
+    DM.SyncWorld()
+    DM.Fresh()
+  end
+end
 local function hookWorld()
   if hooked or not WorldMapFrame then return end
   hooked = true
   WorldMapFrame:HookScript("OnShow", function()
-    local okM, m = pcall(WorldMapFrame.GetMapID, WorldMapFrame)
-    if views.world then views.world.openMap = okM and m or nil end
     pcall(DM.SyncWorld)
+    DM.Fresh()
+    openAt = GetTime()
   end)
   WorldMapFrame:HookScript("OnHide", function() pcall(DM.SyncWorld) end)
   -- (browsing to another map: the game's own map for it; "Dungeon map" brings this back)
@@ -2257,9 +2308,15 @@ local function hookWorld()
     hooksecurefunc(WorldMapFrame, "OnMapChanged", function()
       local V = views.world
       if not (V and V.frame:IsShown()) then return end
-      local okM, m = pcall(WorldMapFrame.GetMapID, WorldMapFrame)
-      m = okM and m or nil
-      if V.openMap ~= nil and m ~= nil and m ~= V.openMap then V.away = true; pcall(DM.SyncWorld) end
+      local m = mapNow()
+      if m == nil or m == V.openMap then return end
+      local was = V.openMap
+      V.openMap = m
+      local t = GetTime()
+      -- (a quest's "show on map" with the map closed: opened and turned to its zone at one go, by a click. M has no click)
+      local asked = openAt == t and downAt == t
+      if openAt == t then turnedAt = t end
+      if asked or was ~= nil and tapAt and t - tapAt <= tapFor then V.away = true; pcall(DM.SyncWorld) end
     end)
   end
 end
@@ -2411,6 +2468,7 @@ function DM.Show()
       if ToggleWorldMap then pcall(ToggleWorldMap) elseif ShowUIPanel then pcall(ShowUIPanel, WorldMapFrame) else WorldMapFrame:Show() end
     end
     DM.SyncWorld()
+    DM.Fresh()
     return
   end
   V = buildWindow()
@@ -2487,6 +2545,8 @@ ticker:SetScript("OnUpdate", function(_, el)
     return
   end
   pcall(DM.SyncMini)
+  if not hooked then hookWorld() end
+  pcall(DM.KeepWorld)
   for kind, V in pairs(views) do
     if kind ~= "mini" then pcall(draw, V) end
   end
