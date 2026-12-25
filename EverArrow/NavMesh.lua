@@ -765,18 +765,21 @@ end
 -- the height of a spawn at a spot (ForeverDB spwz, since .158: the server databases' spawns with their height,
 -- for everything with 30 spawns or fewer - quest givers, vendors, trainers, quest objects), so a target upstairs
 -- gets the upper floor and not the street under it; nil = no spawn within 2 yd
-local spz
+local spz, spc                       -- (spc: those of creatures alone)
 function M.SpawnZ(inst, x, y)
   local db = _G.ForeverDB
   local src = db and db.spwz
   if not src or not inst or not x then return nil end
   if not spz then
-    spz = {}
-    for _, list in pairs(src) do
+    spz, spc = {}, {}
+    for key, list in pairs(src) do
+      local alive = byte(key) == 99            -- "c..."
       for _, s in ipairs(list) do
         local m = s[1]
         for j = 2, #s - 2, 3 do
-          spz[m * 1e10 + (floor(s[j]) + 30000) * 1e5 + floor(s[j + 1]) + 30000] = s[j + 2]
+          local at = m * 1e10 + (floor(s[j]) + 30000) * 1e5 + floor(s[j + 1]) + 30000
+          spz[at] = s[j + 2]
+          if alive then spc[at] = s[j + 2] end
         end
       end
     end
@@ -790,6 +793,43 @@ function M.SpawnZ(inst, x, y)
     end
   end
   return best
+end
+
+-- the spawn's height for a target: for somebody named (who) only his own - another's within 2 yd may stand on another floor (Tanis Alderwood
+-- in the Undercity got the festival's fire eater's, up in the ruins) - and none up on the ground for a place down under it (fz)
+function M.TargetSpawnZ(pt, who)
+  who = who or pt.who
+  local src = _G.ForeverDB and _G.ForeverDB.spwz
+  local z
+  if who then
+    local bd = 9
+    for _, s in ipairs(src and src[who] or {}) do
+      if s[1] == pt.i then
+        for j = 2, #s - 2, 3 do
+          local d = (s[j] - pt.x) ^ 2 + (s[j + 1] - pt.y) ^ 2
+          if d <= bd then z, bd = s[j + 2], d end
+        end
+      end
+    end
+  else z = M.SpawnZ(pt.i, pt.x, pt.y) end
+  if z and pt.fz and pt.fz < -20 and z > -20 then return nil end
+  return z
+end
+-- the heights of the creatures within r yd of a spot (whole yards): where people really stand round there (lamps hang on arches)
+function M.SpawnHeights(inst, x, y, r)
+  M.SpawnZ(inst, x, y)
+  local out = {}
+  if not spc then return out end
+  local fx, fy, r2 = floor(x), floor(y), r * r
+  for dx = -r, r do
+    for dy = -r, r do
+      if dx * dx + dy * dy <= r2 then
+        local z = spc[inst * 1e10 + (fx + dx + 30000) * 1e5 + fy + dy + 30000]
+        if z then out[#out + 1] = z end
+      end
+    end
+  end
+  return out
 end
 
 local path
@@ -1235,7 +1275,7 @@ function M.Path(inst, ax, ay, bx, by, opts)
 end
 function pathIn(inst, ax, ay, bx, by, opts)
   local o = opts
-  if opts.bz == nil then
+  if opts.bz == nil and not opts.noSpawn then
     local z = M.SpawnZ(inst, bx, by)
     if z then
       o = {}

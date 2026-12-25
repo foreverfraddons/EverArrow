@@ -54,7 +54,14 @@ local function hintOf(map)
   local M = I.Mesh
   return map and M and M.FloorHint and M.FloorHint(map) or nil
 end
+local pointOf0
 local function pointOf(t)
+  local p = pointOf0(t)
+  -- (who stands there: Floors.lua looks for him floor by floor when his height isn't known)
+  if p then p.who = type(t.key) == "string" and t.key:sub(1, 1) == "c" and t.source ~= "corpse" and not t.patrol and t.key or nil end
+  return p
+end
+function pointOf0(t)
   if type(t) ~= "table" then return nil end
   if type(t.pt) == "table" and t.pt.i and t.pt.x and t.pt.y then
     -- (written into the caller's own point, as always: an addon that routes with it afterwards (EverArrow:Route)
@@ -66,7 +73,7 @@ local function pointOf(t)
     if p.z == nil and t.z == nil and I.Heights and t.key then p.z = I.Heights.At(t.key, p) end
     -- (else its spawn's own height - ForeverDB spwz: the trainer upstairs in Brill's inn is at 41, the bar under
     -- it at 34 - so the pin, the way and "you're there" all go by the right floor; user 2026-12-14)
-    if p.z == nil and t.z == nil and t.key and I.Mesh and I.Mesh.SpawnZ then p.z = I.Mesh.SpawnZ(p.i, p.x, p.y) end
+    if p.z == nil and t.z == nil and t.key and I.Mesh and I.Mesh.TargetSpawnZ then p.z = I.Mesh.TargetSpawnZ(p, t.key) end
     -- (a height that can't be: under a city, or not where this one stands - Heights.lua)
     if t.key and I.Heights then
       local z, wrong = I.Heights.Right(t.key, p.i, p.x, p.y, p.z)
@@ -81,7 +88,7 @@ local function pointOf(t)
   if t.i and t.wx and t.wy then
     local p = { i = t.i, x = t.wx, y = t.wy }
     local hz = not (t.wz or t.z) and heard(p) or nil
-    if not hz and not (t.wz or t.z) and t.key and I.Mesh and I.Mesh.SpawnZ then hz = I.Mesh.SpawnZ(p.i, p.x, p.y) end
+    if not hz and not (t.wz or t.z) and t.key and I.Mesh and I.Mesh.TargetSpawnZ then hz = I.Mesh.TargetSpawnZ(p, t.key) end
     p.z = hz
     p.fz = tonumber(t.wz or t.z) or hz
     return p
@@ -245,6 +252,7 @@ function I:SetTarget(t)
   -- (a waypoint that is only a name: Questie's, Ctrl-clicked)
   if not mob and source == "tomtom" and I.Patrol then t.mob = I.Patrol.Named(t.title, pt); mob = t.mob end
   local patrol = I.Patrol and source ~= "corpse" and I.Patrol.For(mob, pt) or nil
+  if patrol then pt.who = nil end
   -- (the same patrolling creature, only its spot in the data is another one now: the walk along its route goes on)
   if patrol and old and old.patrol and old.patrol.key == patrol.key and old.patrol.lane == patrol.lane and not old.done and old == current
     and old.title == t.title then

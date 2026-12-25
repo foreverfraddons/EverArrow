@@ -180,7 +180,7 @@ function F.TargetZ(pt)
   if not pt then return nil end
   if pt.z then return pt.z end
   local M = I.Mesh
-  return M and M.SpawnZ and M.SpawnZ(pt.i, pt.x, pt.y) or nil
+  return M and M.TargetSpawnZ and M.TargetSpawnZ(pt) or nil
 end
 function F.OtherHeight(here, pt)
   local tz = F.TargetZ(pt)
@@ -208,14 +208,142 @@ function F.OtherHeight(here, pt)
   local function nearest(v)
     local b, bd
     for _, h in ipairs(hs) do local d = math.abs(h - v); if not bd or d < bd then b, bd = h, d end end
-    return b
+    return b, bd
   end
-  return math.abs(nearest(z) - nearest(tz)) > FLOOR_DZ
+  local a, ad = nearest(z)
+  local b, bd = nearest(tz)
+  -- (his floor or yours isn't among those at the very spot - he stands by a wall, only an arch and a roof are over it: the heights themselves)
+  if ad > 6 or bd > 6 then
+    -- (his height fits no floor round there at all - a height that's off, a floor the map lacks: as it was)
+    if bd > 6 then
+      local fits
+      for _, cc in ipairs(Mh.NearZ and Mh.NearZ(pt.i, pt.x, pt.y, tz, 8, 40, 80) or {}) do
+        if math.abs((Mh.HeightAt(cc[2], cc[3], pt.x, pt.y) or cc[2].cz[cc[3]]) - tz) <= 4 then fits = true break end
+      end
+      if not fits then return math.abs(a - b) > FLOOR_DZ end
+    end
+    local dx, dy = (here.x or 0) - pt.x, (here.y or 0) - pt.y
+    return math.abs(z - tz) > math.max(FLOOR_DZ, math.min(10, 1.2 * math.sqrt(dx * dx + dy * dy) + 2))
+  end
+  return math.abs(a - b) > FLOOR_DZ
+end
+
+-- ------------------------------------------------------------------ somebody whose floor nobody knows
+-- WoW Forever's own NPCs have a spot on the map but no height (about 400 with a quest or a service). Where people stand on several floors
+-- round that spot, being over or under it said "you're there" (user 2026-12-24, Tanis Alderwood in the Undercity: "walked over the handin
+-- and it thought I was there"). So there it isn't "there" until he is in reach; nobody in reach on this floor: on to the next one. Talking to
+-- him tells his height for good (Heights.lua).
+local LOOK_R, LOOK_T = 8, 2.5                  -- yd round the spot, seconds without him: not on this floor
+local unknown = {}                             -- [who:spot] = { levels = { { lo, hi } ... }, tried, t, z, done } / false
+local function whoAt(pt) return pt.who .. ":" .. pt.i .. ":" .. math.floor(pt.x) .. ":" .. math.floor(pt.y) end
+local function levels(pt, below)
+  local M = I.Mesh
+  if not (M and M.NearZ and M.SpawnHeights) then return nil end
+  local under = pt.fz and pt.fz < -20 or below
+  -- (over the Undercity, and not said to be down there: the ground or the city - left as it was)
+  if not under and M.UnderArea and M.UnderArea(pt.i, pt.x, pt.y) then return nil end
+  local hs = {}
+  for _, c in ipairs(M.NearZ(pt.i, pt.x, pt.y, 0, LOOK_R, 5000, 80) or {}) do
+    local h = M.HeightAt(c[2], c[3], pt.x, pt.y) or c[2].cz[c[3]]
+    if not (under and h > -20) then hs[#hs + 1] = h end
+  end
+  table.sort(hs)
+  local out = {}
+  for _, h in ipairs(hs) do
+    local l = out[#out]
+    if l and h - l.hi <= 5 then l.hi = h else out[#out + 1] = { lo = h, hi = h } end
+  end
+  -- (a roof, an arch: nobody stands on it anywhere round here)
+  local people = M.SpawnHeights(pt.i, pt.x, pt.y, 60)
+  for k = #out, 1, -1 do
+    local l, sum, n = out[k], 0, 0
+    for _, z in ipairs(people) do if z >= l.lo - 4 and z <= l.hi + 4 then sum, n = sum + z, n + 1 end end
+    if n == 0 then table.remove(out, k) else l.z = math.max(l.lo, math.min(l.hi, sum / n)) end
+  end
+  return #out > 1 and out or nil
+end
+local function lookState(pt) return pt and pt.who and unknown[whoAt(pt)] or nil end
+-- is he in reach (about 10 yd, up and down too): true; seen, but further: false; not seen: nil
+local SEEN = { "target", "mouseover" }
+for k = 1, 40 do SEEN[#SEEN + 1] = "nameplate" .. k end
+local function inReach(key)
+  if I.Objectives and I.Objectives.Beside and I.Objectives.Beside(key) then return true end
+  if I.InCombat() or not CheckInteractDistance then return nil end
+  for _, u in ipairs(SEEN) do
+    if I.UnitKey(u) == key then
+      local okA, hostile = pcall(UnitCanAttack, "player", u)
+      if not okA or I.Secret(hostile) or hostile then return nil end
+      local ok, r = pcall(CheckInteractDistance, u, 3)
+      if not ok or r == nil or I.Secret(r) then return nil end
+      return r and true or false
+    end
+  end
+  return nil
+end
+-- (Track.lua, 10 a second while you're led to somebody)
+function F.Look(here, a, el)
+  local pt = a and a.pt
+  local key = pt and pt.who
+  if not (key and here and here.i == pt.i) then return end
+  local st = unknown[whoAt(pt)]
+  if st == false then return end
+  local d = math.sqrt((here.x - pt.x) ^ 2 + (here.y - pt.y) ^ 2)
+  if st == nil then
+    if d > 60 or F.TargetZ(pt) then return end
+    -- (a mob walks about, and its plate tells nothing: only those who stand there for you)
+    if not (I.Objectives and I.Objectives.Fixed and I.Objectives.Fixed(key)) then unknown[whoAt(pt)] = false return end
+    -- (the addon that leads you gives no map: over the Undercity, and you down there - he is taken to be too, as the way is)
+    local M, below = I.Mesh, false
+    if not (pt.fz and pt.fz < -20) and M and M.UnderArea and M.UnderArea(pt.i, pt.x, pt.y) then
+      if not (here.fz and here.fz < -20) then return end
+      below = true
+    end
+    local l = levels(pt, below)
+    st = l and { levels = l, tried = {}, t = 0, fz = pt.fz } or false
+    unknown[whoAt(pt)] = st
+    if not st then return end
+  end
+  -- (the addon that leads you gave the same place anew)
+  if st.z and pt.z == nil then pt.z, pt.fz = st.z, st.z end
+  if st.done then return end
+  if I.InCombat() then return end
+  local r
+  if d <= 15 then r = inReach(key) end
+  local okZ, z, src = false, nil, nil
+  if I.Nav and I.Nav.Z then okZ, z, src = pcall(I.Nav.Z, here) end
+  if not (okZ and type(z) == "number" and src == "floor") then
+    if r then st.done, st.z = true, nil; pt.z, pt.fz = nil, st.fz end
+    return
+  end
+  local mine
+  for k, l in ipairs(st.levels) do if z >= l.lo - 4 and z <= l.hi + 4 then mine = k end end
+  if r then st.done = true; st.z = z; pt.z, pt.fz = z, z return end
+  if not mine then mine = 0 end                       -- (a level none of the known ones: looked on like the others)
+  if st.on ~= mine then st.on, st.t, st.close = mine, 0, nil end
+  if st.tried[mine] then return end
+  if d <= LOOK_R then st.t = st.t + (el or 0.1); if d <= 5 then st.close = true end end
+  if not ((r == false and d <= 5 and st.t >= 1) or st.t >= LOOK_T or (st.close and st.t >= 0.5 and d > 12)) then return end
+  st.tried[mine] = true
+  local best, bd
+  for k, l in ipairs(st.levels) do
+    if not st.tried[k] then local dz = math.abs(l.z - z); if not bd or dz < bd then best, bd = l, dz end end
+  end
+  if best then st.z = best.z; pt.z, pt.fz = best.z, best.z
+  else st.done, st.z = true, nil; pt.z, pt.fz = nil, st.fz end          -- (on none of them: near the spot is there, as for anybody)
+end
+-- a line for the arrow
+function F.Note(here, pt)
+  local st = lookState(pt)
+  if not st or st.done or not here then return nil end
+  if st.z then return "not found on the other floor: try this one" end
+  if (here.x - pt.x) ^ 2 + (here.y - pt.y) ^ 2 < 400 then return "which floor isn't known: look around" end
 end
 function F.Elsewhere(here, pt)
   if not (here and pt) or here.i ~= pt.i then return false end
   local area, n = F.FloorAt(pt)
   if area ~= nil and F.Current(area) ~= n then return true end
+  local st = lookState(pt)
+  if st and not st.done and not st.z then return true end
   return F.OtherHeight(here, pt)
 end
 

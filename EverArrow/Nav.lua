@@ -650,7 +650,7 @@ local function meshPath(from, to, roads)
   -- (you down below, and a place with no height over the same city - most of them: Questicus' and the
   -- like give none - is taken to be down there with you; only one outside it is up on the ground)
   local under = Mh.UnderArea and function(q) return Mh.UnderArea(inst, q.x, q.y) end or function() return nil end
-  local spawnZ = function() return Mh.SpawnZ and Mh.SpawnZ(inst, to.x, to.y) or nil end
+  local spawnZ = function() return Mh.TargetSpawnZ and Mh.TargetSpawnZ(to) or nil end
   -- you: a height given, or "down below" (on the Undercity's map: every floor of that level counts)
   local az = from.z or from.fz
   local aLoose = from.z == nil and from.fz ~= nil
@@ -697,6 +697,8 @@ local function meshPath(from, to, roads)
   local walled = false
   local o = {
     az = az, bz = bz, aLoose = aLoose, bLoose = bLoose, Ac = Ac,
+    -- (somebody whose height isn't known: not another's who has his spot on some floor there)
+    noSpawn = not bz and to.who ~= nil or nil,
     -- (one end below, the other not: that one is on the ground above, not on the level below)
     aAbove = (bLow and not az) and bz + 25 or topAbove,
     bAbove = (aLow and not bz) and az + 25 or nil,
@@ -1911,6 +1913,9 @@ function N:Route(here, to)
     return p
   end
   local key = (to.i or 0) * 1e8 + math.floor(to.x / 10) * 1e4 + math.floor(to.y / 10)
+  -- (the same spot on another floor is another way)
+  local roadKey = key
+  if to.z then key = key .. ":" .. math.floor(to.z / 6) end
   local now = GetTime and GetTime() or 0
   local e = cache[key]
   local p = e and e.path
@@ -1949,8 +1954,8 @@ function N:Route(here, to)
       -- (two long searches: in the background, never all at once on this frame)
       if not N.quietRoads then
         local from = { i = here.i, x = here.x, y = here.y, fz = here.fz, top = here.top }
-        if N.bgFrame then N.BackgroundDo("ask:" .. key, function() softcall(N.AskRoads, key, from, to) end)
-        else softcall(N.AskRoads, key, from, to) end
+        if N.bgFrame then N.BackgroundDo("ask:" .. key, function() softcall(N.AskRoads, roadKey, from, to) end)
+        else softcall(N.AskRoads, roadKey, from, to) end
       end
     end
     -- (searched from your own floor once it is followed: with only "down below" every floor under you was a

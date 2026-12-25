@@ -269,7 +269,7 @@ function TK.Tilt(here, p, wp)
     end
     -- (the target itself: how far above or below you it is)
     local goal = aim and aim.pt
-    local gz = goal and goal.i == here.i and (goal.z or (I.Mesh and I.Mesh.SpawnZ and I.Mesh.SpawnZ(goal.i, goal.x, goal.y)))
+    local gz = goal and goal.i == here.i and (goal.z or (I.Mesh and I.Mesh.TargetSpawnZ and I.Mesh.TargetSpawnZ(goal)))
     if finite(gz) then
       local dz = gz - z
       if dz >= WORDS_DZ then words = " - " .. math.floor(dz + 0.5) .. " yd up"
@@ -507,6 +507,8 @@ local function updateArrowCore(here)
   local pitch, updown, d3 = TK.Tilt(here, p, wp)
   local far = PA and PA.Text(here, aim.pt) or (I.Yards(d) .. updown)
   if aim.note then far = far .. "\n" .. aim.note end          -- (the ship you're off to: Ships.lua)
+  local fnote = I.Floors and I.Floors.Note and I.Floors.Note(here, aim.pt)
+  if fnote then far = far .. "\n" .. fnote end
   if not facing or I.Secret(facing) then
     TK.Point(arrow.tex, 0, pitch, d3)
     arrow.dist:SetText(ls == "off" and "Exit lift" or far)
@@ -1138,6 +1140,7 @@ driver:SetScript("OnUpdate", function(_, el)
     elseif d > 70 and not along and wantPlates then setPlates(false) end
   elseif wantPlates then setPlates(false) end
 
+  if I.Floors and I.Floors.Look and not (I.Patrol and I.Patrol.Walking()) then pcall(I.Floors.Look, here, aim, 0.1) end
   -- (right above or below it on another floor isn't there yet: Floors.lua)
   if d <= (aim.radius or ARRIVE) and not I.OnTaxi() and not (I.Floors and I.Floors.Elsewhere(here, aim.pt)) then reached("near") end
 end)
