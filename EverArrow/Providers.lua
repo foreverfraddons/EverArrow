@@ -253,6 +253,24 @@ function I:SetTarget(t)
     if old == current then I:Fire("IN_TARGET_INFO", old) end
     return true
   end
+  -- a hearth step is done where you stand, so its spot comes along with you: every 15 yards it was a new target, the whole trip was
+  -- worked out again and said so (user 2026-12-25: "getting spammed"). The step stays, only its spot moves - in place, the arrow and the trip
+  -- hold the same table. No pin of the game's either: it would stand at your feet
+  local hearth = type(t.data) == "table" and t.data.type == "hearth"
+  if hearth and old and type(old.data) == "table" and old.data.type == "hearth" and old.title == t.title and old.key == t.key then
+    if old.pt ~= pt then
+      for k in pairs(old.pt) do old.pt[k] = nil end
+      for k, v in pairs(pt) do old.pt[k] = v end
+    end
+    -- (stopped by you, and it's another hearth step now: lead again, as above)
+    if old.done and old.doneWhy == "you" and t.data.step ~= nil and t.data.step ~= old.data.step then old.done, old.doneWhy = nil, nil end
+    old.data, old.icon, old.priority = t.data, t.icon, t.priority
+    if old == current then I:Fire("IN_TARGET_INFO", old) end
+    P:Refresh()
+    return true
+  end
+  -- (its spot is moved in place later on: a table of its own, not the caller's)
+  if hearth then local own = {}; for k, v in pairs(pt) do own[k] = v end; pt = own end
   local mob = t.mob or t.key
   -- (a waypoint that is only a name: Questie's, Ctrl-clicked)
   if not mob and source == "tomtom" and I.Patrol then t.mob = I.Patrol.Named(t.title, pt); mob = t.mob end
@@ -270,7 +288,7 @@ function I:SetTarget(t)
   if source == "Questicus" then qlog("set", { title = t.title, pt = pt }) end
   seq = seq + 1
   targets[source] = { source = source, pt = pt, title = t.title, key = t.key, npcName = t.npcName,
-    mode = t.mode, priority = t.priority, nopin = t.nopin, keeppin = t.keeppin, icon = t.icon, data = t.data, seq = seq,
+    mode = t.mode, priority = t.priority, nopin = t.nopin or hearth or nil, keeppin = t.keeppin, icon = t.icon, data = t.data, seq = seq,
     stay = t.stay, quiet = t.quiet, mob = t.mob, patrol = patrol, what = t.what }
   if current and current.source == source then current = nil end
   P:Refresh()

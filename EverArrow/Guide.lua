@@ -355,11 +355,24 @@ function G:ApplyShown()
 end
 function G:Active() return cur ~= nil end
 
+-- the same words again within a minute (a target that keeps changing starts its trip each time): said once
+local saidAt = {}
+local function sayOnce(msg)
+  local now = GetTime and GetTime() or 0
+  if saidAt[msg] and now - saidAt[msg] < 60 then return end
+  saidAt[msg] = now
+  I:Print(msg)
+end
 -- no flight paths known for this character yet (they're learned from a flight master's map): say so
--- once per guide, naming the nearest of your flight masters, and re-route by itself once they're known
+-- once a day for each character, and only for a trip a flight could shorten, naming the nearest of your flight masters, and re-route by itself once they're known
 function G:FlightTip(here)
   if not cur or TR:KnownCount() > 0 then return end
   for _, s in ipairs(cur.route.steps) do if s.type == "fly" then return end end
+  local to = cur.c.pt
+  if here and here.i == to.i and D.Dist(here, to) < 1500 then return end
+  local now = time and time() or 0
+  if I.char.flightTip and now - I.char.flightTip < 86400 and now >= I.char.flightTip then return end
+  I.char.flightTip = now
   local n, d
   if here then n, d = TR:NearestMine(here) end
   I:Print("I don't know your flight paths yet, so this way doesn't fly. Talk to any flight master and open the flight map once"
@@ -506,12 +519,12 @@ function I:Go(c, mode)
   if mode == "guide" then
     if G:Start(c) then
       local r = cur.route
-      if not c.quiet then I:Print("Guiding you to |cffe0b04a" .. c.name .. "|r: " .. #r.steps .. (#r.steps == 1 and " step" or " steps")
+      if not c.quiet then sayOnce("Guiding you to |cffe0b04a" .. c.name .. "|r: " .. #r.steps .. (#r.steps == 1 and " step" or " steps")
         .. ", about " .. I.Time(r.t) .. ".") end
       G:FlightTip(here)
       return true
     end
-    I:Print("No route found to " .. c.name .. " from here (no flight path or ship you can use) - a waypoint instead.")
+    sayOnce("No route found to " .. c.name .. " from here (no flight path or ship you can use) - a waypoint instead.")
   end
   TK.onReach = function()
     if c.stay then return end
@@ -523,7 +536,7 @@ function I:Go(c, mode)
   TK:Aim({ pt = c.pt, label = c.name, key = key, final = true, nopin = c.nopin, keeppin = c.keeppin, area = c.area, tight = c.tight,
     npcName = c.npcName or (c.key and c.key:sub(1, 1) == "c" and c.name) or nil,
     far = (here and here.i ~= c.pt.i) and "on another continent - try Guide me" or nil })
-  if mode ~= "guide" and not c.quiet then I:Print("Waypoint: |cffe0b04a" .. c.name .. "|r" .. (D:ZoneName(c.pt) and (" in " .. D:ZoneName(c.pt)) or "") .. ".") end
+  if mode ~= "guide" and not c.quiet then sayOnce("Waypoint: |cffe0b04a" .. c.name .. "|r" .. (D:ZoneName(c.pt) and (" in " .. D:ZoneName(c.pt)) or "") .. ".") end
   return true
 end
 
