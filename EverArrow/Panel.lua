@@ -117,10 +117,10 @@ function P.State()
     if st.fnote then say(st.fnote) end
   elseif st.k == "skull" then
     o.icon, o.color, o.title = "pn_skull", KIND.red, st.name or "Your quest's creature"
-    say(st.near and "Right here" or "In view: go for the skull")
+    say(st.target and "Your target" or st.at and "You're here" or "In view: go for the skull")
   elseif st.k == "seen" then
     o.icon, o.color, o.title = "pn_skull", KIND.red, st.name or o.title
-    say("In sight")
+    say(st.target and "Your target" or "In sight")
   elseif st.k == "lift" then
     o.icon, o.color, o.title = "lift", KIND.blue, st.down and "On the lift, going down" or "On the lift, going up"
     if st.waiting then say("Waiting for it to leave") end
@@ -610,7 +610,7 @@ function P.BarWords(o)
       if quest and has(v.title, quest) then v.title = quest .. (more or "") end
       -- (what else it says stays, however long: "Type /sit next to the campfire ..." in another language)
       if said and quest and has(v.line, quest) then v.line = "" end
-      if v.line == "" and who and who ~= "" and who ~= v.title then v.line = "Nearest: " .. who end
+      if v.line == "" and o.k == "here" then v.line = "You're here" elseif v.line == "" and who and who ~= "" and who ~= v.title then v.line = "Nearest: " .. who end
     end
     if o.k == "go" and o.need and o.need > 1 then v.small = o.have .. " of " .. o.need .. " done" end
   elseif quest and info and (info.kind == "turnin" or info.kind == "accept") and (o.k == "go" or o.k == "here" or o.k == "wait") then
@@ -621,8 +621,8 @@ function P.BarWords(o)
   -- (how far above or below you it is: always said, with whatever else the line says)
   if o.k == "go" and o.arrow and st.updown and not has(v.line, st.updown) then v.line = v.line ~= "" and (v.line .. ", " .. st.updown) or st.updown:sub(1, 1):upper() .. st.updown:sub(2) end
   if o.k == "skull" then
-    v.title = o.title .. (st.near and "" or " in view")
-    v.line = st.near and "Right here" or "It has the skull over its head"
+    v.title = o.title .. ((st.target or st.at) and "" or " in view")
+    v.line = st.target and "Your target" or st.at and "You're here" or "It has the skull over its head"
     for _, b in ipairs(o.objs) do if has(o.title, short(b.name)) or has(b.name, o.title) then v.big, v.small = b.have .. "/" .. b.need, "done" break end end
   end
   -- (a hint that only says the objectives once more is left out; the rest stays, under them)

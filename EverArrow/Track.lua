@@ -394,6 +394,34 @@ TK.LiftState = liftState
 -- what the arrow does now, for Panel.lua: k = go / here / wait / fly / aboard / skull / seen / lift / words / far
 local st = {}
 TK.st = st
+-- a quest's creature in view (user 2026-12-26: "Instead of saying right here when its targeted, it should say Your Target, it should only say your
+-- here if you are less then 5 yards from a marked quest objective")
+local HERE = 5
+local function onSpot(here, pt)
+  return type(pt) == "table" and pt.x and pt.y and here.i == pt.i and math.abs(here.x - pt.x) < HERE and math.abs(here.y - pt.y) < HERE
+    and D.Dist(here, pt) < HERE and not (I.Floors and I.Floors.Elsewhere(here, pt)) and true or false
+end
+-- (the spot led to, or any other of the step's marked ones: `marked` = Questicus' list)
+local function atSpot(here, marked)
+  if not here then return false end
+  local t = I.GetTarget and I:GetTarget()
+  if onSpot(here, t and t.pt) then return true end
+  for _, e in ipairs(type(marked) == "table" and marked or {}) do if onSpot(here, e.p) then return true end end
+  return false
+end
+-- what you have targeted, alive and not someone else's -> "c123"
+local function targetKey()
+  local k = I.UnitKey("target")
+  if not k then return nil end
+  for _, f in ipairs({ UnitIsDead or false, UnitIsTapDenied or false }) do
+    if f then
+      local ok, r = pcall(f, "target")
+      if ok and not I.Secret(r) and r then return nil end
+    end
+  end
+  return k
+end
+local function sightWords(targeted, at) return targeted and " - your target" or at and " - you're here" or "\nin view - go for the skull" end
 local function updateArrowCore(here)
   for k in pairs(st) do st[k] = nil end
   if not arrow then
@@ -432,15 +460,15 @@ local function updateArrowCore(here)
   -- arrow above it, so this one stops pointing (an addon can't tell where it stands, only that it's there)
   local O = I.Objectives
   if O and O.Sight then
-    local su, sname, near = O.Sight()
+    local su, sname, targeted = O.Sight()
     if su then
       -- (Questicus' rule: no direction - the nearest spawn marker is often not the one it stands on, so an
       -- arrow would lead away from it)
       arrow.tex:Hide(); arrow.here:Show()
       arrow.here:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_8")
       arrow.skull = true
-      arrow.dist:SetText((sname or "Your quest's creature") .. (near and " - right here" or "\nin view - go for the skull"))
-      st.k, st.name, st.near = "skull", sname, near
+      st.k, st.name, st.target, st.at = "skull", sname, targeted, atSpot(here)
+      arrow.dist:SetText((sname or "Your quest's creature") .. sightWords(st.target, st.at))
       return
     end
     arrow.here:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
@@ -450,12 +478,21 @@ local function updateArrowCore(here)
     local QQ = rawget(_G, "Questicus")
     local v = QQ and QQ.Guide and QQ.Guide.inView
     if type(v) == "table" and v.src then
-      local name = (QQ.Data and QQ.Data.Name and select(2, pcall(QQ.Data.Name, QQ.Data, v.src))) or "Target"
+      -- (the one you have targeted, when it's one of this step's: it may want more than one kind)
+      local src, tk = v.src, targetKey()
+      if tk and tk ~= src and QQ.Spots and QQ.Spots.Source then
+        for _, e in ipairs(type(QQ.Spots.entries) == "table" and QQ.Spots.entries or {}) do
+          if QQ.Spots.Source(e.p) == tk then src = tk break end
+        end
+      end
+      local okN, name = false, nil
+      if QQ.Data and QQ.Data.Name then okN, name = pcall(QQ.Data.Name, QQ.Data, src) end
+      name = okN and name or "Target"
       arrow.tex:Hide(); arrow.here:Show()
       arrow.here:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_8")
       arrow.skull = true
-      arrow.dist:SetText(tostring(name) .. (v.close and " - right here" or "\nin view - go for the skull"))
-      st.k, st.name, st.near = "skull", tostring(name), v.close
+      st.k, st.name, st.target, st.at = "skull", tostring(name), tk == src, atSpot(here, QQ.Spots and QQ.Spots.entries)
+      arrow.dist:SetText(tostring(name) .. sightWords(st.target, st.at))
       return
     end
   end
@@ -465,8 +502,9 @@ local function updateArrowCore(here)
   local seen = PA and PA.Seen()
   if seen then
     arrow.tex:Hide(); arrow.here:Show()
-    arrow.dist:SetText(seen .. "\nin sight")
-    st.k, st.name = "seen", seen
+    local pt = I:GetTarget()
+    st.k, st.name, st.target = "seen", seen, pt and pt.patrol and targetKey() == pt.patrol.key or false
+    arrow.dist:SetText(seen .. (st.target and " - your target" or "\nin sight"))
     return
   end
   local walking = PA and PA.Walking()

@@ -519,8 +519,8 @@ end
 -- not measure where a plate is (blocked, reported as taint), so no arrow on the screen can be turned
 -- towards it. Questicus' rule (Arrow.lua / Spots.lua / Marks.lua): the mob in view gets a skull on its own
 -- name plate (a frame hung ON the plate is allowed - only measuring it isn't), the big arrow stops pointing
--- and says "<mob> in view - go for the skull" ("- right here" when it is close). Mobs someone else has
--- tagged don't count; your soft target and target count first.
+-- and says "<mob> in view - go for the skull" ("- your target" when you have it targeted, Track.lua). Mobs someone else has
+-- tagged don't count; your target and soft target count first.
 local sight = { at = -1 }
 local marks = {}                -- plate -> our marker frame on it
 local function liveNeeded(u, need)
@@ -534,21 +534,7 @@ local function liveNeeded(u, need)
   end
   return k
 end
--- within about 28 yd (true / false), nil when the game won't say (Questicus' within())
--- Never for a unit you can attack, and never in a fight: CheckInteractDistance is restricted in combat for
--- units outside your group - calling it there is a blocked action ("Interface action failed because of an
--- AddOn", "EverArrow tried to call UNKNOWN()" - T-0015), pcall or not. Questicus' within() has the same rule.
-local function close(u)
-  if not CheckInteractDistance then return nil end
-  if I.InCombat() then return nil end
-  if UnitCanAttack then
-    local okA, hostile = pcall(UnitCanAttack, "player", u)
-    if not okA or I.Secret(hostile) or hostile then return nil end
-  end
-  local ok, r = pcall(CheckInteractDistance, u, 4)
-  if not ok or r == nil or I.Secret(r) then return nil end
-  return r and true or false
-end
+-- (how far a creature is isn't asked for: CheckInteractDistance is blocked for one you can attack and in a fight - T-0015)
 local function plateOf(u)
   if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return nil end
   local ok, p = pcall(C_NamePlate.GetNamePlateForUnit, u)
@@ -588,19 +574,19 @@ local function showMarker(plate)
 end
 O.HideMarker = function() showMarker(nil) end
 O.Busy = function() return busy() end
--- unit, name, close of the needed creature you are looking at (soft target / target / mouseover first,
+-- unit, name, targeted: the needed creature you are looking at (target / soft target / mouseover first,
 -- else one with its plate up)
-local FIRST = { "softenemy", "target", "mouseover" }
+local FIRST = { "target", "softenemy", "mouseover" }
 function O.Sight()
   -- (a quest's spots, or a set of spots another addon handed over - Spots.lua, EverArrow:FollowSpots)
   local sp = I.Spots and I.Spots.State and I.Spots.State()
   if not ((st and st.need) or (sp and sp.need)) then return nil end
   local t = GetTime and GetTime() or 0
   if t - sight.at < 0.25 then
-    if sight.unit then return sight.unit, sight.name, sight.close end
+    if sight.unit then return sight.unit, sight.name, sight.unit == "target" end
     return nil
   end
-  sight.at, sight.unit, sight.name, sight.close = t, nil, nil, nil
+  sight.at, sight.unit, sight.name = t, nil, nil
   local tg = I.GetTarget and I:GetTarget()
   local s
   if st and st.need and tg and tg.source == "quest" and tg.data == st.qid then s = st
@@ -620,16 +606,16 @@ function O.Sight()
     end
   end
   if not u then showMarker(nil) return nil end
-  local c = close(u)
-  sight.unit, sight.name, sight.close = u, s.names[k], c == true or (u == "softenemy")
+  sight.unit, sight.name = u, s.names[k]
   -- (Questicus' own marks already put a skull / X on its quest mobs: no second one)
   local QQ = rawget(_G, "Questicus")
   local theirs = QQ and QQ.Marks and QQ.db
   showMarker(I.db and I.db.mark ~= false and not theirs and plateOf(u) or nil)
-  return sight.unit, sight.name, sight.close
+  return sight.unit, sight.name, u == "target"
 end
 I:On("IN_STOPPED", function() showMarker(nil) end)
 I:On("NAME_PLATE_UNIT_REMOVED", function() sight.at = -1 end)
+I:On("PLAYER_TARGET_CHANGED", function() sight.at = -1 end)
 
 -- ------------------------------------------------------------------ timing a respawn on the spot
 -- You just killed one whose respawn nobody has timed: EverArrow offers to wait there with you. Say yes
