@@ -8,7 +8,9 @@ local TK, TR = I.Track, I.Travel
 local G = {}
 I.Guide = G
 -- (the step card can be turned off in the settings: "Show the step card")
-local function cardOn() return not (I.db and I.db.guide and I.db.guide.shown == false) end
+-- (nor beside the bar, the dial or the ring - Panel.lua)
+local function panelOn() return I.Panel ~= nil and I.Panel.On() end
+local function cardOn() return not (I.db and I.db.guide and I.db.guide.shown == false) and not panelOn() end
 
 local card, hsBtn
 local cur                       -- { c = candidate, label, route, idx }
@@ -51,23 +53,33 @@ local function placeHearth()
     if not (s and s.type == "hearth") then return end
     makeHearth()
   end
-  if s and s.type == "hearth" and card and card:IsShown() and card:GetLeft() then
+  -- (on the picture of a button on the bar, the dial or beside the ring; else over the card's icon)
+  local spot = panelOn() and I.Panel.HearthSpot() or nil
+  if spot and not (spot:GetLeft() and spot:GetTop()) then spot = nil end
+  if s and s.type == "hearth" and (spot or card and card:IsShown() and card:GetLeft()) then
     -- (the hearthstone, or the spell that takes you there: Astral Recall, a mage's teleport)
     hsBtn:SetAttribute("type", s.spell and "spell" or "item")
     hsBtn:SetAttribute("spell", s.spell)
     hsBtn:ClearAllPoints()
-    local sc = card:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local on = spot or card
+    local sc = on:GetEffectiveScale() / UIParent:GetEffectiveScale()
     hsBtn:SetScale(sc)
-    hsBtn:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", card:GetLeft() + 10, card:GetTop() - 10)
+    if spot then hsBtn:SetSize(spot:GetWidth(), spot:GetHeight()) else hsBtn:SetSize(44, 44) end
+    local by = spot and 0 or 10
+    hsBtn:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", on:GetLeft() + by, on:GetTop() - by)
     hsBtn:Show()
   else
     hsBtn:Hide()
   end
 end
+G.PlaceHearth = placeHearth
 local SKIP_TIP = "Done already, or you'd rather do it another way: on to the next step."
 -- (user 2026-12-25: "on a hearth stone step card, add button to say you don't want to use your hearth stone and then guide them the
 -- quickiest way possible without the hearthstone")
 local NOHS_TIP = "Keep it for later: the quickest way there without your hearthstone or a teleport, with the flights and ships you have. For 30 minutes; EverArrow's settings turn it off for good."
+G.NOHS_TIP = NOHS_TIP
+-- the flight you're on (the one picked at the flight master, or what was worked out here)
+function G.Flight() return TR.flight or (I.OnTaxi() and cur and cur.air) or nil end
 local function build()
   local cfg = I.db.guide
   local f = CreateFrame("Frame", "EverArrowGuide", UIParent)
@@ -173,6 +185,7 @@ end
 local function clock(s) s = math.max(0, math.floor(s + 0.5)); return string.format("%d:%02d", math.floor(s / 60), s % 60) end
 -- the ship: how long till it's there, and whether you make it (the short words go under the arrow too, card or none)
 local function shipLine()
+  G.shipText = nil               -- (for Panel.lua)
   local s = cur and cur.route.steps[cur.idx]
   if not s then return nil end
   local here = D:PlayerPos()
@@ -190,6 +203,7 @@ local function shipLine()
   end
   local a = TK:Current()
   if a then a.note = short end
+  G.shipText = line
   return line, how
 end
 -- the line under the step: how far, or what the step says to do
@@ -318,6 +332,7 @@ function G:Arrived()
   TK:Stop("arrived")
   arrivedSound()
   I:Print("You're there: |cffe0b04a" .. (name or "") .. "|r.")
+  if panelOn() then I.Panel:Arrived(name) end
   if card then
     -- one last look, then the card goes
     card.icon:SetTexture(STEP_ICON.done)
@@ -581,6 +596,7 @@ function G.Frame()
 end
 -- the real step card, shown with an example step while you move and style it (Layout.lua)
 function G:Preview(on)
+  if panelOn() then on = false end
   G.preview = on and true or nil
   if on then
     if not card then build() end
@@ -599,6 +615,7 @@ function G:Preview(on)
     card:EnableMouse(true)
     card:SetScale(I.db.guide.scale or 1)
     T.Place(card, I.db.guide.at, "TOP", 0, -150)
-    if cur then paint(); paintSub() else card:Hide() end
+    if cur then paint(); paintSub() end
+    if not (cur and cardOn()) then card:Hide() end
   end
 end

@@ -21,6 +21,7 @@ function M:ApplyLook()
     if _G.EverArrowGuide then _G.EverArrowGuide:SetScale(I.db.guide.scale or 1) end
     if TK.ApplyArrowLook then TK:ApplyArrowLook() end
     if I.HeadsUp then I.HeadsUp:Apply() end
+    if I.Panel then I.Panel:Apply() end
     if I.Objectives and I.Objectives.PopupApply then I.Objectives.PopupApply() end
   end
   if TK.RefreshMap then pcall(TK.RefreshMap, TK) end
@@ -303,6 +304,8 @@ local function buildHudOpts()
   local form = newForm(f, 300)
   form.note("What the arrow says, in a window of its own: move it and choose what it shows. While it is on, the arrow shows only the arrow.", 3)
   hudForm(form)
+  form.dropdown("Show the step card", ONOFF, function() return I.db.guide.shown ~= false end,
+    function(id) I.db.guide.shown = id; if I.Guide and I.Guide.ApplyShown then I.Guide:ApplyShown() end end)
   form.y = form.y - 4
   local reset = T.Button(f, "Reset the heads up", 150, 24, true)
   reset:SetPoint("TOPLEFT", 14, form.y)
@@ -333,7 +336,41 @@ local function buildPopupOpts()
   f:SetHeight(-form.y + 6)
   return f
 end
-local BUILD = { arrow = buildArrowOpts, guide = buildCardOpts, headsup = buildHudOpts, popup = buildPopupOpts }
+-- the bar / the dial / the ring round your feet (Panel.lua)
+local panelForm
+local function styleRow(form) form.dropdown("Arrow and steps", I.Panel.STYLES, function() return I.Panel.Style() end, function(id) I.Panel.SetStyle(id) end) end
+local function buildPanelOpts()
+  local f = window("EverArrowPanelOptions", "Arrow and steps", 300)
+  local form = newForm(f, 300)
+  local c, lk = I.Panel.Cfg, look
+  styleRow(form)
+  form.note("One bar, a dial, or the three separate windows from before. Around your feet is a try-out.", 2)
+  form.slider("Size (bar, dial)", 0.6, 2, 0.05, function() return c().scale[c().style] or 1 end, function(v) c().scale[c().style] = v end, pct)
+  form.dropdown("Lock it in place", ONOFF, function() return c().locked == true end, function(id) c().locked = id end)
+  form.dropdown("3D arrow", ONOFF, function() return I.db.arrow.use3d ~= false end, function(id) I.db.arrow.use3d = id end)
+  form.dropdown("Theme", T.THEMES, function() return lk().theme or "classic" end, function(id) lk().theme = id end)
+  form.slider("Transparency", 0, 0.8, 0.05, function() return 1 - (lk().alpha or 1) end, function(v) lk().alpha = 1 - v end, pct)
+  form.y = form.y - 4
+  form.head("Around your feet")
+  local yd = function(v) return ("%.1f yd"):format(v) end
+  form.slider("Ring size", 1, 5, 0.1, function() return c().feet.size end, function(v) c().feet.size = v end, yd)
+  form.slider("Down to your feet", 0, 5, 0.1, function() return c().feet.up end, function(v) c().feet.up = v end, yd)
+  form.slider("Tilt", 5, 80, 1, function() return c().feet.tilt end, function(v) c().feet.tilt = v end, function(v) return math.floor(v + 0.5) .. " deg" end)
+  form.note("Set these once to fit your character and how you hold the camera; the ring follows the camera's distance by itself.", 3)
+  local reset = T.Button(f, "Reset", 150, 24, true)
+  reset:SetPoint("TOPLEFT", 14, form.y)
+  reset:SetScript("OnClick", function()
+    local p = c()
+    p.at, p.scale, p.feet, p.locked = {}, {}, {}, nil
+    M:ApplyLook(); form.refresh()
+    if I.Layout and I.Layout.Replace then I.Layout:Replace() end
+  end)
+  form.y = form.y - 32
+  f:SetHeight(-form.y + 6)
+  panelForm = f
+  return f
+end
+local BUILD = { panel = buildPanelOpts, arrow = buildArrowOpts, guide = buildCardOpts, headsup = buildHudOpts, popup = buildPopupOpts }
 function M:ElementOpen() return elemOpen end
 function M:CloseElementOptions()
   for _, w in pairs(elemWin) do w:Hide() end
@@ -395,8 +432,16 @@ local function buildSettings()
   form.dropdown("Use my hearthstone", { { id = true, label = "On" }, { id = "now", label = "Not for 30 min" }, { id = false, label = "Off" } },
     function() local o = I.Travel:HearthOff(); if o == "now" then return o end return o == nil end,
     function(id) if id == "now" then I.Travel:HearthNotNow() else I.Travel:SetHearth(id) end end)
-  form.dropdown("Show the step card", ONOFF, function() return I.db.guide.shown ~= false end,
-    function(id) I.db.guide.shown = id; if I.Guide and I.Guide.ApplyShown then I.Guide:ApplyShown() end end)
+  styleRow(form)
+  local how = T.Button(f, "Its size, look and the ring", 272, 24, true)
+  how:SetPoint("TOPLEFT", 14, form.y)
+  how:SetScript("OnClick", function() f:Hide(); M:ElementOptions("panel") end)
+  form.y = form.y - 32
+  -- (only for the three separate windows: the bar and the dial have it all in one)
+  local sep = T.Button(f, "Separate windows: heads up, step card", 272, 24, true)
+  sep:SetPoint("TOPLEFT", 14, form.y)
+  sep:SetScript("OnClick", function() f:Hide(); M:ElementOptions("headsup") end)
+  form.y = form.y - 32
   form.dropdown("Stairs on the maps", ONOFF, function() return I.db.stairs ~= false end,
     function(id) I.db.stairs = id; if I.FloorPins then I.FloorPins:Refresh() end end)
   form.dropdown("Offer to time respawns", ONOFF, function() return I.db.calib ~= false end, function(id) I.db.calib = id end)
@@ -421,15 +466,6 @@ local function buildSettings()
   hl.tip = "Effects, colours, what lights up and when (also /everarrow glow)."
   hl:SetScript("OnClick", function() f:Hide(); I.Glow.ShowSettings(true) end)
   form.y = form.y - 32
-  form.head("Heads up")
-  hudForm(form, function() I.HeadsUp:Refresh() end)
-  local move = T.Button(f, "Move it (layout)", 130, 24, true)
-  move:SetPoint("TOPLEFT", 14, form.y)
-  move:SetScript("OnClick", function() f:Hide(); if I.Layout then I.Layout:Enter() end end)
-  local hreset = T.Button(f, "Reset the heads up", 130, 24, true)
-  hreset:SetPoint("LEFT", move, "RIGHT", 12, 0)
-  hreset:SetScript("OnClick", function() hudReset(form) end)
-  form.y = form.y - 32
   form.head("Dungeon map")
   form.dropdown("Dungeon map over the minimap", ONOFF, function() return I.DungeonMap.MiniOn() end, function(id) I.DungeonMap.SetMini(id) end)
   form.dropdown("See-through map in dungeons", ONOFF, function() return I.DungeonGlass.On() end, function(id) I.DungeonGlass.Set(id) end)
@@ -438,7 +474,7 @@ local function buildSettings()
   gl:SetScript("OnClick", function() f:Hide(); I.DungeonGlass.Options(true) end)
   form.y = form.y - 32
   form.head("Look")
-  form.note("The look of the arrow and the step card is set in the layout: click a box there and its settings open beside it.", 2)
+  form.note("Move and size everything in the layout: click a box there and its settings open beside it.", 2)
   local edit = T.Button(f, "Edit layout and look", 272, 26, true)
   edit:SetPoint("TOPLEFT", 14, form.y)
   edit:SetScript("OnClick", function() f:Hide(); if I.Layout then I.Layout:Enter() end end)

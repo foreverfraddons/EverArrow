@@ -23,22 +23,31 @@ local function listSize()
   if I.Menu and I.Menu.Measures then rows, rowH, w = I.Menu.Measures() end
   return w, 40 + rows * rowH + 30
 end
+local function split() return not (I.Panel and I.Panel.On()) end
+local function panelBox() return I.Panel and I.Panel.On() and I.Panel.Style() ~= "feet" end
 local ELEMS = {
+  -- the arrow, the steps and the heads up in one (Panel.lua): then the three below have no box
+  { key = "panel", label = "Arrow and steps", point = "TOP", x = 0, y = -14, min = 0.6, max = 2,
+    size = function() return I.Panel.Size() end,
+    get = function() local c = I.Panel.Cfg(); return c.at[c.style] end, set = function(v) local c = I.Panel.Cfg(); c.at[c.style] = v end,
+    scale = function() local c = I.Panel.Cfg(); return c.scale[c.style] or 1 end, setScale = function(s) local c = I.Panel.Cfg(); c.scale[c.style] = s end,
+    frame = function() return panelBox() and I.Panel.Frame() or nil end,
+    gone = function() return not panelBox() end },
   { key = "arrow", label = "Arrow", w = 56, h = 56, point = "TOP", x = 0, y = -250, min = 0.6, max = 2.5,
     get = function() return I.db.arrow.at end, set = function(v) I.db.arrow.at = v end,
     scale = function() return I.db.arrow.scale or 1 end, setScale = function(s) I.db.arrow.scale = s end,
-    frame = function() return _G.EverArrowArrow end },
+    frame = function() return _G.EverArrowArrow end, gone = function() return not split() end },
   { key = "guide", label = "Step card", w = 310, h = 84, point = "TOP", x = 0, y = -150, min = 0.6, max = 1.8,
     get = function() return I.db.guide.at end, set = function(v) I.db.guide.at = v end,
     scale = function() return I.db.guide.scale or 1 end, setScale = function(s) I.db.guide.scale = s end,
-    frame = function() return _G.EverArrowGuide end },
+    frame = function() return _G.EverArrowGuide end, gone = function() return not split() end },
   -- what the arrow says, apart from it (HeadsUp.lua)
   { key = "headsup", label = "Heads up", point = "TOP", x = 0, y = -330, min = 0.6, max = 2,
     size = function() local f = _G.EverArrowHeadsUp; return 260, math.max(40, (f and f:GetHeight()) or 60) end,
     get = function() return I.HeadsUp.Cfg().at end, set = function(v) I.HeadsUp.Cfg().at = v end,
     scale = function() return I.HeadsUp.Cfg().scale or 1 end, setScale = function(s) I.HeadsUp.Cfg().scale = s end,
     frame = function() return I.HeadsUp.Frame() end,
-    hidden = function() return not I.HeadsUp.On() end },
+    hidden = function() return not I.HeadsUp.On() end, gone = function() return not split() end },
   -- "No respawn timer for ... yet - wait and time it?" (Objectives.lua)
   { key = "popup", label = "Objective pop-up", w = 330, h = 92, point = "TOP", x = 0, y = -260, min = 0.6, max = 1.8,
     get = function() return I.Objectives.PopupCfg().at end, set = function(v) I.Objectives.PopupCfg().at = v end,
@@ -443,6 +452,7 @@ end
 
 -- the heads up and the objective pop-up with an example on them (also EllesmereUI's Unlock Mode)
 function L.PreviewExtras(on)
+  if I.Panel then pcall(I.Panel.Preview, I.Panel, on) end
   if I.HeadsUp and I.HeadsUp.Preview then pcall(I.HeadsUp.Preview, I.HeadsUp, on) end
   if I.Objectives and I.Objectives.PopupPreview then pcall(I.Objectives.PopupPreview, on) end
 end
@@ -460,13 +470,15 @@ function L:Enter()
   if _G.EverArrowSettings then _G.EverArrowSettings:Hide() end
   if _G.EverArrowTeach then _G.EverArrowTeach:Hide() end
   if not box then buildBox() end
+  -- (not over the bar or the dial at the top)
+  box:ClearAllPoints(); box:SetPoint("TOP", 0, panelBox() and -370 or -90)
   box.showGrid.update(); box.snap.update()
   box.slider:SetValue(look().gridSize or 32)
   box.gv:SetText((look().gridSize or 32) .. " px")
   for _, e in ipairs(ELEMS) do
     local m = movers[e.key] or makeMover(e)
     m:SetAlpha(0)
-    m:Show()
+    m:SetShown(not (e.gone and e.gone()))
   end
   for _, e in ipairs(ELEMS) do placeMover(movers[e.key]) end
   drawGrid()
@@ -480,6 +492,23 @@ function L:Enter()
     L.PreviewExtras(true)
     for _, e in ipairs(ELEMS) do attach(e) end
   end)
+end
+-- another way to show it was picked while the mode is on: other boxes, the example again
+function L:Restyle(set)
+  local on = L.previewing
+  local function example(v)
+    if I.Track.Preview then pcall(I.Track.Preview, I.Track, v) end
+    if I.Guide and I.Guide.Preview then pcall(I.Guide.Preview, I.Guide, v) end
+    L.PreviewExtras(v)
+  end
+  if on then example(false) end
+  set()
+  if not on then return end
+  example(true)
+  for _, e in ipairs(ELEMS) do
+    local m = movers[e.key]
+    if m then m:SetShown(not (e.gone and e.gone())); if m:IsShown() then placeMover(m); attach(e) end end
+  end
 end
 -- the box whose settings are open gets a gold edge
 function L:Select(key)

@@ -218,7 +218,9 @@ function TK:PlaceArrow()
   arrow.dist:SetShown(not (I.HeadsUp and I.HeadsUp.On()))
 end
 
-local function hudOn() return I.HeadsUp and I.HeadsUp.On() end
+-- (the bar, the dial or the ring shows it all instead - Panel.lua)
+local function panelOn() return I.Panel ~= nil and I.Panel.On() end
+local function hudOn() return panelOn() or I.HeadsUp and I.HeadsUp.On() end
 
 -- how far up or down the way goes: your height (the walking map's, Nav.Z) against the height of the way a few yards
 -- on (a corner right at your feet would tip the arrow about) - eased, so it tilts smoothly. -> pitch (radians, up +)
@@ -389,7 +391,11 @@ local function liftState(here, wp)
 end
 TK.LiftState = liftState
 
+-- what the arrow does now, for Panel.lua: k = go / here / wait / fly / aboard / skull / seen / lift / words / far
+local st = {}
+TK.st = st
 local function updateArrowCore(here)
+  for k in pairs(st) do st[k] = nil end
   if not arrow then
     if not (aim and (I.db.arrow.shown or hudOn())) then return end
     buildArrow()
@@ -399,7 +405,7 @@ local function updateArrowCore(here)
   -- faded chevron standing still)
   if not (TK.lift and TK.lift.state == "on") then hideLift() end
   -- (the arrow itself can be off while the heads up shows what it says)
-  arrow:SetShown(I.db.arrow.shown ~= false)
+  arrow:SetShown(I.db.arrow.shown ~= false and not panelOn())
   local hud = hudOn() and not TK.preview
   arrow.dist:SetShown(not hud)
   if hud then arrow.label:Hide() end
@@ -408,6 +414,7 @@ local function updateArrowCore(here)
   if I.OnTaxi() then
     arrow.tex:Hide(); arrow.here:Hide()
     arrow.dist:SetText("in flight")
+    st.k = "fly"
     return
   end
   -- on a boat or zeppelin under way: nothing to walk to till it docks (Ships.lua)
@@ -417,6 +424,7 @@ local function updateArrowCore(here)
     if on then
       arrow.tex:Hide(); arrow.here:Hide()
       arrow.dist:SetText("on board" .. (aim.note and aim.note ~= "on board" and ("\n" .. aim.note) or r and left and ("\ndocks in " .. (sure and SH.Clock(left) or ("about " .. I.Time(left / 1000)))) or ""))
+      st.k, st.left, st.sure = "aboard", left, sure
       return
     end
   end
@@ -432,6 +440,7 @@ local function updateArrowCore(here)
       arrow.here:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_8")
       arrow.skull = true
       arrow.dist:SetText((sname or "Your quest's creature") .. (near and " - right here" or "\nin view - go for the skull"))
+      st.k, st.name, st.near = "skull", sname, near
       return
     end
     arrow.here:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
@@ -446,6 +455,7 @@ local function updateArrowCore(here)
       arrow.here:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_8")
       arrow.skull = true
       arrow.dist:SetText(tostring(name) .. (v.close and " - right here" or "\nin view - go for the skull"))
+      st.k, st.name, st.near = "skull", tostring(name), v.close
       return
     end
   end
@@ -456,6 +466,7 @@ local function updateArrowCore(here)
   if seen then
     arrow.tex:Hide(); arrow.here:Show()
     arrow.dist:SetText(seen .. "\nin sight")
+    st.k, st.name = "seen", seen
     return
   end
   local walking = PA and PA.Walking()
@@ -465,17 +476,20 @@ local function updateArrowCore(here)
     local okD, dt = false, nil
     if I.Dungeon and I.Dungeon.ArrowText then okD, dt = pcall(I.Dungeon.ArrowText) end
     arrow.dist:SetText(okD and dt or "")
+    st.k, st.text = "words", okD and dt or ""
     return
   end
   if here.i ~= aim.pt.i then
     arrow.tex:Hide(); arrow.here:Hide()
     arrow.dist:SetText(aim.far or aim.note or "somewhere else - follow the step")
+    st.k, st.text = "far", aim.far or aim.note or "Somewhere else: follow the step"
     return
   end
   local d = D.Dist(here, aim.pt)
   if d < 5 and not walking and not (I.Floors and I.Floors.Elsewhere(here, aim.pt)) then
     arrow.tex:Hide(); arrow.here:Show()
     arrow.dist:SetText("here" .. (aim.note and ("\n" .. aim.note) or ""))
+    st.k, st.d = "here", d
     return
   end
   arrow.here:Hide(); arrow.tex:Show()
@@ -491,6 +505,7 @@ local function updateArrowCore(here)
   if p and p.pending then
     arrow.tex:Hide(); arrow.here:Hide()
     arrow.dist:SetText("Finding the way...")
+    st.k, st.d = "wait", d
     return
   end
   local wp = (p and p[1]) or aim.pt
@@ -501,14 +516,20 @@ local function updateArrowCore(here)
     showLift(TK.lift.down)
     local wtxt = (TK.lift.where == "dep") and " - waiting" or ""
     arrow.dist:SetText((TK.lift.down and "On lift - going DOWN" or "On lift - going UP") .. wtxt)
+    st.k, st.down, st.waiting = "lift", TK.lift.down, TK.lift.where == "dep"
     return
   end
   local facing = GetPlayerFacing and GetPlayerFacing()
   local pitch, updown, d3 = TK.Tilt(here, p, wp)
-  local far = PA and PA.Text(here, aim.pt) or (I.Yards(d) .. updown)
+  local patrol = PA and PA.Text(here, aim.pt)
+  local far = patrol or (I.Yards(d) .. updown)
+  st.k, st.d, st.rel, st.pitch, st.d3, st.far, st.exit = "go", d, 0, pitch, d3, patrol, ls == "off"
+  st.updown = updown ~= "" and updown:gsub("^ %- ", "") or nil
   if aim.note then far = far .. "\n" .. aim.note end          -- (the ship you're off to: Ships.lua)
   local fnote = I.Floors and I.Floors.Note and I.Floors.Note(here, aim.pt)
   if fnote then far = far .. "\n" .. fnote end
+  st.fnote = fnote
+  st.hint = not walking and I.Floors and I.Floors.Hint() or nil
   if not facing or I.Secret(facing) then
     TK.Point(arrow.tex, 0, pitch, d3)
     arrow.dist:SetText(ls == "off" and "Exit lift" or far)
@@ -516,11 +537,13 @@ local function updateArrowCore(here)
   end
   local rel = atan2(wp.y - here.y, wp.x - here.x) - facing
   TK.Point(arrow.tex, rel, pitch, d3)
+  st.rel = rel
   -- green straight ahead, gold to the side, red behind
   local a = math.abs(((rel + math.pi) % (2 * math.pi)) - math.pi)
   local k = a / math.pi
-  if k < 0.5 then arrow.tex:SetVertexColor(0.3 + k * 1.4, 1, 0.45 - k * 0.5)
-  else arrow.tex:SetVertexColor(1, 1 - (k - 0.5) * 1.4, 0.2) end
+  if k < 0.5 then st.r, st.g, st.b = 0.3 + k * 1.4, 1, 0.45 - k * 0.5
+  else st.r, st.g, st.b = 1, 1 - (k - 0.5) * 1.4, 0.2 end
+  arrow.tex:SetVertexColor(st.r, st.g, st.b)
   if ls == "off" then arrow.dist:SetText("Exit lift"); return end
   local hint = I.Floors and I.Floors.Hint()
   arrow.dist:SetText(hint and not walking and (I.Yards(d) .. "\n" .. hint) or far)
@@ -545,11 +568,12 @@ local function updateArrow(here)
   if I.HeadsUp then
     if aim and arrow then I.HeadsUp:Sync(arrow, aim) else I.HeadsUp:Hide() end
   end
+  if I.Panel then I.Panel:Sync() end
 end
 TK.UpdateArrow = function() updateArrow(D:PlayerPos()) end
 -- (EllesmereUI's Unlock Mode wants the frame even before anything was led)
 function TK.Frame()
-  if not arrow then buildArrow(); if not (aim and I.db.arrow.shown) and not TK.preview then arrow:Hide() end end
+  if not arrow then buildArrow(); if (not (aim and I.db.arrow.shown) or panelOn()) and not TK.preview then arrow:Hide() end end
   return arrow
 end
 
@@ -1302,6 +1326,7 @@ function TK:Stop(why)
   relight()
   if arrow then arrow:Hide() end
   if I.HeadsUp then I.HeadsUp:Hide() end
+  if I.Panel then I.Panel:Hide() end
   updateMinimap(nil)
   TK:RefreshMap()
   I:Fire("IN_STOPPED", why)
@@ -1313,7 +1338,13 @@ end
 
 -- ------------------------------------------------------------------ layout mode
 -- the real arrow, shown with an example on it while you move and style it (Layout.lua)
+-- (Panel.lua: another way to show it was picked)
+function TK.ArrowShown()
+  if arrow and not (aim and I.db.arrow.shown ~= false) or panelOn() and arrow then arrow:Hide() end
+  updateArrow(D:PlayerPos())
+end
 function TK:Preview(on)
+  if panelOn() then on = false end
   TK.preview = on and true or nil
   if on then
     if not arrow then buildArrow() end
@@ -1333,6 +1364,6 @@ function TK:Preview(on)
     arrow:EnableMouse(true)
     arrow:SetScale(I.db.arrow.scale or 1)
     TK:PlaceArrow()
-    if not (aim and I.db.arrow.shown) then arrow:Hide() end
+    if not (aim and I.db.arrow.shown) or panelOn() then arrow:Hide() end
   end
 end

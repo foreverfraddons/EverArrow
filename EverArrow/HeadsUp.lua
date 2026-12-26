@@ -29,7 +29,8 @@ function H:Refresh()
   if H.preview then H:Preview(true) else H:Apply(); if I.Track.UpdateArrow then pcall(I.Track.UpdateArrow) end end
   if I.Track.PlaceArrow then I.Track:PlaceArrow() end
 end
-function H.On() return I.db ~= nil and H.Cfg().shown ~= false end
+-- (not beside the bar, the dial or the ring: they say it - Panel.lua)
+function H.On() return I.db ~= nil and H.Cfg().shown ~= false and not (I.Panel and I.Panel.On()) end
 
 local function build()
   local h = H.Cfg()

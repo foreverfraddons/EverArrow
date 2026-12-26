@@ -17,6 +17,7 @@ function E.On() return EUI() ~= nil end
 
 -- the real frame of each element, built when it isn't there yet
 local FRAMES = {
+  panel = function() return I.Panel.On() and I.Panel.Style() ~= "feet" and I.Panel.Frame() or nil end,
   arrow = function() return I.Track.Frame and I.Track.Frame() or _G.EverArrowArrow end,
   guide = function() return I.Guide.Frame and I.Guide.Frame() or _G.EverArrowGuide end,
   headsup = function() return I.HeadsUp.Frame() end,
@@ -44,6 +45,9 @@ pages.Arrow = function(parent, y)
   local shapes, order = {}, {}
   for i, name in ipairs(I.Track.ARROWS) do shapes[i] = name; order[i] = i end
   y = y - row(w.SectionHeader, w, parent, "Arrow", y)
+  local how, horder = {}, {}
+  for i, s in ipairs(I.Panel.STYLES) do how[s.id] = s.label; horder[i] = s.id end
+  y = y - row(w.Dropdown, w, parent, "Arrow and steps", y, how, function() return I.Panel.Style() end, function(v) I.Panel.SetStyle(v) end, horder)
   y = y - row(w.Toggle, w, parent, "Show the arrow", y, function() return a.shown ~= false end, function(v) a.shown = v; arrowLook() end)
   y = y - row(w.Dropdown, w, parent, "Shape", y, shapes, function() return a.style or 1 end, function(v) a.style = v; arrowLook() end, order)
   y = y - row(w.Slider, w, parent, "Size", y, 0.6, 2.5, 0.05, function() return a.scale or 1 end, function(v) a.scale = v; arrowLook() end)
@@ -128,7 +132,7 @@ function E.Register()
       noInitHook = true,               -- (EverArrow places its frames itself)
       getFrame = function() local ok, f = pcall(getF); return ok and f or nil end,
       getSize = function() return sizeOf(el) end,
-      isHidden = function() return el.hidden and el.hidden() or false end,
+      isHidden = function() return el.hidden and el.hidden() or el.gone and el.gone() or false end,
       loadPos = function()
         local at = el.get()
         if not (at and at[1]) then return nil end
@@ -156,8 +160,8 @@ function E.Register()
       end,
       clearPos = function() el.set(nil) end,
       applyPos = function() if LM.Apply then pcall(LM.Apply, el) end end,
-      elementOptions = (moduleKey and (el.key == "arrow" or el.key == "headsup"))
-        and { module = moduleKey, page = el.key == "arrow" and "Arrow" or "Heads up" } or nil,
+      elementOptions = (moduleKey and (el.key == "arrow" or el.key == "headsup" or el.key == "panel"))
+        and { module = moduleKey, page = el.key == "headsup" and "Heads up" or "Arrow" } or nil,
     }
     local ok, made = pcall(e.MakeUnlockElement, opts)
     list[#list + 1] = (ok and type(made) == "table") and made or opts
