@@ -463,12 +463,15 @@ function I:Route(from, to)
   return { b }
 end
 -- EverArrow:TravelPlan(from, to) -> { steps = { { type = "walk"/"fly"/"ride"/"hearth", text, to }, ... }, t = seconds }
-function I:TravelPlan(from, to, name)
+-- 4th argument, for a list with many of them (R-19): { quick = true } = without the walking map (a walk is a guess, unless it was worked out
+-- before); { tick = fn } = the same answer as always, fn is called every ms or so: yield there, in a coroutine and with no pcall in between
+function I:TravelPlan(from, to, name, opts)
   if not D:Load() then return nil end
   local a = from and pointOf(from) or D:PlayerPos()
   local b = pointOf(to)
   if not (a and b) then return nil end
-  local ok, route = pcall(TR.Route, TR, a, b, name or "Target")
+  if opts and opts.tick then return TR:Route(a, b, name or "Target", { tick = opts.tick, quick = opts.quick }) end
+  local ok, route = pcall(TR.Route, TR, a, b, name or "Target", opts and opts.quick and { quick = true } or nil)
   return ok and route or nil
 end
 

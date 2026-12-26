@@ -750,8 +750,11 @@ local function graph(here, to, opts)
       math.floor(b.x / 5), math.floor(b.y / 5), tostring(bz and math.floor(bz / 4)))
     local m = meshMemo[key]
     if m ~= nil then return m or nil end
-    if I.InCombat() then return nil end
-    local ok, p, len = pcall(Mh.Path, a.i, a.x, a.y, b.x, b.y, { az = az, bz = bz })
+    if I.InCombat() or opts and opts.quick then return nil end
+    -- (with a tick no pcall round it: the game's Lua can't pause inside one)
+    local ok, p, len
+    if opts and opts.tick then ok, p, len = true, Mh.Path(a.i, a.x, a.y, b.x, b.y, { az = az, bz = bz, tick = opts.tick })
+    else ok, p, len = pcall(Mh.Path, a.i, a.x, a.y, b.x, b.y, { az = az, bz = bz }) end
     m = ok and p and type(len) == "number" and len >= s * 0.95 and len or false
     meshMemo[key] = m
     meshN = meshN + 1
@@ -803,7 +806,7 @@ local function graph(here, to, opts)
   return V, edges
 end
 
-local function dijkstra(V, edges)
+local function dijkstra(V, edges, tick)
   local dist, prev, how, done = { 0 }, {}, {}, {}
   while true do
     local u, best
@@ -813,6 +816,7 @@ local function dijkstra(V, edges)
     if not u then return nil end
     if u == 2 then break end
     done[u] = true
+    if tick then tick() end
     for _, e in ipairs(edges(u)) do
       local v, nd = e[1], best + e[2]
       if not done[v] and (not dist[v] or nd < dist[v]) then dist[v], prev[v], how[v] = nd, u, e[3] end
@@ -854,7 +858,7 @@ end
 function TR:Route(here, to, label, opts)
   if not (here and to) then return nil end
   local V, edges = graph(here, to, opts)
-  local chain, total = dijkstra(V, edges)
+  local chain, total = dijkstra(V, edges, opts and opts.tick)
   if not chain then return nil end
   local steps = {}
   local final = "Go to " .. (label or "your target")

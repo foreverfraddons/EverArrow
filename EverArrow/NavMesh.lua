@@ -55,7 +55,10 @@ local function tileKey(tx, ty) return tx * 64 + ty end
 -- decode one tile -> { tx, ty, X1, Y1, vx, vy, vz, pa, ps, pn, pi, cx, cy, cz, nb, bucket }
 -- (a search in the background passes its tick: unpacking a big tile takes tens of ms, so it pauses
 -- inside that too)
-local liveTick
+-- (R-19: only for the search it belongs to - another one, run while this one pauses, has its own or none; it used to switch this one's off,
+-- and the rest of it ran in one go)
+local liveTick, liveCo
+local function breathe() if liveTick and coroutine.running() == liveCo then liveTick() end end
 function M.PolyKey(x, y, z) return floor(x * 2 + 0.5) .. "," .. floor(y * 2 + 0.5) .. "," .. floor(z * 2 + 0.5) end
 local function decode(inst, tx, ty)
   local d = data(inst)
@@ -72,6 +75,7 @@ local function decode(inst, tx, ty)
     vy[k] = Y1 - num(s, p + 2, 2) / 2
     vz[k] = zb + num(s, p + 4, 3) / 2
     p = p + 7
+    if k % 300 == 0 then breathe() end
   end
   local pa, ps, pn, pi = {}, {}, {}, {}
   local cx, cy, cz, pr = {}, {}, {}, {}
@@ -80,7 +84,7 @@ local function decode(inst, tx, ty)
   local bucket = {}
   local BS = T / 16
   for k = 1, np do
-    if liveTick and k % 300 == 0 then liveTick() end
+    if k % 100 == 0 then breathe() end
     local h = DEC[byte(s, p)]; p = p + 1
     local area, n = h % 4, floor(h / 4) + 3
     pa[k], ps[k], pn[k] = area, #pi + 1, n
@@ -134,10 +138,14 @@ local function decode(inst, tx, ty)
   if hid then
     dead = {}
     for k = 1, np do
-      if liveTick and k % 300 == 0 then liveTick() end
+      if k % 100 == 0 then breathe() end
       if hid[M.PolyKey(cx[k], cy[k], cz[k])] then dead[k] = true end
     end
-    for k = 1, np do for j = ps[k], ps[k] + pn[k] - 1 do if dead[k] or dead[ne[j]] then ne[j] = 0 end end end
+    for k = 1, np do
+      if k % 300 == 0 then breathe() end
+      for j = ps[k], ps[k] + pn[k] - 1 do if dead[k] or dead[ne[j]] then ne[j] = 0 end end
+    end
+    breathe()
     for bk, l in pairs(bucket) do
       local l2 = {}
       for _, k in ipairs(l) do if not dead[k] then l2[#l2 + 1] = k end end
@@ -149,6 +157,7 @@ local function decode(inst, tx, ty)
   if shut then
     local function at(v, x, y) return math.abs(vx[v] - x) < 0.3 and math.abs(vy[v] - y) < 0.3 end
     for k = 1, np do
+      if k % 300 == 0 then breathe() end
       local n, s0 = pn[k], ps[k]
       for j = 1, n do
         if ne[s0 + j - 1] and ne[s0 + j - 1] > 0 then
@@ -183,7 +192,12 @@ local function getTile(inst, tx, ty)
       M.missed = true
       if M.AheadTile then M.AheadTile(inst, tx, ty) end
       return nil
-    else v = decode(inst, tx, ty) end
+    else
+      v = decode(inst, tx, ty)
+      -- (it can pause: somebody else may have unpacked this one meanwhile, or all were put away)
+      if t[k] ~= nil then v = t[k]; if v then clock = clock + 1; used[v] = clock end return v or nil end
+      if tiles[inst] ~= t then return v or nil end
+    end
     t[k] = v
     if v then
       nUsed = nUsed + 1
@@ -303,10 +317,10 @@ function M.AheadStep(ms)
       end
     end
     if aheadJob then
-      local saved = liveTick
-      liveTick = function() if clockF() - t0 > ms then coroutine.yield() end end
+      local saved, savedCo = liveTick, liveCo
+      liveTick, liveCo = function() if clockF() - t0 > ms then coroutine.yield() end end, aheadJob.co
       local ok, res = coroutine.resume(aheadJob.co)
-      liveTick = saved
+      liveTick, liveCo = saved, savedCo
       if not ok or coroutine.status(aheadJob.co) == "dead" then
         local j = aheadJob
         aheadJob = nil
@@ -534,12 +548,34 @@ end
 
 -- neighbours of a polygon across the tile's edges: edges lying on the tile's border line, matched with the next
 -- tile's polygons whose edges lie on the same line and overlap (z within 3 yd)
+-- (a tile's edges near one of its four sides, in order: found once, not again for every polygon on the other side of the line)
+local function sideEdges(u, side)
+  local all = u.sides
+  if not all then all = {}; u.sides = all end
+  local l = all[side]
+  if l then return l end
+  l = {}
+  local flat = side == "n" or side == "s"
+  local v, at = flat and u.vx or u.vy, (flat and u.X1 or u.Y1) - ((side == "s" or side == "w") and u.T or 0)
+  for k = 1, u.np do
+    if k % 200 == 0 then breathe() end
+    if not (u.dead and u.dead[k]) then
+      local n, s0 = u.pn[k], u.ps[k]
+      for j = 0, n - 1 do
+        local a, b = u.pi[s0 + j], u.pi[s0 + ((j + 1) % n)]
+        if math.abs(v[a] - at) < 2 and math.abs(v[b] - at) < 2 then l[#l + 1] = k; l[#l + 1] = a; l[#l + 1] = b end
+      end
+    end
+  end
+  all[side] = l
+  return l
+end
+local OTHER = { n = "s", s = "n", e = "w", w = "e" }
 local function borderLinks(t, k)
   local c = t.cross[k]
   if c then return c end
   c = {}
-  t.cross[k] = c
-  if t.dead and t.dead[k] then return c end
+  if t.dead and t.dead[k] then t.cross[k] = c return c end
   local n, s0 = t.pn[k], t.ps[k]
   local T = t.T
   for j = 0, n - 1 do
@@ -560,11 +596,10 @@ local function borderLinks(t, k)
         local lo, hi
         if horiz then lo, hi = math.min(ay, by), math.max(ay, by) else lo, hi = math.min(ax, bx), math.max(ax, bx) end
         local za = (t.vz[a] + t.vz[b]) / 2
-        for k2 = 1, u.np do
-          local n2, s2 = u.pn[k2], u.ps[k2]
-          if u.dead and u.dead[k2] then n2 = 0 end
-          for j2 = 0, n2 - 1 do
-            local a2, b2 = u.pi[s2 + j2], u.pi[s2 + ((j2 + 1) % n2)]
+        local near = sideEdges(u, OTHER[side])
+        for q = 1, #near, 3 do
+          do
+            local k2, a2, b2 = near[q], near[q + 1], near[q + 2]
             local on
             if horiz then on = math.abs(u.vx[a2] - ax) < 0.8 and math.abs(u.vx[b2] - ax) < 0.8
             else on = math.abs(u.vy[a2] - ay) < 0.8 and math.abs(u.vy[b2] - ay) < 0.8 end
@@ -586,6 +621,7 @@ local function borderLinks(t, k)
       end
     end
   end
+  t.cross[k] = c                  -- (whole: a pause above mustn't leave others a half filled one)
   return c
 end
 
@@ -819,7 +855,7 @@ end
 
 -- a walking path: list of { i, x, y, z } from a to b (without a), its length and the share of it on roads, or nil
 -- opts: snap = yd to look for ground round a spot that isn't on the mesh (default 12), roads = true (prefer roads), wall = function(ax, ay, bx, by) -> true when a hand-drawn wall cuts it,
---       maxNodes, tick = function() (called every 200 polygons: yield in a coroutine)
+--       maxNodes, tick = function() (called every ms or so, also while a tile is unpacked: yield in a coroutine)
 -- the height of a spawn at a spot (ForeverDB spwz, since .158: the server databases' spawns with their height,
 -- for everything with 30 spawns or fewer - quest givers, vendors, trainers, quest objects), so a target upstairs
 -- gets the upper floor and not the street under it; nil = no spawn within 2 yd
@@ -829,18 +865,22 @@ function M.SpawnZ(inst, x, y)
   local src = db and db.spwz
   if not src or not inst or not x then return nil end
   if not spz then
-    spz, spc = {}, {}
+    -- (all of them once, ~50 ms: in bites when a search asks that can pause)
+    local all, live, seen = {}, {}, 0
     for key, list in pairs(src) do
       local alive = byte(key) == 99            -- "c..."
+      seen = seen + 1
+      if seen % 100 == 0 then breathe() end
       for _, s in ipairs(list) do
         local m = s[1]
         for j = 2, #s - 2, 3 do
           local at = m * 1e10 + (floor(s[j]) + 30000) * 1e5 + floor(s[j + 1]) + 30000
-          spz[at] = s[j + 2]
-          if alive then spc[at] = s[j + 2] end
+          all[at] = s[j + 2]
+          if alive then live[at] = s[j + 2] end
         end
       end
     end
+    spz, spc = spz or all, spc or live
   end
   local fx, fy = floor(x), floor(y)
   local best, bd
@@ -1326,9 +1366,16 @@ local pathIn
 function M.Path(inst, ax, ay, bx, by, opts)
   opts = opts or {}
   -- (no pcall round it: a coroutine can't pause inside one in the game's Lua)
-  liveTick = opts.tick
+  -- (while it pauses, nobody else's work runs into this one's tick, and theirs doesn't end it)
+  local tick, co = opts.tick, coroutine.running()
+  local function mine()
+    liveTick, liveCo = nil, nil
+    tick()
+    liveTick, liveCo = mine, co
+  end
+  if tick then liveTick, liveCo = mine, co else liveTick, liveCo = nil, nil end
   local p, len, rs = pathIn(inst, ax, ay, bx, by, opts)
-  liveTick = nil
+  liveTick, liveCo = nil, nil
   return p, len, rs
 end
 function pathIn(inst, ax, ay, bx, by, opts)
@@ -1395,6 +1442,7 @@ path = function(inst, ax, ay, bx, by, opts)
     while q[h] do
       if #q > (opts.pocket or 400) then return false end
       local c = q[h]; h = h + 1
+      if h % 16 == 0 then breathe() end
       if other[c[1]] then return false end
       for _, e in ipairs(neighbours(c[2], c[3])) do
         if not seen[e[1]] then seen[e[1]] = true; q[#q + 1] = { e[1], e[2], e[3] } end
@@ -1465,7 +1513,7 @@ path = function(inst, ax, ay, bx, by, opts)
       if goal[cur] then found = cur; break end
       seen = seen + 1
       if seen > maxN then M.badStart = false return nil end
-      if opts.tick and seen % 8 == 0 then opts.tick() end      -- (its own time check: often - a slice ends on time)
+      if seen % 8 == 0 then breathe() end      -- (its own time check: often - a slice ends on time)
       local t, k = nodeT[cur], nodeP[cur]
       -- (each way on: no table made for it - in-tile edges straight from the tile, the tile edges' and links' lists
       -- kept with the tile)
