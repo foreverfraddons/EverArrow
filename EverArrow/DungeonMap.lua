@@ -407,7 +407,7 @@ local function askNext()
   if not id then if asker then asker:Hide() end return end
   if not asker then
     local ok, m = pcall(CreateFrame, "PlayerModel", nil, UIParent)
-    if not (ok and m and m.SetCreature) then askList = {}; return end
+    if not (ok and m and m.SetCreature) then askList = {}; tries = setmetatable({}, { __index = function() return 9 end }); return end
     asker = m
     m:SetSize(8, 8); m:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0); m:SetAlpha(0)
     if m.EnableMouse then m:EnableMouse(false) end
@@ -1006,6 +1006,7 @@ local function signFor(V, q, s, px, py, size, p, count)
   end
   return b, sel
 end
+local BESIDE = { { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, -1 }, { 0, 1 }, { 1, -1 }, { -1, 1 } }
 local function bossMarker(V, b, px, py, room)
   local dead = DG.IsDead and DG.IsDead(b.name)
   local st = V.stopOf and V.stopOf[b.name]
@@ -1018,7 +1019,7 @@ local function bossMarker(V, b, px, py, room)
   local sel = V.tabShown == "b" and V.card and V.card.boss == b and V.card:IsShown()
   local size = b.rare and 18 or (nxt or sel) and 34 or 28
   -- (two at one spot: side by side, both to be seen and clicked)
-  for _, o in ipairs({ { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, -1 }, { 0, 1 }, { 1, -1 }, { -1, 1 } }) do
+  for _, o in ipairs(BESIDE) do
     local x, y, free = px + o[1] * 23, py + o[2] * 23, true
     for k = 1, V.nButtons do
       local q = V.buttons[k]
@@ -1060,9 +1061,11 @@ local function bossMarker(V, b, px, py, room)
   end
   return dead, sel or nxt
 end
-DM.BossButton = function(b, px, py, V) return bossMarker(V or DM.Main(), b, px, py) end
 -- the spots of a step lying close together: one sign (Stratholme's 15 souls were 60 dots), the biggest first
+local clusterOf = setmetatable({}, { __mode = "k" })
 local function clusters(spots)
+  local had = clusterOf[spots]
+  if had then return had end
   local out = {}
   for _, p in ipairs(spots) do
     local hit
@@ -1070,6 +1073,7 @@ local function clusters(spots)
     if hit then hit.n = hit.n + 1 else out[#out + 1] = { p = p, n = 1, k = #out } end
   end
   table.sort(out, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.k < b.k end)
+  clusterOf[spots] = out
   return out
 end
 -- the shaded ground of the quest picked: where its enemies / things are

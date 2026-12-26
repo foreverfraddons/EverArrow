@@ -51,7 +51,8 @@ local function remember(m, x, y)
 end
 local function put(pt, label)
   local map, mx, my = D:MapPos(pt)
-  if not map or not canPin(map) then return false end
+  -- (no pin possible there: the last target's goes, or its marker in the world would carry this one's name)
+  if not map or not canPin(map) then if W:IsOurs() then W:Clear() end return false end
   -- leading you to a pin that is already there (yours): not EverArrow's own
   local m0, x0, y0 = current()
   local yours = m0 and same(m0, x0, y0, map, mx, my)

@@ -55,7 +55,7 @@ function PL.Avoid(inst, key)
 end
 
 -- ------------------------------------------------------------------ recording a walk
-local function start(target)
+local function start(target, tries)
   local here = D:PlayerPos()
   if not (here and target and target.i == here.i) then leg = nil; return end
   local straight = D.Dist(here, target)
@@ -65,6 +65,13 @@ local function start(target)
   if fx and (not Q.Nav.OnFixed or Q.Nav.OnFixed(fx, here, 200)) then leg = nil; return end
   local line = { { i = here.i, x = here.x, y = here.y } }
   local path = Q.Nav and Q.Nav:Route(here, target) or { target }
+  -- (the way is still being worked out: a straight line till then, and that isn't what you're following)
+  if path and path.pending then
+    leg = nil
+    tries = (tries or 0) + 1
+    if tries <= 8 then Q.After(1, function() if not leg and Q.Track and Q.Track:Current() and Q.Track:Current().pt == target then start(target, tries) end end) end
+    return
+  end
   for _, p in ipairs(path or {}) do line[#line + 1] = { i = p.i, x = p.x, y = p.y } end
   leg = { target = { i = target.i, x = target.x, y = target.y }, from = line[1], straight = straight,
     line = line, walked = 0, t0 = now(), last = here, trail = { line[1] }, map = D:MapPos(here) }
@@ -86,6 +93,8 @@ local function finish()
   end
   -- the line went where you couldn't: spots on it far from everything you walked
   if ratio < DETOUR then return end
+  -- (only where the old grid finds the way: with a walking map nobody reads these, and going round for a herb isn't a wall)
+  if Q.Mesh and Q.Mesh.Has and Q.Mesh.Has(lg.from.i) then return end
   local av = c.avoid[lg.from.i] or {}
   c.avoid[lg.from.i] = av
   local marked = 0
@@ -137,6 +146,7 @@ function PL:Tick(dt)
   local d = D.Dist(here, leg.last)
   if leg.away then
     leg.away = nil
+    if d > 300 then leg = nil; return end                          -- (a hearth or a summoning in between, no walk)
     leg.walked = leg.walked + d                                    -- (at least the straight hop across)
   elseif d < 60 * (dt or 0.5) + 5 then leg.walked = leg.walked + d end   -- not a teleport
   leg.last = here

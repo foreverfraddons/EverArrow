@@ -4,7 +4,8 @@
 -- From OpenMap's Places data (Questicus Maps: WorldMap/Data/Forever/Places.lua, generated from the game's tables,
 -- build 1.60.1.70245) - MIT, Copyright (c) 2026 OpenMap contributors: LICENSE-OpenMap.txt. Entrances close together
 -- share one spot (Blackrock Mountain, Scarlet Monastery's wings, Dire Maul's).
---   [instance map id] = { name = ..., { continent, x, y } | { map = uiMapID, mx = 0-1, my = 0-1 }, ... }
+--   (a fourth number: the height, where the door lies deep under the ground above it)
+--   [instance map id] = { name = ..., { continent, x, y, z } | { map = uiMapID, mx = 0-1, my = 0-1 }, ... }
 local I = EverArrow
 I.ENTRANCES = {
   [33] = { name = "Shadowfang Keep", { 0, -231.0, 1571.6 } },
@@ -12,15 +13,15 @@ I.ENTRANCES = {
   [36] = { name = "Deadmines", { 0, -11207.8, 1681.2 } },
   [43] = { name = "Wailing Caverns", { 1, -751.1, -2209.2 } },
   [47] = { name = "Razorfen Kraul", { 1, -4459.4, -1660.2 } },
-  [48] = { name = "Blackfathom Deeps", { 1, 4249.1, 748.4 } },
+  [48] = { name = "Blackfathom Deeps", { 1, 4249.1, 748.4, -24.3 } },
   [70] = { name = "Uldaman", { 0, -6060.2, -2955.0 } },
   [90] = { name = "Gnomeregan", { 0, -5162.7, 931.6 } },
-  [109] = { name = "Sunken Temple", { 0, -10170.1, -3996.0 } },
+  [109] = { name = "Sunken Temple", { 0, -10170.1, -3996.0, -112.9 } },
   [129] = { name = "Razorfen Downs", { 1, -4662.9, -2535.9 } },
   [189] = { name = "Scarlet Monastery", { 0, 2892.2, -811.3 } },
   [209] = { name = "Zul'Farrak", { 1, -6790.6, -2891.3 } },
   [229] = { name = "Blackrock Spire", { 0, -7522.5, -1233.0 } },
-  [230] = { name = "Blackrock Depths", { 0, -7178.1, -928.6 } },
+  [230] = { name = "Blackrock Depths", { 0, -7178.1, -928.6, 166.0 } },
   [249] = { name = "Onyxia's Lair", { 1, -4753.3, -3752.4 } },
   [289] = { name = "Scholomance", { 0, 1274.8, -2552.6 } },
   [309] = { name = "Zul'Gurub", { 0, -11916.1, -1224.6 } },
@@ -65,7 +66,7 @@ I.DOORS = {
             { "West wing - north door", 1, -3742.0, 1249.2, 160.2, 31.56, 159.45, -3.5, 18249 }, { "North wing", 1, -3520.6, 1068.7, 161.1, 255.25, -16.06, -2.6, 18249 } },
 }
 -- (Molten Core's own door - "The Molten Core Window Entrance", low in Blackrock Mountain - not Blackrock Spire's)
-I.ENTRANCES[409] = { name = "Molten Core", { 0, -7510.9, -1035.9 } }
+I.ENTRANCES[409] = { name = "Molten Core", { 0, -7510.9, -1035.9, 180.9 } }
 
 -- a locked door you have no key for? (the key ring counts; a rogue can pick these)
 function I.DoorLocked(d)
@@ -99,7 +100,7 @@ function I.Doors(inst)
       local i, x, y = I.Data:WorldPos(s.map, s.mx, s.my)
       if i then p = { i = i, x = x, y = y } end
     else
-      p = { i = s[1], x = s[2], y = s[3] }
+      p = { i = s[1], x = s[2], y = s[3], z = s[4] }
     end
     if p then p.name = e.name; out[#out + 1] = p end
   end

@@ -323,6 +323,7 @@ local function build()
     s.label:SetText(L["Press a key (Escape: cancel)"])
     s:EnableKeyboard(true)
     s:SetScript("OnKeyDown", function(self, key)
+      if key:find("^[LR]?SHIFT$") or key:find("^[LR]?CTRL$") or key:find("^[LR]?ALT$") then return end        -- (the key it goes with is still to come)
       self:EnableKeyboard(false)
       self:SetScript("OnKeyDown", nil)
       if key ~= "ESCAPE" and not key:find("SHIFT") and not key:find("CTRL") and not key:find("ALT") then

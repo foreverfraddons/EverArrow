@@ -14,10 +14,11 @@ local SKULL = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8"
 local FLIGHT = "Interface\\Icons\\Ability_Mount_Gryphon_01"
 local frame
 
+local HDEF = { shown = true, scale = 1, icon = true, title = true, dist = true, step = true, objectives = true }
 function H.Cfg()
   I.db.headsup = I.db.headsup or {}
   local h = I.db.headsup
-  for k, v in pairs({ shown = true, scale = 1, icon = true, title = true, dist = true, step = true, objectives = true }) do
+  for k, v in pairs(HDEF) do
     if h[k] == nil then h[k] = v end
   end
   return h
@@ -100,6 +101,7 @@ end
 -- the layout mode / Unlock Mode: an example on it
 function H:Preview(on)
   H.preview = on and true or nil
+  if not on and frame then frame:EnableMouse(true) end
   if not H.On() then if frame then frame:Hide() end return end
   if on then
     local f = H.Frame()
@@ -163,4 +165,3 @@ function H:Sync(arrow, aim)
 end
 function H:Hide() if frame then frame:Hide() end end
 
-I:On("IN_LOOK", function() if frame then frame.title:SetTextColor(T.c.gold[1], T.c.gold[2], T.c.gold[3]) end end)

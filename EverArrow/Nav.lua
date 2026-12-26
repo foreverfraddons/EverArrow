@@ -44,9 +44,11 @@ end
 -- world-coordinate spawns of a continent (ForeverDB spw), once per continent
 local function buildInstance(inst)
   if built[inst] then return end
-  built[inst] = true
   local db = D.db
+  local seen = 0
   for _, groups in pairs(db.spw or {}) do
+    seen = seen + 1
+    if seen % 25 == 0 then N.tick() end
     for _, g in ipairs(groups) do
       if g[1] == inst then
         for j = 2, #g - 1, 2 do mark(inst, g[j], g[j + 1]) end
@@ -60,6 +62,7 @@ local function buildInstance(inst)
     walk[inst] = w
     for k in pairs(tr) do w[k] = true end
   end
+  built[inst] = true
 end
 
 -- map-only spawns (WoW Forever's new zones) of the map you are on
@@ -101,7 +104,7 @@ local function zoneOfCell(inst, k, cx, cy)
   local z = t[k]
   if z == nil then
     z = D:ZoneAt(inst, (cx + 0.5) * CELL, (cy + 0.5) * CELL) or false
-    if zcellN >= 80000 then wipe(t); zcellN = 0 end
+    if zcellN >= 80000 then wipe(zcell); zcellN = 0; t = {}; zcell[inst] = t end
     t[k] = z
     zcellN = zcellN + 1
   end
@@ -245,7 +248,6 @@ function N.SetWall(i, id, pts, floor)
   end
   if Q.Floors and Q.Floors.Changed then Q.Floors.Changed() end
   N.WallsChanged()
-  if Q.Planner then Q.Planner:Replan(1) end
 end
 -- put a wall that exists on a floor / make it a uniwall ("*") / back to the bottom floor (false)
 function N.SetWallFloor(i, id, floor)
@@ -498,89 +500,6 @@ function N.WallGridFor(from, to)
   if (co and not isMain) or N.syncWalls then return N.WallGrid(from, to) end
   return nil
 end
--- the shortest way round hand-drawn walls: points just past each wall's ends and off both sides of its
--- bends, joined where nothing's in the way (a visibility graph), searched from you to the target.
--- Only walls near the way count (at most 160 points).
-local WALL_OFF = 7              -- yards off a wall's end / bend (past the 3-yard pad)
-function N.WallWay(from, to)
-  local i = from.i
-  local pad = 350
-  local minx, maxx = math.min(from.x, to.x) - pad, math.max(from.x, to.x) + pad
-  local miny, maxy = math.min(from.y, to.y) - pad, math.max(from.y, to.y) + pad
-  local nodes = { { x = from.x, y = from.y }, { x = to.x, y = to.y } }
-  local cand = {}
-  local sx, sy = to.x - from.x, to.y - from.y
-  local sl2 = sx * sx + sy * sy
-  local function add(x, y)
-    if x >= minx and x <= maxx and y >= miny and y <= maxy then
-      -- (how far off the straight way: the nearest ones are kept when there are too many)
-      local t = sl2 > 0 and math.max(0, math.min(1, ((x - from.x) * sx + (y - from.y) * sy) / sl2)) or 0
-      local d = (x - from.x - sx * t) ^ 2 + (y - from.y - sy * t) ^ 2
-      cand[#cand + 1] = { x = x, y = y, d = d }
-    end
-  end
-  for _, wl in pairs(wallList(i)) do
-    local n = wl.n
-    local m = #n / 2
-    for k = 1, m do
-      local x, y = n[2 * k - 1], n[2 * k]
-      if x >= minx and x <= maxx and y >= miny and y <= maxy then
-        if k == 1 or k == m then
-          -- past the end, along the wall
-          local ox, oy = (k == 1) and n[3] or n[2 * k - 3], (k == 1) and n[4] or n[2 * k - 2]
-          local dx, dy = x - ox, y - oy
-          local l = math.sqrt(dx * dx + dy * dy)
-          if l > 0 then add(x + dx / l * WALL_OFF, y + dy / l * WALL_OFF) end
-        else
-          -- off both sides of a bend
-          local ax, ay = n[2 * k - 3], n[2 * k - 2]
-          local bx, by = n[2 * k + 1], n[2 * k + 2]
-          local u1x, u1y = x - ax, y - ay
-          local u2x, u2y = bx - x, by - y
-          local l1, l2 = math.sqrt(u1x * u1x + u1y * u1y), math.sqrt(u2x * u2x + u2y * u2y)
-          if l1 > 0 and l2 > 0 then
-            local nx, ny = -(u1y / l1 + u2y / l2), (u1x / l1 + u2x / l2)
-            local nl = math.sqrt(nx * nx + ny * ny)
-            if nl > 0.05 then
-              nx, ny = nx / nl, ny / nl
-              add(x + nx * WALL_OFF, y + ny * WALL_OFF)
-              add(x - nx * WALL_OFF, y - ny * WALL_OFF)
-            end
-          end
-        end
-      end
-    end
-  end
-  if #cand > 160 then table.sort(cand, function(p, q) return p.d < q.d end) end
-  for k = 1, math.min(160, #cand) do nodes[#nodes + 1] = cand[k] end
-  -- Dijkstra over the points, edges checked lazily
-  local n = #nodes
-  local dist, prev, done = { [1] = 0 }, {}, {}
-  for _ = 1, n do
-    local u, ud
-    for k = 1, n do
-      if not done[k] and dist[k] and (not ud or dist[k] < ud) then u, ud = k, dist[k] end
-    end
-    if not u or u == 2 then break end
-    done[u] = true
-    local a = nodes[u]
-    for v = 1, n do
-      if not done[v] then
-        local b = nodes[v]
-        local d = ud + math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
-        if (not dist[v] or d < dist[v]) and not hitsWall(i, a.x, a.y, b.x, b.y) then dist[v], prev[v] = d, u end
-      end
-    end
-  end
-  if not dist[2] then return nil end
-  local out, k = {}, 2
-  while k and k ~= 1 do
-    table.insert(out, 1, { i = i, x = nodes[k].x, y = nodes[k].y })
-    k = prev[k]
-  end
-  out[#out] = to
-  return out
-end
 -- round a wall: the end of the whole wall line nearer the way (a little past it)
 local function roundWall(i, from, to)
   local best, bd
@@ -778,7 +697,7 @@ end
 local function flightTaken()
   if askFrame and askFrame:IsShown() then
     askFrame:Hide()
-    if askFrame.key then roadAsked[askFrame.key] = nil end
+    if askFrame.key then roadAsked[askFrame.key] = nil; N.ForgetRoutes() end
   end
 end
 for _, ev in ipairs({ "PLAYER_CONTROL_LOST", "TAXIMAP_CLOSED" }) do
@@ -952,7 +871,7 @@ function N:Path(from, to, oneLeg)
   -- between them, past their ends) - the grid's 20-yard squares can't see a narrow opening, so its way
   -- can go far round or (corners joined up) over a wall
   if hasWalls then
-    -- (WallWay's visibility graph is far too slow with many walls - seconds - so only the grid; in
+    -- (a visibility graph was far too slow with many walls - seconds - so only the grid; in
     -- the game it's worked out in the background and used once it's there)
     local vis = N.WallGridFor and N.WallGridFor(from, to)
     local ok, a = softcall(grid)
@@ -983,35 +902,75 @@ end
 -- most of Questicus' lag while guiding). A target is keyed to 10 yards; the path's last point is
 -- always the exact target. Recomputed when the target changes, after 8 s, or when you leave the path
 local cache, cacheN = {}, 0
-function N:Forget() wipe(cache); cacheN = 0; wipe(zcell); wipe(wallSegs); wipe(wgDone) end
+function N:Forget() wipe(cache); cacheN = 0; wipe(zcell); zcellN = 0; wipe(meshFails); wipe(wallSegs); wipe(wgDone) end
 function N.ForgetRoutes() wipe(cache); cacheN = 0 end
 -- route searches in the background, one at a time, a few ms a frame
 local bgQueue, bgJob = {}, nil
+local parked = {}                            -- (put aside, the last one first)
 function N.Background(key, e, from, to)
-  if bgJob and bgJob.key == key then return end
-  bgQueue[key] = { key = key, e = e, from = from, to = to, lead = (N.lead == to) or nil }
+  if bgJob and bgJob.key == key and bgJob.e == e then return end      -- (one for an entry thrown out meanwhile answers nobody)
+  for _, j in ipairs(parked) do if j.key == key and j.e == e then return end end
+  bgQueue[key] = { key = key, e = e, from = from, to = to }
 end
 -- any other long piece of work (the roads question's two searches): fn runs in the background too
-function N.BackgroundDo(key, fn)
+-- opts: first = right after the arrow's own way; gone() = true once nobody waits for it any more: dropped, also halfway
+function N.BackgroundDo(key, fn, opts)
   if bgJob and bgJob.key == key then return end
-  bgQueue[key] = { key = key, fn = fn }
+  bgQueue[key] = { key = key, fn = fn, first = opts and opts.first, gone = opts and opts.gone }
 end
 if CreateFrame then
   N.bgFrame = CreateFrame("Frame")
+  -- (the arrow's own NOW: the search for the target before kept its place in front, a near one waited 8 s behind it. By its key,
+  -- not its table: back to a place you had a moment ago is the search put aside then)
+  local function own(j) return j.key ~= nil and j.key == N.leadKey and (not j.e or cache[j.key] == j.e) end
+  local function ownWaits()
+    for _, j in pairs(bgQueue) do if own(j) then return true end end
+    for _, j in ipairs(parked) do if own(j) then return true end end
+    return false
+  end
   N.bgFrame:SetScript("OnUpdate", function()
+    -- (the arrow's own way doesn't wait behind something else's long search - it stood on "Finding the way..." for 14 s: that one is
+    -- put aside and goes on after - audit 2026-12-26)
+    if bgJob and bgJob.gone and bgJob.gone() then bgJob = nil end
+    if bgJob and not own(bgJob) then
+      if ownWaits() then
+        parked[#parked + 1] = bgJob
+        bgJob = nil
+        -- (too many half done: the oldest is given up, asked for again by whoever still needs it)
+        if #parked > 3 then
+          local old = table.remove(parked, 1)
+          if old.e and cache[old.key] == old.e then cache[old.key] = nil; cacheN = math.max(0, cacheN - 1) end
+        end
+      end
+    end
+    if not bgJob and parked[1] then
+      local at
+      for k, j in ipairs(parked) do if own(j) then at = k end end
+      -- (nor before the full plan of what you're led to now: it waited 8 s behind the target before)
+      local plan
+      for _, j in pairs(bgQueue) do if j.first and not (j.gone and j.gone()) then plan = true; break end end
+      if at or not plan and not ownWaits() then
+        bgJob = table.remove(parked, at)
+        if bgJob.gone and bgJob.gone() then bgJob = nil end
+      end
+    end
     if not bgJob then
       -- (the target the arrow leads to first: with the map's and the minimap's other legs all asking, it waited
       -- behind them - a straight line to the target for many seconds - user: "it's doing the weird thing")
       local k, j = next(bgQueue)
       if not k then return end
-      for k2, j2 in pairs(bgQueue) do if j2.lead then k, j = k2, j2; break end end
+      for k2, j2 in pairs(bgQueue) do
+        if own(j2) then k, j = k2, j2; break end
+        if j2.first then k, j = k2, j2 end
+      end
       bgQueue[k] = nil
+      if j.gone and j.gone() then return end
       j.co = coroutine.create(j.fn or function() return N:Path(j.from, j.to) end)
       bgJob = j
     end
     N.SliceStart()
     if Q.Mesh then Q.Mesh.noSync = false end    -- (a search unpacks what it needs, in its slices)
-    N.sliceMs = bgJob.lead and 5 or 3          -- (the arrow's own way: more of each frame, found sooner - not so much that frames drop)
+    N.sliceMs = own(bgJob) and 5 or 3          -- (the arrow's own way: more of each frame, found sooner - not so much that frames drop)
     local ok, res = coroutine.resume(bgJob.co)
     if not ok or coroutine.status(bgJob.co) == "dead" then
       local j = bgJob
@@ -1076,7 +1035,7 @@ local function fixedFor(to)
   local key = N.focusKey
   local f = N.FixedOf(key)
   if f and ends(f, 300) then return f end
-  for _, src in ipairs({ EverArrowCollect and EverArrowCollect.fpath, D.db and D.db.fpath }) do
+  for _, src in ipairs({ EverArrowCollect and EverArrowCollect.fpath or {}, D.db and D.db.fpath or {} }) do
     for _, g in pairs(src or {}) do
       if type(g) == "table" and g.n and ends(g, FIX_END) then return g end
     end
@@ -1123,7 +1082,7 @@ end
 -- near a fixed path (its walk isn't learned or recorded any more)?
 function N.NearFixed(pos, r)
   r = r or 30
-  for _, src in ipairs({ EverArrowCollect and EverArrowCollect.fpath, D.db and D.db.fpath }) do
+  for _, src in ipairs({ EverArrowCollect and EverArrowCollect.fpath or {}, D.db and D.db.fpath or {} }) do
     for _, f in pairs(src or {}) do
       local n = type(f) == "table" and f.n
       if n and f.i == pos.i then
@@ -1404,7 +1363,7 @@ local function followFloor(here, ticker)
       end
       local best, bz
       if not set then
-      for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2) or {}) do
+      for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2, true) or {}) do
         local hz = Mh.HeightAt(c[2], c[3], here.x, here.y)
         if hz and hz <= f0.z0 + 1.7 and (not bz or hz > bz) then best, bz = c, hz end
       end
@@ -1600,7 +1559,7 @@ local function followFloor(here, ticker)
       and type(saved.x) == "number" and type(saved.y) == "number" and type(saved.t) == "number" and now2
       and ((saved.x - here.x) ^ 2 + (saved.y - here.y) ^ 2) < 9 and now2 - saved.t < 900
     if useSaved and here.top and saved.z <= -20 then useSaved = false end
-    for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2) or {}) do
+    for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2, true) or {}) do
       local z = c[2].cz[c[3]]
       if useSaved then
         -- (the floor saved is your height where you stood: matched by each floor's own height there)
@@ -1611,7 +1570,7 @@ local function followFloor(here, ticker)
       end
     end
     if useSaved and #set == 0 then
-      for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2) or {}) do
+      for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2, true) or {}) do
         local z = c[2].cz[c[3]]
         if (not here.top or z > -20) and (not here.fz or z < -20) then set[#set + 1] = { c[1], c[2], c[3] } end
       end
@@ -1687,7 +1646,7 @@ function N.PutOnFloor(here, z)
   local Mh = Q.Mesh
   if not (Mh and Mh.Candidates and Mh.Has and Mh.Has(here.i)) or airborne() then return false end
   local best, bd
-  for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2) or {}) do
+  for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2, true) or {}) do
     local d = math.abs((Mh.HeightAt(c[2], c[3], here.x, here.y) or c[2].cz[c[3]]) - z)
     if d <= 6 and (not bd or d < bd) then best, bd = c, d end
   end
@@ -1724,7 +1683,7 @@ function N.Z(here)
     local z = f.fall.z0 - 0.5 * 19.29 * t * t
     -- (never below the highest floor under you - a slow fall stops showing at the floor it will land on)
     local Mh, floor = Q.Mesh, nil
-    for _, c in ipairs(Mh and Mh.Candidates and Mh.Candidates(here.i, here.x, here.y, nil, 2) or {}) do
+    for _, c in ipairs(Mh and Mh.Candidates and Mh.Candidates(here.i, here.x, here.y, nil, 2, true) or {}) do
       local hz = Mh.HeightAt(c[2], c[3], here.x, here.y)
       if hz and hz <= f.fall.z0 + 1.7 and (not floor or hz > floor) then floor = hz end
     end
@@ -1805,7 +1764,7 @@ Q:Command("z", "your height as EverArrow follows it (where the game gives none);
   local Mh = Q.Mesh
   local fl = {}
   if here and Mh and Mh.Candidates then
-    for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2) or {}) do
+    for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2, true) or {}) do
       fl[#fl + 1] = string.format("%.1f", (Mh.HeightAt(c[2], c[3], here.x, here.y)))
     end
   end
@@ -1818,7 +1777,11 @@ Q:On("PLAYER_ENTERING_WORLD", function()
   local function load()
     local here = D.PlayerPos and D:PlayerPos()
     local Mh = Q.Mesh
-    if here and Mh and Mh.Has and not (InCombatLockdown and InCombatLockdown()) then pcall(Mh.Has, here.i) end
+    if here and Mh and Mh.Has and not (InCombatLockdown and InCombatLockdown()) then
+      pcall(Mh.Has, here.i)
+      -- (the spawns' heights too, a few ms a frame: they were all read on the frame of the first target)
+      if Mh.WarmSpawns and N.bgFrame then N.BackgroundDo("spawns", function() Mh.WarmSpawns(N.tick) end) end
+    end
   end
   if C_Timer and C_Timer.After then C_Timer.After(1, load) else load() end
 end)
@@ -1886,11 +1849,10 @@ end
 N.ForgetFloor = function() fol = nil end
 -- (the lift's car you're on, when you are: its lift entry)
 N.Car = function() return fol and fol.car and fol.car.l end
-N._fol = function() return fol end
 N.SetFloor = function(here, z)   -- (tests: you are on the floor nearest z here)
   local Mh = Q.Mesh
   local best, bd
-  for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2) or {}) do
+  for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2, true) or {}) do
     local d = math.abs((Mh.HeightAt(c[2], c[3], here.x, here.y) or c[2].cz[c[3]]) - z)
     if not bd or d < bd then best, bd = c, d end
   end
@@ -1919,6 +1881,7 @@ function N:Route(here, to)
   -- (the same spot on another floor is another way)
   local roadKey = key
   if to.z then key = key .. ":" .. math.floor(to.z / 6) end
+  if to == N.lead then N.leadKey = key end
   local now = GetTime and GetTime() or 0
   local e = cache[key]
   local p = e and e.path
@@ -2108,6 +2071,14 @@ end)
 -- where you walk becomes known ground for the pathing; kept per continent, capped
 local TRAIL_MAX = 30000
 local trailN = 0
+-- (those of every session count)
+Q:On("IN_READY", function()
+  local n = 0
+  for _, t in pairs(EverArrowCollect and type(EverArrowCollect.trail) == "table" and EverArrowCollect.trail or {}) do
+    if type(t) == "table" then for _ in pairs(t) do n = n + 1 end end
+  end
+  trailN = n
+end)
 local walker = CreateFrame("Frame")
 local wacc = 0
 walker:SetScript("OnUpdate", function(_, el)

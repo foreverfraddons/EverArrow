@@ -44,6 +44,7 @@ local function keyOf(e)
   return ("%s:%d:%d:%d"):format(tostring(e.key or "?"), e.pt.i or 0, math.floor(e.pt.x / 5), math.floor(e.pt.y / 5))
 end
 
+O.SpotKey = keyOf
 -- ------------------------------------------------------------------ respawn timers
 function O.Respawn(src)
   local own = src and type(EverArrowCollect) == "table" and type(EverArrowCollect.resp) == "table" and EverArrowCollect.resp[src]
@@ -57,6 +58,11 @@ function O.Respawn(src)
   end
   if shared then return shared, "ForeverDB" end
   return FALLBACK, "not timed yet"
+end
+-- (timers run out while you're away, and a spot nobody comes back to is never looked at again: gone at login)
+function O.SweepTimers()
+  local c, t = cds(), now()
+  for k, e in pairs(c) do if type(e) ~= "table" or type(e.u) ~= "number" or e.u <= t then c[k] = nil end end
 end
 local function measured(src, secs)
   if not src or secs < MIN_RESP or secs > MAX_RESP then return end
@@ -407,7 +413,7 @@ local function point(s, e, quiet)
   local label = e.name and (s.title .. ": " .. e.name) or s.title
   -- (no creature key on the target: Track.lua lights and measures the name plate of a target creature,
   -- which is only allowed for friendly NPCs - quest mobs are hostile and their plates restricted)
-  I:SetTarget({ source = "quest", pt = e.pt, title = label, nopin = true, stay = true, quiet = quiet, data = s.qid,
+  I:SetTarget({ source = "quest", pt = e.pt, title = label, nopin = true, stay = true, quiet = quiet, data = s.qid, spot = keyOf(e),
     what = lineWhat(s.qid, e), mob = type(e.key) == "string" and e.key:sub(1, 1) == "c" and e.key or nil })      -- (Patrol.lua: one that walks a route)
 end
 
@@ -419,7 +425,7 @@ local function present(src)
     local u = UNITS[k]
     if I.UnitKey(u) == src then
       local ok, dead = pcall(UnitIsDead, u)
-      if not (ok and dead == true) then return true end
+      if not (ok and not I.Secret(dead) and dead == true) then return true end
     end
   end
   return false
@@ -527,10 +533,10 @@ local function liveNeeded(u, need)
   local k = I.UnitKey(u)
   if not (k and need[k]) then return nil end
   local ok, dead = pcall(UnitIsDead, u)
-  if ok and dead == true then return nil end
+  if ok and not I.Secret(dead) and dead == true then return nil end
   if UnitIsTapDenied then
     local ok2, taken = pcall(UnitIsTapDenied, u)
-    if ok2 and taken == true then return nil end              -- (someone else's)
+    if ok2 and not I.Secret(taken) and taken == true then return nil end              -- (someone else's)
   end
   return k
 end
@@ -724,11 +730,15 @@ function O.MaybeCalibrate(e, t0)
   local src = e.key
   if type(src) ~= "string" or src:sub(1, 1) ~= "c" or asked[src] then return end
   local _, who = O.Respawn(src)
-  if who ~= "not timed yet" or not platesOn() then return end
+  -- (more of them about: which one is back couldn't be told)
+  if who ~= "not timed yet" or not platesOn() or present(src) then return end
   asked[src] = true
   if not calFrame then calBuild() end
   local f = calFrame
-  O.offer = { e = e, t0 = t0, at = GetTime and GetTime() or 0 }
+  local offer = { e = e, t0 = t0, at = GetTime and GetTime() or 0 }
+  O.offer = offer
+  -- (no answer: no - also when the quest it belongs to is over meanwhile)
+  I.After(21, function() if O.offer == offer then calEnd() end end)
   f.head:SetText("No respawn timer for " .. tostring(e.name or "this one") .. " yet")
   f.text:SetText("Wait here until it is back and EverArrow times it - saved for you and sent to ForeverDB.")
   f.yes:Show(); f.never:Show()
@@ -768,12 +778,13 @@ function O:Timing() return st and st.calib ~= nil end
 function O:Follow(qid)
   if O.paused == qid then return false end
   if not st or st.qid ~= qid then
+    if st then calEnd() end
     st = build(qid)
     if not st then return false end
   end
   local here = D:PlayerPos()
   local e, how = choose(st, here)
-  if not e then st = nil return false end
+  if not e then calEnd(); st = nil return false end
   if st.cur ~= e then point(st, e, st.led) end
   st.led = true
   return true
@@ -797,7 +808,11 @@ local function tick()
     -- a cooled spot seen with its mob back: that is how long it takes
     if isC and d <= math.max(ARRIVE, plateRange()) and present(cur.key) then
       local c = cds()[keyOf(cur)]
-      if c and c.w == "progress" then measured(cur.key, now() - c.t); cds()[keyOf(cur)] = nil end
+      if c and c.w == "progress" then
+        -- (another of them stood there right after the kill: this one needn't be the one that came back)
+        if not c.o then measured(cur.key, now() - c.t) end
+        cds()[keyOf(cur)] = nil
+      end
       st.at = nil
     else
       local speed = GetUnitSpeed and GetUnitSpeed("player") or 0
@@ -827,6 +842,7 @@ local function tick()
   local e, how = choose(st, here)
   if not e then
     -- every objective done: over to where the game says to go (the hand-in)
+    calEnd()
     st = nil
     I:ClearTarget("quest")
     if I.Providers then I.Providers:ReadGame() end
@@ -856,7 +872,12 @@ local function onProgress()
             if d <= NEAR and (not bd or d < bd) then best, bd = e, d end
           end
         end
-        if best then O.Cool(best, "progress"); O.MaybeCalibrate(best, now()) end
+        if best then
+          O.Cool(best, "progress")
+          local c = cds()[keyOf(best)]
+          if c and type(best.key) == "string" and present(best.key) then c.o = true end
+          O.MaybeCalibrate(best, now())
+        end
       end
     end
   end
@@ -866,10 +887,11 @@ I:On("QUEST_LOG_UPDATE", function() if st then I.Throttle("eaobj", 0.3, function
 I:On("QUEST_REMOVED", function(qid) if st and st.qid == qid then calEnd(); st = nil end end)
 I:On("SUPER_TRACKING_CHANGED", function() O.paused = nil end)
 I:On("IN_READY", function()
+  O.SweepTimers()
   if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(0.5, function() pcall(tick) end) end
   -- you stopped it yourself: that quest is left alone until you track something again
   I:RegisterCallback("STOPPED", function(t, why)
-    if why == "you" and t and t.source == "quest" and st and t.data == st.qid then O.paused = st.qid; st = nil end
+    if why == "you" and t and t.source == "quest" and st and t.data == st.qid then O.paused = st.qid; calEnd(); st = nil end
   end)
 end)
 

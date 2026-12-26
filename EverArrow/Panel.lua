@@ -15,17 +15,18 @@ P.STYLES = { { id = "bar", label = "One bar" }, { id = "dial", label = "Dial" },
 local KNOWN = {}
 for _, s in ipairs(P.STYLES) do KNOWN[s.id] = true end
 
+local CFG_TABS, FEET = { "at", "scale" }, { size = 2.3, up = 1.8, tilt = 20 }
 function P.Cfg()
   local c = I.db.panel
   if type(c) ~= "table" then c = {}; I.db.panel = c end
   -- (who had turned the arrow off keeps the windows as they were)
   if not KNOWN[c.style] then c.style = (I.db.arrow and I.db.arrow.shown == false) and "classic" or "bar" end
-  for _, k in ipairs({ "at", "scale" }) do if type(c[k]) ~= "table" then c[k] = {} end end
+  for _, k in ipairs(CFG_TABS) do if type(c[k]) ~= "table" then c[k] = {} end end
   -- (a spot counts in the window's own size, and the bar's is another one than in r119)
   if c.barV ~= 2 then c.barV = 2; if not c.scale.bar then c.at.bar = nil end end
   -- (v 2: measured on a screenshot of the user's - the first numbers were for another lens)
   if type(c.feet) ~= "table" or c.feet.v ~= 2 then c.feet = { v = 2 } end
-  for k, v in pairs({ size = 2.3, up = 1.8, tilt = 20 }) do if type(c.feet[k]) ~= "number" then c.feet[k] = v end end
+  for k, v in pairs(FEET) do if type(c.feet[k]) ~= "number" then c.feet[k] = v end end
   return c
 end
 -- how large: the size you gave it; the bar else by your screen, so it takes as much of it at any resolution and UI scale
@@ -159,7 +160,7 @@ function P.State()
     o.color = KIND.blue
     ship = s and s.ship
     if st.k == "aboard" then ship = ship or (steps and idx > 1 and steps[idx - 1].ship) or nil end
-    if st.k == "aboard" or st.k == "here" or (st.k == "go" and near(st) and not s.portal) then
+    if st.k == "aboard" or not s.portal and (st.k == "here" or st.k == "go" and near(st)) then
       o.arrow = nil
       o.icon = tostring(s and s.text or ""):lower():find("zeppelin", 1, true) and "pn_ship" or "pn_boat"
       o.big, o.small, o.p = nil, nil, 0
@@ -181,10 +182,12 @@ function P.State()
         say(s.sub)
       end
     else
-      say(G.shipText); if #o.lines == 0 then say(s and s.sub) end
+      if s and s.portal and st.k == "here" then o.lines = {}; say("Go through it") else say(G.shipText); if #o.lines == 0 then say(s and s.sub) end end
     end
   elseif s and s.type == "hearth" then
     o.hearth, o.icon, o.arrow, o.color = true, "pn_stone", nil, KIND.blue
+    -- (a creature of the quest's in sight says nothing here: the stone is what's next)
+    if st.k == "skull" or st.k == "seen" then o.k, o.title = "far", last and (aim.label or "") or dropArrow(s.text) end
     o.big, o.small, o.p, o.lines, o.skip, o.redo, o.spell = nil, nil, 0, {}, true, nil, s.spell
     say(s.spell and "Cast it with the button" or nx and ("Then: " .. trim(nx.text)) or "")
   elseif s and s.ship and st.k ~= "words" then

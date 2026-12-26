@@ -356,7 +356,9 @@ function G:Replan(loud)
     if loud then I:Print("No way found from here - the arrow still points at it when you're on the same continent.") end
     return
   end
+  if I.Providers and I.Providers.DropPlan then I.Providers.DropPlan() end
   cur.route, cur.idx = route, 1
+  if c.hold then c.hold = nil; I:GoSay(c, "guide") end          -- (the line that waited for the full plan)
   if not I.OnTaxi() then cur.air = nil end
   aimStep()
   paint(); paintSub()
@@ -385,7 +387,8 @@ I:On("IN_HEARTH_USE", function() if cur and not I.OnTaxi() then G:Replan() end e
 
 function G:Start(c)
   local here = D:PlayerPos()
-  local route = here and TR:Route(here, c.pt, c.name)
+  local route = c.route or here and TR:Route(here, c.pt, c.name)
+  c.route = nil
   if not route then return false end
   if not card then build() end
   cur = { c = c, route = route, idx = 1 }
@@ -403,6 +406,7 @@ function G:ApplyShown()
   if not I.InCombat() and hsBtn and not card:IsShown() then hsBtn:Hide() end
 end
 function G:Active() return cur ~= nil end
+function G.Step() return cur and cur.idx end
 
 -- the same words again within a minute (a target that keeps changing starts its trip each time): said once
 local saidAt = {}
@@ -444,7 +448,16 @@ I:On("IN_TAKEOFF", function(f)
   aimStep()
   paint(); paintSub()
 end)
-I:On("IN_LANDED", function() if cur then paint(); paintSub() end end)
+I:On("IN_LANDED", function(f)
+  if not cur then return end
+  -- (picked but never taken off - no money, shapeshifted: back to the flight master, not on to where it would have gone)
+  local s = cur.route.steps[cur.idx]
+  if not f and s and s.type == "fly" and not I.OnTaxi() then
+    if s.unplanned then G:Replan() return end
+    aimStep()
+  end
+  paint(); paintSub()
+end)
 I:On("IN_TAXI_LEARNED", function()
   if not cur or I.OnTaxi() then return end
   local hadFly
@@ -463,7 +476,9 @@ I:On("IN_STOPPED", function(why)
   if card then card:Hide() end
   if hsBtn and not I.InCombat() then hsBtn:Hide() end
 end)
-I:On("PLAYER_REGEN_ENABLED", function() if card then placeHearth() end end)
+I:On("PLAYER_REGEN_ENABLED", function() if card or hsBtn then placeHearth() end end)
+-- (no stone or teleport works in a fight, and the button couldn't be taken away in one: it would stay there unseen after its step)
+I:On("PLAYER_REGEN_DISABLED", function() if hsBtn then pcall(hsBtn.Hide, hsBtn) end end)
 
 -- ------------------------------------------------------------------ flights, ships, hearth
 local function near(here, pt, r) return here and pt and here.i == pt.i and D.Dist(here, pt) <= r end
@@ -567,10 +582,7 @@ function I:Go(c, mode)
   local here = D:PlayerPos()
   if mode == "guide" then
     if G:Start(c) then
-      local r = cur.route
-      if not c.quiet then sayOnce("Guiding you to |cffe0b04a" .. c.name .. "|r: " .. #r.steps .. (#r.steps == 1 and " step" or " steps")
-        .. ", about " .. I.Time(r.t) .. ".") end
-      G:FlightTip(here)
+      if not c.hold then I:GoSay(c, mode) end
       return true
     end
     sayOnce("No route found to " .. c.name .. " from here (no flight path or ship you can use) - a waypoint instead.")
@@ -585,8 +597,19 @@ function I:Go(c, mode)
   TK:Aim({ pt = c.pt, label = c.name, key = key, final = true, nopin = c.nopin, keeppin = c.keeppin, area = c.area, tight = c.tight,
     npcName = c.npcName or (c.key and c.key:sub(1, 1) == "c" and c.name) or nil,
     far = (here and here.i ~= c.pt.i) and "on another continent - try Guide me" or nil })
-  if mode ~= "guide" and not c.quiet then sayOnce("Waypoint: |cffe0b04a" .. c.name .. "|r" .. (D:ZoneName(c.pt) and (" in " .. D:ZoneName(c.pt)) or "") .. ".") end
+  if mode ~= "guide" and not c.hold then I:GoSay(c, mode) end
   return true
+end
+-- the chat line for it (c.hold: said once the way is known for sure - Providers.lua)
+function I:GoSay(c, mode)
+  if mode == "guide" and cur then
+    local r = cur.route
+    if not c.quiet then sayOnce("Guiding you to |cffe0b04a" .. c.name .. "|r: " .. #r.steps .. (#r.steps == 1 and " step" or " steps")
+      .. ", about " .. I.Time(r.t) .. ".") end
+    G:FlightTip(D:PlayerPos())
+  elseif mode ~= "guide" and not c.quiet then
+    sayOnce("Waypoint: |cffe0b04a" .. c.name .. "|r" .. (D:ZoneName(c.pt) and (" in " .. D:ZoneName(c.pt)) or "") .. ".")
+  end
 end
 
 -- ------------------------------------------------------------------ layout mode

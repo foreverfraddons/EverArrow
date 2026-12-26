@@ -18,7 +18,10 @@ local HS_ITEM, HS_SPELL = 6948, 8690
 TR.HS_ITEM = HS_ITEM
 
 local MASTER_SUBS = { ["wind rider master"] = true, ["gryphon master"] = true, ["hippogryph master"] = true,
-  ["bat handler"] = true, ["flight master"] = true, ["wargryphon master"] = true, ["dragonhawk master"] = true }
+  ["bat handler"] = true, ["flight master"] = true, ["wargryphon master"] = true, ["dragonhawk master"] = true, ["flight mistress"] = true }
+-- (on the client's flight map, but nobody flies there: the towers of the Eastern Plaguelands; Nighthaven's fly druids alone)
+local NO_NODE = { [84] = true, [85] = true, [86] = true, [87] = true }
+local DRUIDS = { [62] = true, [63] = true }
 
 local function load()
   if nodes then return nodes end
@@ -27,7 +30,11 @@ local function load()
   local db = D.db
   local spf = db.spf or {}
   local function add(id, name, inst, x, y, faction)
-    if not (id and name and inst and x and y) then return end
+    if not (id and name and inst and x and y) or NO_NODE[id] then return end
+    if DRUIDS[id] then
+      local ok, _, class = pcall(UnitClass or error, "player")
+      if ok and type(class) == "string" and class ~= "DRUID" then return end
+    end
     local low = name:lower()
     if low:find("^zz") or low:find("test") or low:find("programmer") or low:find("%[dnt%]") or low:find("generic") then return end
     local n = byId[id]
@@ -154,7 +161,7 @@ function TR:ReadTaxiMap()
       end
     end
   end
-  if from then TR.lastFrom = from end
+  if from or seen > 0 then TR.lastFrom = from end          -- (one we don't know: not the last one's flight)
   if from and next(prices) then
     I.db.taxiCost = I.db.taxiCost or {}
     local t = I.db.taxiCost[from] or {}
@@ -208,7 +215,7 @@ function TR:FlightsFrom(id)
   table.sort(out, function(a, b) if a.secs ~= b.secs then return a.secs < b.secs end return a.node.name < b.node.name end)
   return out
 end
-I:On("TAXIMAP_OPENED", function() I.After(0.2, function()
+I:On("TAXIMAP_OPENED", function() TR.lastFrom = nil; I.After(0.2, function()
   local v = TR.version
   pcall(TR.ReadTaxiMap, TR); I:Fire("IN_TAXIMAP")
   if TR.version ~= v then I:Fire("IN_TAXI_LEARNED") end
@@ -249,6 +256,7 @@ function TR:TookOff(slot)
   load()
   local n = slotNode(slot)
   if not n then return end
+  if not TR.lastFrom then pcall(TR.ReadTaxiMap, TR) end    -- (picked before the map was read)
   local secs, exact = TR:FlightTime(TR.lastFrom, n.id)
   TR.flight = { from = TR.lastFrom, to = n.id, name = n.name, start = GetTime(), secs = secs, exact = exact, node = n }
   I:Fire("IN_TAKEOFF", TR.flight)
@@ -528,7 +536,7 @@ function TR:HearthCooldown()
   local cd = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
   if not cd then return 0 end
   local ok, start, dur = pcall(cd, HS_ITEM)
-  if not ok or not start or start == 0 or not dur then return 0 end
+  if not ok or I.Secret(start) or I.Secret(dur) or not start or start == 0 or not dur then return 0 end
   return math.max(0, start + dur - (GetTime and GetTime() or 0))
 end
 -- ways without the hearthstone (user 2026-12-25: "Add option to turn off hearthstone in routing", and a button on its step):
@@ -605,11 +613,19 @@ function TR.ShipRoutes()
   return out
 end
 -- where you wait for it
+-- (a zeppelin's dock in the data is the zeppelin itself, over the ground beside its tower: the way ended under the platform. Its
+-- master stands up there - audit 2026-12-26)
+local ZEP_MASTER = { [3] = 3149, [4] = 12136, [11] = 12137, [12] = 3150, [13] = 9564, [14] = 9566 }
 function TR.StopPoint(rt, st)
+  local who = ZEP_MASTER[st.dock or 0]
+  local p = who and (D:Points("c" .. who) or {})[1]
+  if p and p.i and p.x and p.y then
+    return { i = p.i, x = p.x, y = p.y, z = p.z or I.Mesh and I.Mesh.SpawnZ and I.Mesh.SpawnZ(p.i, p.x, p.y) or nil }
+  end
   local d = ((D.db and D.db.spf and D.db.spf.Docks) or {})[st.dock]
   if d then
     local w = d.walk or d
-    return { i = w.map, x = w.x, y = w.y }
+    return { i = w.map, x = w.x, y = w.y, z = rt.kind == "zeppelin" and d.walk and w.z or nil }
   end
   -- (no dock entry - the tram's platforms: where the vehicle is when it arrives)
   local best, bt
@@ -680,7 +696,8 @@ local function teleports()
       end
       if can and C_Spell and C_Spell.GetSpellCooldown then
         local okD, cd = pcall(C_Spell.GetSpellCooldown, t.spell)
-        if okD and type(cd) == "table" and (cd.duration or 0) > 2 then can = false end
+        -- (a cooldown the game keeps to itself: not counted on)
+        if okD and type(cd) == "table" and (I.Secret(cd.duration) or (cd.duration or 0) > 2) then can = false end
       end
       if can then
         local to = t.to and { i = t.to.map, x = t.to.x, y = t.to.y } or (t.bind and TR:Hearth()) or nil
@@ -695,8 +712,11 @@ end
 -- Places: you, the target, your hearth, the flight masters you know, ship / tram / portal ends.
 -- Ways between them: walking (same landmass), a flight, a ship, a portal, a spell. Shortest time wins.
 local meshMemo, meshN = {}, 0
+local guessed                    -- (the last way worked out had a walk the walking map would know better: opts.quick)
+function TR.Guessed() return guessed end
 local function graph(here, to, opts)
   load(); buildLinks()
+  guessed = nil
   local speed = TR.Speed()
   local V = { { pt = here, kind = "start" }, { pt = to, kind = "goal" } }
   local flightAt = {}
@@ -750,7 +770,7 @@ local function graph(here, to, opts)
       math.floor(b.x / 5), math.floor(b.y / 5), tostring(bz and math.floor(bz / 4)))
     local m = meshMemo[key]
     if m ~= nil then return m or nil end
-    if I.InCombat() or opts and opts.quick then return nil end
+    if I.InCombat() or opts and opts.quick then guessed = true return nil end
     -- (with a tick no pcall round it: the game's Lua can't pause inside one)
     local ok, p, len
     if opts and opts.tick then ok, p, len = true, Mh.Path(a.i, a.x, a.y, b.x, b.y, { az = az, bz = bz, tick = opts.tick })

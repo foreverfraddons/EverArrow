@@ -26,7 +26,6 @@ function M:ApplyLook()
   end
   if TK.RefreshMap then pcall(TK.RefreshMap, TK) end
 end
-function M.Measures() return 7, 50, 340 end
 
 local settings
 local function labelOf(list, cur)
@@ -242,7 +241,8 @@ local function buildArrowOpts()
     local a = I.db.arrow
     a.style, a.style3d, a.use3d, a.side, a.dock, a.scale, a.at, a.shown = 1, 1, true, "left", nil, 1, nil, true
     I.db.line, I.db.glow = true, true
-    M:ApplyLook(); form.refresh()
+    if I.Layout and I.Layout.AsReset then I.Layout:AsReset(function() M:ApplyLook() end) else M:ApplyLook() end
+    form.refresh()
     if I.Layout and I.Layout.Replace then I.Layout:Replace() end
   end)
   form.y = form.y - 32
@@ -270,7 +270,8 @@ local function buildCardOpts()
     local l2 = I.db.look
     l2.theme, l2.alpha, l2.border, l2.square = "classic", 1, "theme", false
     I.db.guide.scale, I.db.guide.at, I.db.sound = 1, nil, true
-    M:ApplyLook(); form.refresh()
+    if I.Layout and I.Layout.AsReset then I.Layout:AsReset(function() M:ApplyLook() end) else M:ApplyLook() end
+    form.refresh()
     if I.Layout and I.Layout.Replace then I.Layout:Replace() end
   end)
   form.y = form.y - 32
@@ -364,7 +365,8 @@ local function buildPanelOpts()
   reset:SetScript("OnClick", function()
     local p = c()
     p.at, p.scale, p.feet, p.locked, p.side = {}, {}, {}, nil, nil
-    M:ApplyLook(); form.refresh()
+    if I.Layout and I.Layout.AsReset then I.Layout:AsReset(function() M:ApplyLook() end) else M:ApplyLook() end
+    form.refresh()
     if I.Layout and I.Layout.Replace then I.Layout:Replace() end
   end)
   form.y = form.y - 32
@@ -494,7 +496,6 @@ function M:IsOpen() return settings and settings:IsShown() or false end
 function M:Open() if not M:IsOpen() then M:ToggleSettings() end end
 function M:Close() if settings then settings:Hide() end end
 function M:Toggle() M:ToggleSettings() end
-function M:ShowButton() end
 I:On("IN_READY", function() M:ApplyLook() end)
 I:Command("settings", "open the settings", function() M:ToggleSettings() end)
 I:Command("reset", "put the arrow and the step card back where they started", function()

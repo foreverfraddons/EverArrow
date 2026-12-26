@@ -159,7 +159,14 @@ function E.Register()
         el.set({ point, x or 0, y or 0 })
       end,
       clearPos = function() el.set(nil) end,
-      applyPos = function() if LM.Apply then pcall(LM.Apply, el) end end,
+      applyPos = function()
+        if not LM.Apply then return end
+        -- (the arrow stays put while its example is up - here you are moving that very example)
+        local p = I.Track.preview
+        if el.key == "arrow" then I.Track.preview = nil end
+        pcall(LM.Apply, el)
+        I.Track.preview = p
+      end,
       elementOptions = (moduleKey and (el.key == "arrow" or el.key == "headsup" or el.key == "panel"))
         and { module = moduleKey, page = el.key == "headsup" and "Heads up" or "Arrow" } or nil,
     }

@@ -213,7 +213,7 @@ DG.Target = target
 function DG.Route()
   if not (S and S.anchor) then return nil end
   local t = target()
-  if not t then return nil end
+  if not t then S.route, S.routeKey = nil, nil return nil end
   local a, b = S.anchor, t.pt
   local key = string.format("%.1f:%.1f:%.1f:%.1f", a.x, a.y, b.x, b.y)
   if S.routeKey == key then return S.route end
@@ -1245,19 +1245,20 @@ local function cameBy(inst)
     end
   end
   if best then
-    -- (far from all of them: summoned in)
-    if bd > 80 then return nil end
+    -- (far from all of them: summoned in -> nil, true)
+    if bd > 80 then return nil, true end
     return { i = best.i, x = best.x, y = best.y, name = best.name, inside = best.inx and { best.inx, best.iny, best.inz } or nil }
   end
   local e = I.Entrance and I.Entrance(inst, o)
   -- (nothing listed to compare with: can't tell a door from a summoning)
   if not e then return nil end
+  if e.i ~= o.i or math.sqrt((e.x - o.x) ^ 2 + (e.y - o.y) ^ 2) > 1500 then return nil, true end
   if e.i ~= o.i or math.sqrt((e.x - o.x) ^ 2 + (e.y - o.y) ^ 2) > 200 then return nil end
   return { i = o.i, x = o.x, y = o.y }
 end
 DG.CameBy = cameBy
 local function keepDoor(inst)
-  local d = cameBy(inst)
+  local d, no = cameBy(inst)
   -- (a dungeon nobody has listed a door for: where you stood is kept too, marked "?" - it may have been a summoning)
   local guess = not d and lastOut and now() - lastOut.t <= 180 and I.Doors and not I.Doors(inst) and lastOut or nil
   if d or guess then
@@ -1269,13 +1270,19 @@ local function keepDoor(inst)
       L.doors[k] = (L.doors[k] or 0) + 1
     end
   end
-  return d
+  return d, no
 end
 
-local function arrival(inst, by)
+-- (no: you did not come in by a door - summoned; from: the instance you came straight out of)
+local function arrival(inst, by, no, from)
   if by and by.inside then return by.inside end
   local list = DG.ARRIVE[inst]
   if not list then return nil end
+  if from then
+    for _, a in ipairs(list) do if a.exit then return a end end
+    return nil
+  end
+  if no then return nil end
   local ways = {}
   for _, a in ipairs(list) do if not a.exit then ways[#ways + 1] = a end end
   if #ways == 0 then ways = list end
@@ -1287,8 +1294,8 @@ local function arrival(inst, by)
   local sub = plain(GetSubZoneText and GetSubZoneText())
   for _, a in ipairs(ways) do
     local n = a[5]:lower()
-    for _, h in ipairs({ hint, type(sub) == "string" and sub ~= "" and sub:lower() or nil }) do
-      if h then
+    for _, h in ipairs({ hint or "", type(sub) == "string" and sub:lower() or "" }) do
+      if h ~= "" then
         for w in h:gmatch("%a+") do
           if #w > 3 and w ~= "wing" and n:find(w, 1, true) then return a end
         end
@@ -1316,7 +1323,16 @@ local function enter(isLogin, isReload)
     if DG.ForgetEdges then DG.ForgetEdges() end
     return
   end
-  if not (S and S.inst == inst) then wipe(spotsCache); qcur = nil end
+  if not (S and S.inst == inst) then
+    wipe(spotsCache)
+    -- (straight from one instance into another: what led in there doesn't lead in here)
+    if S then
+      if qcur then I:ClearTarget(QSRC, true) end
+      if S.pick then I:Fire("IN_DUNGEON_PICK", nil) end
+      I:ClearTarget("dungeonpick", true)
+    end
+    qcur = nil
+  end
   local was = S
   S = { inst = inst, name = name, kind = kind, moved = 0, dead = {} }
   -- (a run, for the signal record: a /reload or a login inside goes on with the last one)
@@ -1344,7 +1360,8 @@ local function enter(isLogin, isReload)
     S.anchor, S.moved = saved.anchor, tonumber(saved.moved) or 0
     S.base, S.odo, S.baseOdo = saved.anchor, S.moved, 0
   elseif not (isLogin or isReload) then
-    local a = arrival(inst, keepDoor(inst))
+    local by, no = keepDoor(inst)
+    local a = arrival(inst, by, no, was and was.inst ~= inst and was.inst or nil)
     if a then note("came in at the door"); DG.SetAnchor(a[1], a[2], a[3], 6, "came in at the door") end
   end
   save()
@@ -1378,10 +1395,10 @@ local function boss(id, name)
   if list and #list > 0 then sure(list, 25, "fighting " .. n, "n:" .. n) else landmark(n, { "c" }, 25, "fighting") end
 end
 I:On("ENCOUNTER_START", function(id, name) if not S then return end; boss(id, name); local n = encounter(id, name); if n and DG.Alive then DG.Alive(n) end end)
-I:On("BOSS_KILL", function(id, name) if not S then return end; boss(id, name); if DG.Killed then DG.Killed(encounter(id, name)) end end)
+I:On("BOSS_KILL", function(id, name) if not S then return end; boss(id, name); if DG.Killed then DG.Killed(encounter(id, name), true) end end)
 I:On("ENCOUNTER_END", function(id, name, _, _, ok)
   if not S then return end
-  if plain(ok) == 1 or plain(ok) == true then boss(id, name); if DG.Killed then DG.Killed(encounter(id, name)) end end
+  if plain(ok) == 1 or plain(ok) == true then boss(id, name); if DG.Killed then DG.Killed(encounter(id, name), true) end end
 end)
 
 -- ------------------------------------------------------------------ the bosses of this run (r81)
@@ -1581,7 +1598,8 @@ function DG.SameRun(dd, inst, name, nowT)
   if dd.lock and lock and dd.lock ~= lock then return false, "another lockout" end
   return true
 end
-function DG.Killed(name)
+local LIVES_ON = { ["Majordomo Executus"] = true }
+function DG.Killed(name, won)
   if not (S and type(name) == "string" and name ~= "") then return end
   S.dead = S.dead or {}
   if S.dead[name] then return end
@@ -1590,7 +1608,8 @@ function DG.Killed(name)
     for _, r in ipairs(DG.Rares()) do if r.name == name then rare = true; break end end
     if not rare then return end
   end
-  S.dead[name] = true
+  -- ("won": his fight was won - one who lives on after it, Majordomo Executus, is no new run)
+  S.dead[name] = won and LIVES_ON[name] and "won" or true
   note("killed " .. name)
   deadSave()
   if S.pick and S.pick.kind == "boss" and S.pick.name == name and DG.Pick then DG.Pick(nil) end
@@ -1650,7 +1669,7 @@ local function unitDead(unit)
     -- (a boss taken for killed this run, alive: another run - someone else reset it)
     local okN, nm = pcall(UnitName, unit)
     nm = okN and plain(nm) or nil
-    if type(nm) == "string" and S.dead[nm] then DG.Alive(nm) end
+    if type(nm) == "string" and S.dead[nm] and S.dead[nm] ~= "won" then DG.Alive(nm) end
     return
   end
   if not (okD and plain(dead)) then return end
@@ -1886,7 +1905,7 @@ function DG.Pick(p)
   if not S then return false end
   local was = S.pick
   if p and was and was.kind == p.kind and math.abs(was.x - p.x) < 1 and math.abs(was.y - p.y) < 1 then p = nil end
-  S.pick = p
+  S.pick, S.stopped = p, nil
   if not p then
     if was then I:ClearTarget(PICK, true); I:Fire("IN_DUNGEON_PICK", nil) end
     return true
@@ -1898,6 +1917,22 @@ function DG.Pick(p)
   return true
 end
 function DG.Picked() return S and S.pick end
+-- (stopped by you - the arrow's right-click: the map says so too, and "lead again" brings it back)
+function DG.Unstop()
+  local p = S and S.stopped
+  if not p or S.pick then return false end
+  return DG.Pick(p)
+end
+I:On("IN_READY", function()
+  I:RegisterCallback("STOPPED", function(t, why)
+    if why ~= "you" or not (t and t.source == PICK and S and S.pick) then return end
+    local p = S.pick
+    -- (the quest's next step doesn't lead on by itself either)
+    if I.DungeonQuests and I.DungeonQuests.Stop then I.DungeonQuests.Stop() end
+    DG.Pick(nil)
+    S.stopped = p
+  end)
+end)
 -- the stops of a run, numbered (R-5, Questicus V2 2026-12-22: "Questicus needs to work together with everarrow inside
 -- dungeons"): list = { { n, x, y, title, kind = "boss" / "event" / "quest" / "turnin" / "accept" / "leave", key }, ... }
 -- in their order, the first is the next one; nil = none. The dungeon map draws them (DungeonMap.lua).
@@ -2013,6 +2048,11 @@ end
 -- talking to someone, a quest window: the npc's (or object's) name, when the game tells it
 local function talking()
   if not S then return end
+  -- (a quest somebody in your group shares: "npc" is that player - no place, and nobody's name is written down)
+  local okP, pl = pcall(UnitIsPlayer or function() end, "npc")
+  if okP and (secret(pl) or pl) then return end
+  local g = I.UnitGUID("npc")
+  if type(g) == "string" and g:find("^Player") then return end
   local okN, n = pcall(UnitName, "npc")
   if okN and secret(n) then sig("talk: name hidden") return end
   n = okN and plain(n) or nil
@@ -2124,7 +2164,7 @@ local function itemSources(name)
   end
   return out
 end
-local scanAt = 0
+local scanAt = nil
 local function scan(first)
   if not S then return end
   local cur = objectives()
@@ -2151,10 +2191,10 @@ end
 DG.Scan = scan
 for _, e in ipairs({ "QUEST_LOG_UPDATE", "UNIT_QUEST_LOG_CHANGED" }) do
   I:On(e, function()
-    if not S then return end
-    if now() - scanAt < 0.3 then return end
-    scanAt = now()
-    pcall(scan)
+    -- (0.3 s after the first of them: the counts of the last one)
+    if not S or scanAt then return end
+    scanAt = true
+    I.After(0.3, function() scanAt = nil; pcall(scan) end)
   end)
 end
 

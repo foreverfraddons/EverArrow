@@ -29,7 +29,6 @@ G.CAT_TIPS = {
   other = L["Everyday objects: doors, mailboxes, levers..."],
 }
 G.SAMPLES = { ore = "Copper Vein", herb = "Peacebloom", quest = "Supply Crate", chest = "Battered Chest", bobber = "Fishing Bobber", other = "Mailbox" }
-local SAMPLE_CURSOR = { ore = "Mine", herb = "GatherHerbs", quest = "Quest", chest = "Pickup", bobber = "Fishing", other = "Interact" }
 
 local DEFAULTS = {
   on = true,
@@ -140,7 +139,7 @@ local pendingCV = {}
 local function setc(n, v)
   if getc(n) == nil then return end
   v = tostring(v)
-  if getc(n) == v then return end
+  if getc(n) == v then pendingCV[n] = nil return end          -- (what was still waiting for the end of the fight is out of date)
   if InCombatLockdown and InCombatLockdown() then pendingCV[n] = v return end
   local f = (C_CVar and C_CVar.SetCVar) or SetCVar
   pcall(f, n, v)
@@ -153,7 +152,8 @@ function G.ApplyCVars()
     -- off: the game gets back exactly what it had
     if c.orig then
       for n, v in pairs(c.orig) do setc(n, v) end
-      c.orig = nil
+      -- (in a fight they only go back after it: kept till then, or turned on again meanwhile ours would be taken for yours)
+      if not (InCombatLockdown and InCombatLockdown()) then c.orig = nil end
     end
     return
   end
@@ -181,6 +181,7 @@ function G.ApplyCVars()
 end
 I:On("PLAYER_REGEN_ENABLED", function()
   for n, v in pairs(pendingCV) do pendingCV[n] = nil; setc(n, v) end
+  if not G.cfg().on and G.cfg().orig then G.ApplyCVars() end
 end)
 
 -- ------------------------------------------------------------------ what is it?
@@ -323,10 +324,10 @@ local function find()
       local tok = rawget(p, "namePlateUnitToken") or rawget(p, "unitToken")
       if type(tok) == "string" and not S(tok) then
         local okS, same = pcall(UnitIsUnit, tok, SOFT)
-        if okS and same == true then UNIT = tok return true end
+        if okS and not S(same) and same == true then UNIT = tok return true end
         if not obj and UnitIsGameObject then
           local okO, isObj = pcall(UnitIsGameObject, tok)
-          if okO and isObj == true then obj = tok end
+          if okO and not S(isObj) and isObj == true then obj = tok end
         end
       end
     end
@@ -347,7 +348,7 @@ function G.Classify()
   -- only things in the world (veins, herbs, chests, quest objects, the bobber): never characters
   if UnitIsGameObject then
     local okO, isObj = pcall(UnitIsGameObject, UNIT)
-    if okO and isObj == false then return "service", "far", name end
+    if okO and not S(isObj) and isObj == false then return "service", "far", name end
   end
   local cur = cursorFile()
   local lc = cur and cur:lower() or ""
@@ -361,7 +362,7 @@ function G.Classify()
   local qid
   -- tied to a quest you have: the game says so, or an objective names it
   local okQ, rel = pcall(C_QuestLog and C_QuestLog.UnitIsRelatedToActiveQuest or function() end, UNIT)
-  if okQ and rel == true then cat = "quest" end
+  if okQ and not S(rel) and rel == true then cat = "quest" end
   local guid = UnitGUID and UnitGUID(UNIT)
   local objId
   if type(guid) == "string" and not S(guid) then
@@ -419,7 +420,7 @@ function G.Classify()
   G.lastNode = need
   local state = "far"
   local okR, inR = pcall(UnitIsInInteractRange or function() end, UNIT)
-  if okR and inR == true then state = "ready" end
+  if okR and not S(inR) and inR == true then state = "ready" end
   if locked then state = "locked" end
   return cat, state, name, cur, qid
 end
@@ -492,7 +493,6 @@ local function col(t, r, g, b, a) t:SetVertexColor(r, g, b, math.max(0, math.min
 local function spin(t, ang)
   if t.SetRotation then t:SetRotation(ang) end
 end
-local PI2 = math.pi * 2
 local sin, cos = math.sin, math.cos
 local function speed(st) return st == "ready" and 1.6 or st == "locked" and 0.4 or 1 end
 

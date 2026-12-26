@@ -63,7 +63,6 @@ local function outline(S, vz)
     end
   end
   for k = n + 1, #V.outs do V.outs[k]:Hide() end
-  V.nOut = n
 end
 local function wayLine(n, r, g, b, a, w, x1, y1, x2, y2, sub)
   local t = V.lines[n]
@@ -299,7 +298,8 @@ function GL.Sync()
   local want = GL.On() and DG.State() ~= nil and not (cfg().fights == true and fighting and not editing())
   if not want then
     if V then V.frame:Hide(); V.drag = nil end
-    if editing() and not DG.State() then opts:Hide() end
+    -- (left the dungeon with them open; opened outside they stay: set it up beforehand)
+    if editing() and opts.inside and not DG.State() then opts:Hide() end
     return
   end
   build()
@@ -415,7 +415,7 @@ local function buildOptions()
     f.show:Refresh(); f.names:Refresh(); f.fights:Refresh(); f.size.Refresh(); f.clear.Refresh(); keyText()
     f.note:SetText(DG.State() and "Drag the map to move it, its corner to size it." or "You'll see it inside a dungeon.")
   end
-  f:SetScript("OnShow", function() f.Refresh(); GL.Sync() end)
+  f:SetScript("OnShow", function() f.inside = DG.State() ~= nil; f.Refresh(); GL.Sync() end)
   f:SetScript("OnHide", function() if V then V.drag = nil end; if f.key.catching then f.key.catching() end; GL.Sync() end)
   f:Hide()
   return f

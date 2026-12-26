@@ -18,11 +18,6 @@ local function look() return I.db.look end
 -- ------------------------------------------------------------------ what can be moved
 -- store() = the saved spot { point, x, y } (nil = the default), scale get / set, the size it has at
 -- scale 1, and how to put the change on the real thing
-local function listSize()
-  local rows, rowH, w = 7, 50, 340
-  if I.Menu and I.Menu.Measures then rows, rowH, w = I.Menu.Measures() end
-  return w, 40 + rows * rowH + 30
-end
 local function split() return not (I.Panel and I.Panel.On()) end
 local function panelBox() return I.Panel and I.Panel.On() and I.Panel.Style() ~= "feet" end
 local ELEMS = {
@@ -529,8 +524,11 @@ function L:Refresh()
       local sc = e.scale()
       if math.abs((m:GetScale() or 1) - sc) > 0.001 then
         -- a new size (the Size slider): the top left corner stays where it is
-        local left, top = corner(m)
-        e.set({ "TOPLEFT", left / sc, (top - sh) / sc })
+        -- (a reset: to where it belongs, not where it was)
+        if not L.resetting then
+          local left, top = corner(m)
+          e.set({ "TOPLEFT", left / sc, (top - sh) / sc })
+        end
         placeMover(m)
       else
         paintMover(m)
@@ -551,7 +549,6 @@ function L:Leave()
   for _, m in pairs(movers) do m:Hide() end
   if grid then grid:Hide() end
   for _, e in ipairs(ELEMS) do applyTo(e) end
-  local again = L.reopen
   playOutro(function()
     active, L.leaving, L.reopen = false, nil, nil
   end)
@@ -561,6 +558,7 @@ function L:Replace()
   if not active then return end
   for _, e in ipairs(ELEMS) do if movers[e.key] then placeMover(movers[e.key]); attach(e) end end
 end
+function L:AsReset(fn) L.resetting = true; local ok, err = pcall(fn); L.resetting = nil; if not ok then I:Debug(err) end end
 function L:Reset()
   for _, e in ipairs(ELEMS) do
     e.set(nil)
@@ -568,7 +566,7 @@ function L:Reset()
     if e.clear then e.clear() end
   end
   I.db.arrow.dock = nil
-  if I.Menu then I.Menu:ApplyLook(true) end
+  if I.Menu then L:AsReset(function() I.Menu:ApplyLook(true) end) end
   for _, e in ipairs(ELEMS) do
     applyTo(e)
     if movers[e.key] then placeMover(movers[e.key]) end

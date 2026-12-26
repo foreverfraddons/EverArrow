@@ -36,7 +36,9 @@ local function merge(dst, src)
       n = n + 1
     elseif type(v) == "table" and type(cur) == "table" then
       local vt, ct = tonumber(v.t or v.at), tonumber(cur.t or cur.at)
-      if vt or ct then
+      if type(v.n) == "number" and type(v.s) == "number" and type(cur.n) == "number" and type(cur.s) == "number" then
+        if v.n > cur.n then dst[k] = copy(v); n = n + 1 end                    -- a respawn timer: more measurements (they carry a time too)
+      elseif vt or ct then
         if (vt or 0) > (ct or 0) then dst[k] = copy(v); n = n + 1 end          -- a wall, a way, a time: newest
       elseif type(v.n) == "number" and type(v.s) == "number" then
         if v.n > (tonumber(cur.n) or 0) then dst[k] = copy(v); n = n + 1 end   -- a respawn timer: more measurements

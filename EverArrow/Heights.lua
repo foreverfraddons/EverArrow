@@ -234,6 +234,7 @@ I:Command("heights", "the heights recorded where you interacted with NPCs and ob
       end
     end
   end
-  local z, why = I.Nav and I.Nav.HeightNow and I.Nav.HeightNow()
+  local z, why
+  if I.Nav and I.Nav.HeightNow then z, why = I.Nav.HeightNow() end
   I:Print("your height now: " .. (z and ("%.1f (%s)"):format(z, tostring(why)) or ("not known (" .. tostring(why) .. ")")))
 end)

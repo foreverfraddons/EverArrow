@@ -52,7 +52,7 @@ end
 local function point(e, quiet)
   sp.cur, sp.at, sp.stillAt = e, nil, nil
   local label = sp.title .. (e.name and (": " .. e.name) or "")
-  I:SetTarget({ source = sp.source, pt = e.pt, title = label, nopin = true, stay = true, quiet = quiet, data = sp.data,
+  I:SetTarget({ source = sp.source, pt = e.pt, title = label, nopin = true, stay = true, quiet = quiet, data = sp.data, spot = I.Objectives and I.Objectives.SpotKey and I.Objectives.SpotKey(e) or nil,
     priority = sp.priority, mode = "waypoint", mob = type(e.key) == "string" and e.key:sub(1, 1) == "c" and e.key or nil })
 end
 
@@ -80,8 +80,9 @@ function I:StopSpots(source)
   if not sp or (source and sp.source ~= source) then return end
   local s = sp
   sp = nil
-  local t = I:GetTarget()
-  if t and t.source == s.source and t.data == s.data then I:ClearTarget(s.source) end
+  -- (also while something else leads: it would come back once that is done)
+  local t = I:TargetOf(s.source)
+  if t and t.data == s.data then I:ClearTarget(s.source) end
   if O() and O().HideMarker then O().HideMarker() end
 end
 function I:SpotsFollowing(source)
@@ -143,7 +144,8 @@ local function used(key)
   local t = I:GetTarget()
   if not best and ours(t) and t.patrol and sp.cur and sp.cur.key == key and not cool(sp.cur) then best = sp.cur end
   if best and I.Patrol then I.Patrol.Forget(key) end
-  if best and O() then O().Cool(best, "progress"); if O().MaybeCalibrate then pcall(O().MaybeCalibrate, best, time and time() or 0) end end
+  -- (no offer to time its respawn: that belongs to a tracked quest's spots, which follow another list)
+  if best and O() then O().Cool(best, "progress") end
   pcall(tick)
 end
 SP.Used = used
@@ -176,6 +178,7 @@ I:On("IN_LOOT", function(g)
   if not sp then return end
   local kind, id = I.ParseGUID(g)
   if deadSeen[g] then return end              -- (his death was counted)
+  if type(g) == "string" then deadSeen[g] = GetTime and GetTime() or 0 end        -- (the same body opened again: once)
   if (kind == "Creature" or kind == "GameObject") and id then used((kind == "Creature" and "c" or "o") .. id) end
 end)
 I:On("IN_READY", function()

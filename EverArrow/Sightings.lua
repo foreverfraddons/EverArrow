@@ -157,7 +157,10 @@ end
 function SI.KnownNear(key, pt) return each(key, function(i, x, y) return near({ i = i, x = x, y = y }, pt, NEW) end) end
 local function visit(e)
   e.by = type(e.by) == "table" and e.by or {}
-  e.by[me():sub(1, 4) .. math.floor(now() / 86400)] = 1
+  -- (two are enough to believe it: no list of every day for ever)
+  local n = 0
+  for _ in pairs(e.by) do n = n + 1 end
+  if n < 6 then e.by[me():sub(1, 4) .. math.floor(now() / 86400)] = 1 end
 end
 local function addSpot(key, here)
   if I.db and I.db.collect == false then return false end

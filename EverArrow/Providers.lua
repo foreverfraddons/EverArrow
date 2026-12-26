@@ -129,8 +129,46 @@ local function pick()
 end
 
 local leading                   -- true while we call I:Go / TK:Stop ourselves
-local function lead(t)
+local leadAt                     -- (the continent the way was worked out on)
+-- (the way in full - the walking map's own walk to somebody near took up to 1.2 s on the one frame: worked out in the background,
+-- and led again only when it comes out otherwise than the quick look did - audit 2026-12-26)
+local planN = 0
+local planning                                              -- (the target a full plan is being made for)
+local function sameSteps(a, b)
+  if not (a and b) or #a.steps ~= #b.steps then return false end
+  for k, s in ipairs(a.steps) do
+    local o = b.steps[k]
+    if s.type ~= o.type or s.text ~= o.text then return false end
+  end
+  return true
+end
+-- (planned anew by itself meanwhile: without the hearthstone, somewhere else)
+function P.DropPlan() planN = planN + 1; planning = nil end
+local lead
+local function planFully(t, c, name, mode, quick)
+  planN = planN + 1
+  local n = planN
+  planning = t
+  local here = D:PlayerPos()
+  local function gone() return n ~= planN or t ~= current or t.done or not TK:Current() end
+  I.Nav.BackgroundDo("plan:" .. n, function()
+    local route = TR:Route(here, c.pt, name, { tick = I.Nav.tick })
+    if gone() then return end
+    planning = nil
+    local multi = route and #route.steps > 1
+    -- (some steps done meanwhile: the trip goes on, it plans again by itself where it must)
+    local going = I.Guide and I.Guide.Step and I.Guide.Step() or 1
+    if (mode == "guide") == (multi and true or false) and (mode ~= "guide" or sameSteps(route, quick)) or going > 1 or not route or I.OnTaxi() and mode == "guide" then
+      if c.hold and I.GoSay then c.hold = nil; I:GoSay(c, mode) end
+    else lead(t, route) end
+  end, { first = true, gone = gone })
+end
+-- full: the way as planFully found it
+function lead(t, full)
   if not I.ready or not D:Load() then return false end
+  P.DropPlan()                                               -- (a plan still being made is for the way before)
+  local h0 = D:PlayerPos()
+  leadAt = h0 and h0.i or nil
   local c = { pt = t.pt, name = t.title or "Target", key = t.key, npcName = t.npcName, nopin = t.nopin, keeppin = t.keeppin, stay = t.stay, quiet = t.quiet }
   -- (a guide's step to do objectives - kill / loot - leads to spots in a camp: its pin marks the area)
   -- (the addon that hands it over has an icon there itself: the game's pin stays close under it)
@@ -151,17 +189,28 @@ local function lead(t)
       if type(f) == "string" and me and f:find(me, 1, true) then c.key = t.mob end
     end
   end
+  local later, quick
   if mode == "smart" then
     mode = "waypoint"
     local here = D:PlayerPos()
     if here and TR and TR.Route then
-      local ok, route = pcall(TR.Route, TR, here, c.pt, c.name)
+      local bg = not full and I.Nav and I.Nav.bgFrame and not I.InCombat()
+      local ok, route = true, full
+      if not full then ok, route = pcall(TR.Route, TR, here, c.pt, c.name, bg and { quick = true } or nil) end
       if ok and route and route.steps and #route.steps > 1 then mode = "guide" end
+      if ok and route and bg and TR.Guessed() then
+        later, quick = true, route
+        -- (so near that you'd most likely walk: straight at it till the walk is known, not off to a hearthstone for a second)
+        if mode == "guide" and here.i == c.pt.i and D.Dist(here, c.pt) < 800 and not I.OnTaxi() then mode = "waypoint" end
+      end
+      if ok and mode == "guide" then c.route = route end
     end
   end
+  c.hold = later
   leading = true
   local ok, res = pcall(I.Go, I, c, mode)
   leading = nil
+  if later and ok and res then planFully(t, c, c.name, mode, quick) end
   if not ok then I:Debug(res) end
   return ok and res
 end
@@ -202,6 +251,11 @@ function P.Repatrol()
   P:ReadGame()
 end
 
+-- (addons keep a uid in their saved data and hand a copy back after a reload: compare what is in it)
+local function sameUid(a, b)
+  if a == b then return true end
+  return type(a) == "table" and type(b) == "table" and a[1] == b[1] and a[2] == b[2] and a[3] == b[3]
+end
 I:On("IN_STOPPED", function(why)
   if I.IsHandIn and I:IsHandIn() then I.handInSeen = GetTime and GetTime() or 0 end
   if leading or why == "new" then return end
@@ -216,7 +270,13 @@ I:On("IN_STOPPED", function(why)
   elseif why == "you" then
     I:Print("Stopped. |cffe0b04a/everarrow resume|r (or \"Lead again\" in the settings) brings it back.")
   end
-  if why == "arrived" then tell("ARRIVED", t) end
+  if why == "arrived" then
+    -- (reached: gone from the TomTom list, as TomTom does it)
+    if t.source == "tomtom" and P.ttUid and P.ttAll then
+      for k = #P.ttAll, 1, -1 do if sameUid(P.ttAll[k], P.ttUid) then table.remove(P.ttAll, k) end end
+    end
+    tell("ARRIVED", t)
+  end
   tell("STOPPED", t, why)
   I.After(0, function() P:Refresh() end)
 end)
@@ -236,7 +296,8 @@ function I:SetTarget(t)
   local source = tostring(t.source or "addon")
   local old = targets[source]
   if pendingClear[source] then pendingClear[source] = nil; if source == "Questicus" then qlog("back within the wait", t) end end
-  if old and samePlace(old.pt, pt) and old.title == t.title and old.key == t.key and (old.mob == t.mob or not t.mob) then
+  -- (spot: which one of a set this is - the next crate can stand within a few yards of the one just used)
+  if old and samePlace(old.pt, pt) and old.spot == t.spot and old.title == t.title and old.key == t.key and (old.mob == t.mob or not t.mob) then
     -- the same place again: keep leading as is (a finished one stays finished), but take what it says
     -- about it now (Questicus sends a new step / objectives with the same spot and title)
     -- (stopped by you, and the addon has moved on to another step there: lead again)
@@ -248,7 +309,8 @@ function I:SetTarget(t)
       return true
     end
     -- (cleared by Questicus' Pause / Stop, and you ask for the same spot again)
-    if old.done and old.byWait and (source == "way" or source == "tomtom") then targets[source] = nil; return I:SetTarget(t) end
+    -- (a /way typed again is you asking again)
+    if old.done and (source == "way" or old.byWait and source == "tomtom") then targets[source] = nil; return I:SetTarget(t) end
     if t.data ~= nil then old.data = t.data end
     if t.icon ~= nil then old.icon = t.icon end
     if t.npcName ~= nil then old.npcName = t.npcName end
@@ -293,7 +355,7 @@ function I:SetTarget(t)
   seq = seq + 1
   targets[source] = { source = source, pt = pt, title = t.title, key = t.key, npcName = t.npcName,
     mode = t.mode, priority = t.priority, nopin = t.nopin or hearth or nil, keeppin = t.keeppin, icon = t.icon, data = t.data, seq = seq,
-    stay = t.stay, quiet = t.quiet, mob = t.mob, patrol = patrol, what = t.what }
+    stay = t.stay, quiet = t.quiet, mob = t.mob, patrol = patrol, what = t.what, spot = t.spot }
   if current and current.source == source then current = nil end
   P:Refresh()
   return true
@@ -407,6 +469,9 @@ function I:Resume()
   for _, t in pairs(targets) do
     if t.done and t.doneWhy ~= "arrived" then t.done, t.doneWhy = nil, nil; n = n + 1 end
   end
+  -- (the quest's spots go on too, and what you had picked on a dungeon's map)
+  if I.Objectives and I.Objectives.paused then I.Objectives.paused = nil; if targets.quest then P:ReadGame() end end
+  if I.Dungeon and I.Dungeon.Unstop and I.Dungeon.Unstop() then n = n + 1 end
   if I.char and I.char.waitPin then I.char.waitPin = nil; if not targets.pin then n = n + 1; P:ReadGame() end end
   if n > 0 then P:Refresh() end
   return n
@@ -481,7 +546,11 @@ end
 function I:HearthOff() return TR:HearthOff() end
 function I:SetHearth(on) TR:SetHearth(on) end
 function I:HearthNotNow(on) TR:HearthNotNow(on) end
-I:On("IN_HEARTH_USE", function(what) tell("HEARTH", what) end)
+I:On("IN_HEARTH_USE", function(what)
+  -- (a plan being made still counts with the stone as it was. With steps up Guide.lua plans again itself)
+  if planning and planning == current and not (I.Guide and I.Guide:Active()) then P.Relead() end
+  tell("HEARTH", what)
+end)
 
 -- ------------------------------------------------------------------ waiting for you
 -- Questicus' Pause and Stop (user 2026-12-26: "if a user presses pause or stop in questicus, ever arrow should clear its task and wait for
@@ -681,13 +750,17 @@ function P:ReadGame()
   if qid > 0 and (P.focusQid or not questicusGuides() and not P.Waiting()) then
     -- its kill / collect spots, one after the other (Objectives.lua); when it has none left - or none at
     -- all - the spot the game itself gives (the hand-in)
-    if not (I.Objectives and I.Objectives:Follow(qid)) then
+    if I.Objectives and I.Objectives.paused == qid then
+      -- (you stopped it: left alone till you track something again or resume)
+    elseif not (I.Objectives and I.Objectives:Follow(qid)) then
       local qm, qx, qy = questSpot(qid)
       if qm then
         -- (handed in to someone who walks a route: along it - Patrol.lua)
         local at = I.Patrol and D:Load() and pointOf({ map = qm, x = qx, y = qy })
         I:SetTarget({ source = "quest", map = qm, x = qx, y = qy, title = questTitle(qid), nopin = true, data = qid,
           mob = at and (handIn(qid) or noObjectives(qid)) and I.Patrol.Ender(qid, at) or nil })
+      elseif targets.quest and targets.quest.data ~= qid then
+        I:ClearTarget("quest")                 -- (nobody knows a place for this one: not on to the last quest's)
       end
     end
   else
@@ -797,27 +870,45 @@ I:On("SUPER_TRACKING_CHANGED", readSoon)
 I:On("QUEST_POI_UPDATE", function() if targets.quest then I.Throttle("eaquest", 1.5, function() P:ReadGame() end) end end)
 I:On("QUEST_REMOVED", readSoon)
 I:On("PLAYER_CONTROL_GAINED", function() if P.readOnLanding then I.After(1.5, function() P:ReadGame() end) end end)
-I:On("PLAYER_ENTERING_WORLD", function() I.After(3, function() P:ReadGame() end) end)
+I:On("PLAYER_ENTERING_WORLD", function() I.After(3, function()
+  P:ReadGame()
+  -- (on another continent now, a hearth, a portal, a summoning: a plain walk planned over there is no way any more. A trip in steps
+  -- looks after itself - Guide.lua)
+  local h = D:PlayerPos()
+  if current and leadAt and h and h.i and h.i ~= leadAt and not I.OnTaxi() and not (I.Guide and I.Guide.Describe and I.Guide:Describe()) then P.Relead() end
+end) end)
 
 -- ------------------------------------------------------------------ TomTom's job
 -- Addons call TomTom:AddWaypoint(map, x, y, { title = ... }) (x, y 0-1) and get a "uid" back, which
 -- they hand to TomTom:RemoveWaypoint(uid). With the real TomTom installed EverArrow listens in; with no
 -- TomTom it provides the table itself (settings: "Do TomTom's job").
+P.ttAll = {}
 local function ttAdd(map, x, y, opts)
   opts = type(opts) == "table" and opts or {}
   local uid = { map, x, y, title = opts.title or "Waypoint", from = opts.from }
   if I.db and I.db.tomtom ~= false and type(map) == "number" and type(x) == "number" and type(y) == "number" then
     P.ttUid = uid
+    -- (all of them are remembered: an addon asks about the ones it set before)
+    P.ttAll[#P.ttAll + 1] = uid
+    if #P.ttAll > 500 then table.remove(P.ttAll, 1) end
     I:SetTarget({ source = "tomtom", map = map, x = x, y = y, title = uid.title })
   end
   return uid
 end
--- (addons keep a uid in their saved data and hand a copy back after a reload: compare what is in it)
-local function sameUid(a, b)
-  if a == b then return true end
-  return type(a) == "table" and type(b) == "table" and a[1] == b[1] and a[2] == b[2] and a[3] == b[3]
+local function ttKnown(uid)
+  for _, u in ipairs(P.ttAll) do if sameUid(uid, u) then return u end end
+end
+local function ttNearest()
+  local here, best, bd = D:PlayerPos(), nil, nil
+  for _, u in ipairs(here and P.ttAll or {}) do
+    local pt = pointOf({ map = u[1], x = u[2], y = u[3] })
+    local d = pt and pt.i == here.i and D.Dist(here, pt)
+    if d and (not bd or d < bd) then best, bd = u, d end
+  end
+  return best
 end
 local function ttRemove(uid)
+  if uid == nil then P.ttAll = {} else for k = #P.ttAll, 1, -1 do if sameUid(uid, P.ttAll[k]) then table.remove(P.ttAll, k) end end end
   if uid == nil or sameUid(uid, P.ttUid) then
     P.ttUid = nil
     I:ClearTarget("tomtom")
@@ -846,8 +937,13 @@ function P:StandIn()
       I:SetTarget({ source = "tomtom", map = uid[1], x = uid[2], y = uid[3], title = title or uid.title })
     end
   end
-  function t.IsValidWaypoint(...) local uid = args(...); return uid ~= nil and sameUid(uid, P.ttUid) end
-  function t.WaypointExists() return false end
+  function t.IsValidWaypoint(...) local uid = args(...); return uid ~= nil and ttKnown(uid) ~= nil end
+  function t.WaypointExists(...) local m, x, y = args(...)
+    for _, u in ipairs(P.ttAll) do
+      if u[1] == m and type(x) == "number" and type(y) == "number" and math.abs(u[2] - x) < 0.0005 and math.abs(u[3] - y) < 0.0005 then return true end
+    end
+    return false
+  end
   function t.IsCrazyArrowEmpty() return P.ttUid == nil end
   function t.GetDistanceToWaypoint(...) local uid = args(...)
     local here = D:PlayerPos()
@@ -859,8 +955,8 @@ function P:StandIn()
     local pos = m and C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(m, "player")
     if pos then local x, y = pos:GetXY(); return m, x, y end
   end
-  function t.GetClosestWaypoint() return P.ttUid end
-  function t.SetClosestWaypoint() return P.ttUid end
+  function t.GetClosestWaypoint() return ttNearest() or P.ttUid end
+  function t.SetClosestWaypoint() local u = ttNearest(); if u then t.SetCrazyArrow(u) end; return P.ttUid end
   function t.DefaultCallbacks() return {} end
   function t.RegisterCallback() end
   function t.Printf() end

@@ -133,7 +133,7 @@ local function updateMini()
   if not (on() and Minimap and I.ready) then if mm.n > 0 then hideMini() end return end
   if I.OnTaxi() or not Minimap:IsVisible() then if mm.n > 0 then hideMini() end return end
   local here = D:PlayerPos()
-  if not here or not here.i then return end
+  if not here or not here.i then if mm.n > 0 then hideMini() end return end
   local links = F.Links(here.i)
   if next(links) == nil then if mm.n > 0 then hideMini() end return end
   if not mm.frame then

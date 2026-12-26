@@ -26,6 +26,7 @@ This notice does not cover or limit those parts:
 - What comes from OpenMap: MIT, see LICENSE-OpenMap.txt.
 - Dungeon arrival points from AzerothCore's world database: GPL-2.0.
 - Ship times from NauticusClassicResurrected: MIT.
+- The Overpass font: SIL Open Font License 1.1, see Overpass-OFL.txt.
 - ForeverDB, a separate addon: GPL-3.0.
 
 EverArrow is provided as it is, without any warranty. The author is not liable

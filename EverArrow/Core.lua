@@ -7,8 +7,8 @@ local ADDON = ...
 local I = {}
 _G.EverArrow = I
 I.name = ADDON or "EverArrow"
-I.version = "0.6.101"
-I.REV = 123
+I.version = "0.6.102"
+I.REV = 124
 I.MEDIA = "Interface\\AddOns\\EverArrow\\Media\\"
 
 -- WoW 12 "secret" values (GUIDs / names in some situations): never touch them as strings
@@ -124,7 +124,6 @@ local DEFAULT_GLOBAL = {
   tomtom = true,           -- do TomTom's job for addons that send waypoints through it
   mode = "smart",          -- smart (steps when a flight / boat helps), guide (always steps), waypoint (arrow only)
   share = true,            -- hand walls / ways / flight times to ForeverDB's collector (Share.lua)
-  button = { shown = true, locked = false, scale = 1 },   -- the EverArrow button (Menu.lua)
   arrow = { shown = true, locked = false, scale = 1, style = 1, side = "left" },    -- the direction arrow (Track.lua)
   guide = { scale = 1 },                                  -- the step card (Guide.lua)
   minimap = { hide = false, angle = 232 },                -- minimap button (Host.lua)
@@ -147,18 +146,11 @@ local DEFAULT_GLOBAL = {
   -- learned in game (this account): who repairs, who sells food / drink, what trainers charge
   -- how it looks (the settings panel, Menu.lua): theme, panel transparency, borders, corners, the
   -- slim list, the sizes of the list and the detail window
-  look = { theme = "classic", alpha = 1, border = "theme", square = false, compact = false, menuScale = 1, winScale = 1,
+  look = { theme = "classic", alpha = 1, border = "theme", square = false, 
     grid = true, snap = false, gridSize = 32 },      -- (+ menuAt, winAt: spots given in the layout mode)
-  hidden = {},             -- rows of the list you slid away: [order key] = true
-  shown = {},              -- rows that aren't for this character but you brought into the list anyway
-  repair = {},             -- [npc] = true / false   (MERCHANT_SHOW: CanMerchantRepair)
-  sells = {},              -- [npc] = { food = true, drink = true }
-  rankCost = {},           -- [skill line] = { [rank 1-4] = copper }   (profession trainers)
-  teaches = {},            -- [npc] = the highest profession rank seen in his list
 }
 local DEFAULT_CHAR = {
   taxi = {},               -- flight masters this character knows (read when a flight map opens)
-  recipes = {},            -- recipe names seen in your profession windows (lower case)
   -- hearth = { i, x, y, name }   where your hearthstone takes you (learned when you set / use it)
   -- mountSpeed = yards a second, the fastest seen while mounted
 }

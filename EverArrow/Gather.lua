@@ -401,7 +401,8 @@ end
 I:On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spell)
   if unit ~= "player" or not going then return end
   if spell == SPELL.herb or spell == SPELL.ore then
-    I.After(1.5, function() if going then GA.Done("gathered", GATHERED) end end)
+    local of = going
+    I.After(1.5, function() if going == of then GA.Done("gathered", GATHERED) end end)
   end
 end)
 I:On("LOOT_CLOSED", function()

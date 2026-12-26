@@ -367,7 +367,7 @@ function B:Update()
     B.suppress = leading or nil
     if leading then hookBlizzard(); hideBlizzard() elseif not B.active then restoreBlizzard() end
   elseif leading then hideBlizzard() end
-  if not f or not d or (Q.CollectOnly and Q.CollectOnly()) or (Q.OnTaxi and Q.OnTaxi()) then
+  if not f or not d or (Q.OnTaxi and Q.OnTaxi()) then
     if frame and frame:IsShown() then frame:Hide() end
     if B.active then B.active = false; if not B.suppress then restoreBlizzard() end end
     lastD, speed, lastKey, wasNear, B.lastDest = nil, 0, nil, nil, nil

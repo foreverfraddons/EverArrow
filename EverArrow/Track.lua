@@ -352,7 +352,7 @@ local function liftState(here, wp)
         local db = I.db
         db.liftHold = db.liftHold or {}
         local old = db.liftHold[L.site]
-        db.liftHold[L.site] = old and math.min(old, held) or held
+        db.liftHold[L.site] = old and (old * 2 + held) / 3 or held             -- (one early step off doesn't settle it)
       end
     end
     if (not there and d > 5) or (there and d > 6) then L = nil end   -- stepped off (before it went / at the other end)
@@ -591,6 +591,7 @@ end
 local function updateArrow(here)
   if arrow then arrow.skull = nil end
   updateArrowCore(here)
+  if arrow and st.k ~= "lift" then hideLift() end
   -- (/everarrow z show: your height under the arrow - the floor followed, a lift's car, a fall)
   if arrow then
     if I.db.showZ and I.Nav and I.Nav.ZTrend then
@@ -978,7 +979,6 @@ local function setPlates(on)
     unhide()
   end
 end
-TK._plates = function() return platesOn, changed, hidden end     -- (tests)
 function TK.PlatesOff() if wantPlates or platesOn then setPlates(false) end end
 local function newLight(plate)
   local f = CreateFrame("Frame", nil, plate)
@@ -1146,6 +1146,8 @@ I:On("PLAYER_REGEN_ENABLED", function() if wantPlates ~= nil and wantPlates ~= (
 -- (left on by a crash or a log out while close to a target: put back)
 I:On("IN_READY", function() if I.db.cvarPrev then platesOn = true; setPlates(false) end end)
 I:On("PLAYER_LOGOUT", function()
+  -- (in a fight the game refuses: kept, the next login puts them back)
+  if I.InCombat() then return end
   for cv, v in pairs(I.db and I.db.cvarPrev or {}) do if getc(cv) == "1" then setc(cv, v) end end
   if I.db then I.db.cvarPrev = nil end
 end)
@@ -1328,6 +1330,13 @@ for _, e in ipairs({ "GOSSIP_SHOW", "MERCHANT_SHOW", "TRAINER_SHOW", "BANKFRAME_
     if not aim then return end
     local here = D:PlayerPos()
     local key = I.UnitKey("npc") or I.UnitKey("target")
+    -- (somebody else, by number and by name: standing near isn't being there)
+    local other = I.UnitKey("npc")
+    if aim.key and other and other ~= aim.key then
+      local ok, n = pcall(UnitName, "npc")
+      if not (ok and type(n) == "string" and not I.Secret(n) and n == aim.npcName) then return end
+    end
+    if I.Floors and here and I.Floors.Elsewhere(here, aim.pt) and not (aim.key and key == aim.key) then return end
     if (aim.key and key == aim.key) or (here and here.i == aim.pt.i and D.Dist(here, aim.pt) < 20) then reached("talk") end
   end)
 end
@@ -1356,7 +1365,7 @@ function TK:Stop(why)
   if not aim then return end
   aim, goal = nil, nil
   if I.Nav then I.Nav.precise = nil end
-  TK.onReach = nil
+  TK.onReach, TK.lift = nil, nil
   -- (a stop that only makes way for a new target leaves the pin: the new one moves it, keeps it or takes it off
   -- itself - taking it off and putting one down again on every change was the pin "going off a lot")
   if why ~= "new" then unpin() end
@@ -1368,10 +1377,6 @@ function TK:Stop(why)
   updateMinimap(nil)
   TK:RefreshMap()
   I:Fire("IN_STOPPED", why)
-end
-function TK:ArrowScale(s)
-  I.db.arrow.scale = s
-  if arrow then arrow:SetScale(s) end
 end
 
 -- ------------------------------------------------------------------ layout mode

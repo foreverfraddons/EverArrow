@@ -103,7 +103,7 @@ function F.Bounds(i, area)
     if l.a == area and type(l.n) == "table" then grow(b, l.n[1], l.n[2]); grow(b, l.n[3], l.n[4]) end
   end
   local pre = tostring(area) .. ":"
-  for _, src in ipairs({ D.db and D.db.walls and D.db.walls[i], EverArrowCollect and type(EverArrowCollect.walls) == "table" and EverArrowCollect.walls[i] }) do
+  for _, src in ipairs({ D.db and D.db.walls and D.db.walls[i] or {}, EverArrowCollect and type(EverArrowCollect.walls) == "table" and EverArrowCollect.walls[i] or {} }) do
     for _, wl in pairs(type(src) == "table" and src or {}) do
       if type(wl) == "table" and type(wl.f) == "string" and wl.f:sub(1, #pre) == pre and type(wl.n) == "table" then
         for j = 1, #wl.n - 1, 2 do grow(b, wl.n[j], wl.n[j + 1]) end
