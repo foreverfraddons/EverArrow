@@ -144,6 +144,22 @@ local function decode(inst, tx, ty)
       bucket[bk] = l2
     end
   end
+  -- openings that are none in the game (Under.lua M.SHUT): the polygons on both sides stay, but nobody goes from one to the other
+  local shut = M.SHUT and M.SHUT[inst] and M.SHUT[inst][tx .. "_" .. ty]
+  if shut then
+    local function at(v, x, y) return math.abs(vx[v] - x) < 0.3 and math.abs(vy[v] - y) < 0.3 end
+    for k = 1, np do
+      local n, s0 = pn[k], ps[k]
+      for j = 1, n do
+        if ne[s0 + j - 1] and ne[s0 + j - 1] > 0 then
+          local a, b = pi[s0 + j - 1], pi[s0 + (j % n)]
+          for _, e in ipairs(shut) do
+            if at(a, e[1], e[2]) and at(b, e[3], e[4]) or at(b, e[1], e[2]) and at(a, e[3], e[4]) then ne[s0 + j - 1] = 0 end
+          end
+        end
+      end
+    end
+  end
   return { inst = inst, tx = tx, ty = ty, X1 = X1, Y1 = Y1, T = T, dead = dead, vx = vx, vy = vy, vz = vz, pa = pa, ps = ps, pn = pn,
            pi = pi, cx = cx, cy = cy, cz = cz, pr = pr, ne = ne, bucket = bucket, np = np, cross = {} }
 end
