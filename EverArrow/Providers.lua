@@ -32,6 +32,7 @@ local registered = {}           -- [source] = priority (RegisterProvider)
 
 -- ------------------------------------------------------------------ callbacks
 local callbacks = {}
+-- (P.focusQid: the quest you picked yourself)
 -- events: "TARGET_CHANGED" (target or nil), "ARRIVED" (target), "STOPPED" (target, why), "HEARTH" ("on" / "off" / "now")
 function I:RegisterCallback(event, fn)
   if type(event) ~= "string" or type(fn) ~= "function" then return false end
@@ -246,6 +247,8 @@ function I:SetTarget(t)
       P:Refresh()
       return true
     end
+    -- (cleared by Questicus' Pause / Stop, and you ask for the same spot again)
+    if old.done and old.byWait and (source == "way" or source == "tomtom") then targets[source] = nil; return I:SetTarget(t) end
     if t.data ~= nil then old.data = t.data end
     if t.icon ~= nil then old.icon = t.icon end
     if t.npcName ~= nil then old.npcName = t.npcName end
@@ -286,6 +289,7 @@ function I:SetTarget(t)
     return true
   end
   if source == "Questicus" then qlog("set", { title = t.title, pt = pt }) end
+  P.NewWish(source)
   seq = seq + 1
   targets[source] = { source = source, pt = pt, title = t.title, key = t.key, npcName = t.npcName,
     mode = t.mode, priority = t.priority, nopin = t.nopin or hearth or nil, keeppin = t.keeppin, icon = t.icon, data = t.data, seq = seq,
@@ -402,6 +406,7 @@ function I:Resume()
   for _, t in pairs(targets) do
     if t.done and t.doneWhy ~= "arrived" then t.done, t.doneWhy = nil, nil; n = n + 1 end
   end
+  if I.char and I.char.waitPin then I.char.waitPin = nil; if not targets.pin then n = n + 1; P:ReadGame() end end
   if n > 0 then P:Refresh() end
   return n
 end
@@ -474,6 +479,76 @@ function I:SetHearth(on) TR:SetHearth(on) end
 function I:HearthNotNow(on) TR:HearthNotNow(on) end
 I:On("IN_HEARTH_USE", function(what) tell("HEARTH", what) end)
 
+-- ------------------------------------------------------------------ waiting for you
+-- Questicus' Pause and Stop (user 2026-12-26: "if a user presses pause or stop in questicus, ever arrow should clear its task and wait for
+-- instruction from the user"; ticket T-0039): what is led to goes, and nothing leads by itself - the quest the game happens to track, a
+-- dungeon's quest spots - until you ask: a quest you click, a map pin, a /way, EyeKneed. Your corpse still leads, and a farming route of
+-- EyeKneed's goes on: it's yours, with its own End route.
+-- EverArrow:Wait(true): the button was pressed; Wait(true, true): still so (after a /reload); Wait(false): the guide goes on
+local farmSeen
+local function farm()
+  local R = rawget(_G, "EyeKneed")
+  R = type(R) == "table" and rawget(R, "Run")
+  if type(R) ~= "table" or type(R.Route) ~= "function" then return nil end
+  local ok, r = pcall(R.Route)
+  return ok and r or nil
+end
+function P.Waiting()
+  if P.waiting ~= nil then return P.waiting end
+  -- (just logged in, and Questicus hasn't said yet)
+  -- (an older Questicus never says "go on": only one that knows about waiting)
+  local QQ = rawget(_G, "Questicus")
+  local A = type(QQ) == "table" and rawget(QQ, "Arrow")
+  return I.char ~= nil and I.char.waiting == true and type(A) == "table" and rawget(A, "Pressed") ~= nil
+end
+function I:Waiting() return P.Waiting() end
+-- your latest word counts: something you asked for after picking a quest leads instead of it (each stop of a farm isn't a new wish)
+local AUTO = { Questicus = true, quest = true, corpse = true, RestedXP = true, dungeonpick = true, dungeon = true, pin = true }
+function P.NewWish(source)
+  if not (P.waiting and P.focusQid) or AUTO[source] or source:find("^EverArrow") then return end
+  local r = source == "EyeKneed" and farm() or nil
+  if r and r == farmSeen then return end
+  farmSeen = r
+  P.focusQid = nil
+  if I.Objectives then I.Objectives:Drop() end
+  targets.quest = nil
+end
+function I:Wait(on, still)
+  on = on == true
+  if P.waiting == on and (not on or still) then return end      -- (pressed again while waiting: what you picked since goes too)
+  local was = P.waiting
+  P.waiting = on
+  if I.char then I.char.waiting = on or nil end
+  farmSeen = on and farm() or nil
+  if on and not still then
+    P.focusQid = nil
+    if I.Dungeon and I.Dungeon.Picked and I.Dungeon.Picked() then pcall(I.Dungeon.Pick, nil) end
+    -- (your map pin stays on the map; it leads again once you move it)
+    local m, x, y
+    if not (I.Waypoint.IsOurs and I.Waypoint:IsOurs()) then m, x, y = P.UserPin() end
+    if I.char then I.char.waitPin = m and { m, x, y } or nil end
+    local gone = {}
+    for s, t in pairs(targets) do
+      if s ~= "corpse" and s ~= "quest" and s ~= "Questicus" and not t.done and not (s == "EyeKneed" and farmSeen) then gone[#gone + 1] = t end
+    end
+    -- (a dungeon's quest spots aren't yours to resume: stopped by "you" they would stay off, also after Go on)
+    for _, t in ipairs(gone) do
+      if t.source == "dungeon" then targets.dungeon = nil else t.done, t.doneWhy, t.byWait = true, "you", true end
+    end
+    I:ClearTarget("Questicus", true)
+    for _, t in ipairs(gone) do tell("STOPPED", t, "you") end
+  end
+  -- (going on: a quest picked through the guide is its own again)
+  if not on and (P.focusBy or was and P.focusQid) then P.focusBy, P.focusQid = nil, nil; I:ClearTarget("quest", true) end
+  if on and not P.focusQid then
+    if I.Objectives then I.Objectives:Drop() end
+    I:ClearTarget("quest", true)
+  end
+  P:Refresh()
+  if I.Dungeon and I.Dungeon.LeadSoon then I.Dungeon.LeadSoon() end
+  P:ReadGame()
+end
+
 -- ------------------------------------------------------------------ the game's own tracking
 local function otherLeads()
   -- EyeKneed / Questicus (until they hand their arrows over to EverArrow) put pins of their own
@@ -505,6 +580,7 @@ local function userPin()
   if I.Secret(x) or type(x) ~= "number" then return end
   return wp.uiMapID, x, y
 end
+P.UserPin = userPin
 local function questSpot(qid)
   if C_QuestLog and C_QuestLog.GetNextWaypoint then
     local ok, map, x, y = pcall(C_QuestLog.GetNextWaypoint, qid)
@@ -560,6 +636,7 @@ local function noObjectives(qid)
   return true
 end
 
+local lastSuper                 -- (the quest the game tracked last)
 function P:ReadGame()
   -- (on a flight the game's quest marker moves about under you: nothing is re-read until you land, or
   -- the way would be planned again in mid-air)
@@ -572,6 +649,11 @@ function P:ReadGame()
   end
   -- 1. your map pin
   local m, x, y = userPin()
+  -- (the pin that was there when you pressed Pause / Stop: cleared from the arrow, until you put another one)
+  local wp = I.char and I.char.waitPin
+  if wp then
+    if m == wp[1] and math.abs(x - wp[2]) < 0.001 and math.abs(y - wp[3]) < 0.001 then m = nil else I.char.waitPin = nil end
+  end
   if m and not targets.pin and I.Waypoint.Leftover and I.Waypoint:Leftover(m, x, y) then
     -- EverArrow's own pin left over from before a /reload (the game keeps it): not yours - it would
     -- otherwise become "Map pin" (priority 100) and push Questicus' step / the route out (r19)
@@ -589,9 +671,10 @@ function P:ReadGame()
   -- the pin, so what the game says now may be 0 while your pick still stands)
   local qid = C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID()
   if type(qid) ~= "number" or I.Secret(qid) then qid = 0 end
-  if P.focusQid and qid > 0 and qid ~= P.focusQid then P.focusQid = nil end   -- (another quest focused since)
+  if qid > 0 then lastSuper = qid end
+  if P.focusQid and not P.focusBy and qid > 0 and qid ~= P.focusQid then P.focusQid = nil end   -- (another quest focused since)
   if P.focusQid then qid = P.focusQid end
-  if qid > 0 and (P.focusQid or not questicusGuides()) then
+  if qid > 0 and (P.focusQid or not questicusGuides() and not P.Waiting()) then
     -- its kill / collect spots, one after the other (Objectives.lua); when it has none left - or none at
     -- all - the spot the game itself gives (the hand-in)
     if not (I.Objectives and I.Objectives:Follow(qid)) then
@@ -608,7 +691,13 @@ function P:ReadGame()
     if targets.quest then I:ClearTarget("quest") end
   end
 end
-local function readSoon() I.Throttle("eagame", 0.2, function() P:ReadGame() end) end
+local function readSoon()
+  I.Throttle("eagame", 0.2, function()
+    P:ReadGame()
+    -- (waiting: in a dungeon only the quest you picked leads - another one picked, or none)
+    if P.Waiting() and I.Dungeon and I.Dungeon.LeadSoon then I.Dungeon.LeadSoon() end
+  end)
+end
 -- a quest focused by you, not by the game picking one for you (QuestSuperTracking_*: after accepting / finishing a
 -- quest) or by an addon handing EverArrow its steps: you clicked it - it leads now, and the arrow's words are its
 local function pickedByYou()
@@ -624,7 +713,7 @@ if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID and hooksecurefunc then
     if type(qid) ~= "number" or (I.Secret and I.Secret(qid)) then return end
     if not pickedByYou() then return end
     if qid > 0 then
-      P.focusQid = qid
+      P.focusQid, P.focusBy = qid, nil
       -- (the step card / words under the arrow follow at once)
       if targets.quest and targets.quest.data ~= qid then I:ClearTarget("quest") end
       if I.Objectives then I.Objectives:Drop() end
@@ -632,6 +721,19 @@ if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID and hooksecurefunc then
       P.focusQid = nil                                    -- (you took the focus off it)
     end
     readSoon()
+  end)
+end
+-- waiting, and you click the button of the quest the game tracks already: the game takes its focus off (POIButtonMixin:OnClick calls
+-- ClearAllSuperTracked) - your first click has to lead there all the same
+I:On("SUPER_TRACKING_CHANGED", function()
+  local ok, q = pcall(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID or function() end)
+  if ok and type(q) == "number" and not I.Secret(q) and q > 0 then lastSuper = q end
+end)
+if C_SuperTrack and C_SuperTrack.ClearAllSuperTracked and hooksecurefunc then
+  hooksecurefunc(C_SuperTrack, "ClearAllSuperTracked", function()
+    local st = debugstack and debugstack(2, 12, 0) or ""
+    if not (P.Waiting() and type(st) == "string" and st:find("POIButton", 1, true)) then return end
+    if P.focusQid then I:LeadQuest(nil) elseif lastSuper then I:LeadQuest(lastSuper) end
   end)
 end
 I:On("QUEST_REMOVED", function(qid)
@@ -663,13 +765,27 @@ function I:FocusQuest(qid)
     inLog = ok and idx ~= nil and idx ~= 0
   end
   if not inLog then return false end
-  P.focusQid = qid
+  P.focusQid, P.focusBy = qid, nil
   -- (the game's own focus too: its quest tracker and map show it - EverArrow's own call isn't taken as a new pick)
   if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then pcall(C_SuperTrack.SetSuperTrackedQuestID, qid) end
   if targets.quest and targets.quest.data ~= qid then I:ClearTarget("quest") end
   if I.Objectives then I.Objectives:Drop() end
   readSoon()
   return true
+end
+-- the same for an addon you picked it in, the game's own tracking left alone (Questicus while it's paused); nil: no quest any more. In your
+-- log -> true. It ends with the wait
+function I:LeadQuest(qid)
+  qid = tonumber(qid)
+  if qid and C_QuestLog and C_QuestLog.GetLogIndexForQuestID then
+    local ok, idx = pcall(C_QuestLog.GetLogIndexForQuestID, qid)
+    if not (ok and idx ~= nil and idx ~= 0) then return false end
+  end
+  P.focusQid, P.focusBy = qid, qid and true or nil
+  if targets.quest and targets.quest.data ~= qid then I:ClearTarget("quest", true) end
+  if I.Objectives then I.Objectives:Drop(); if I.Objectives.paused == qid then I.Objectives.paused = nil end end
+  readSoon()
+  return qid ~= nil
 end
 function I:FocusedQuest() return P.focusQid end
 I:On("USER_WAYPOINT_UPDATED", readSoon)

@@ -2263,6 +2263,12 @@ local function leadQuests()
   -- (Questicus is asking which half you're doing: nothing leads until you've said)
   if DG.PartAsked() then return dropQuest() end
   local spots = DG.QuestSpots()
+  -- (Questicus paused / stopped: only the quest you picked yourself - Providers.lua, I:Wait)
+  if I.Waiting and I:Waiting() then
+    local fq, own = I:FocusedQuest(), {}
+    for _, s in ipairs(spots) do if fq and s.qid == fq then own[#own + 1] = s end end
+    spots = own
+  end
   if DG.Part() then
     local here = {}
     for _, s in ipairs(spots) do if not DG.OtherHalf(s.e.pt.x, s.e.pt.y, s.e.key) then here[#here + 1] = s end end
