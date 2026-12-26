@@ -222,6 +222,8 @@ function P.State()
       if not twice then say(t); o.fromText = #o.lines > 0 end
     end
   end
+  -- (for the bar: what the step says, also where the height took its place above)
+  o.text = info and last and st.k ~= "words" and info.text and plain(info.text) ~= o.title and plain(info.text) or nil
   if #o.lines == 0 and nx and st.k ~= "words" then say("Then: " .. dropArrow(trim(nx.text))) end
   if I.db.showZ and I.Nav and I.Nav.ZTrend then
     local z, src, tr = I.Nav.ZTrend(D:PlayerPos())
@@ -384,48 +386,129 @@ local function hovered(f, spots)
 end
 
 -- ------------------------------------------------------------------ 1. one bar
--- (user 2026-12-26: "the bar look nothing like the design ... redo that". Drawn to the design's own measures, colours and letters: neither the
--- theme, the transparency nor the borders of the other windows change it)
-local BW, HEAD, ROW = 620, 76, 34
-local B = { bg = { 0.075, 0.071, 0.063 }, tile = { 1, 1, 1, 0.05 }, cell = { 0.122, 0.11, 0.094 }, track = { 0.231, 0.212, 0.184 }, done = { 0.541, 0.498, 0.431 },
-  title = { 1, 0.925, 0.471 }, line = { 0.894, 0.867, 0.824 }, dim = { 0.812, 0.776, 0.722 }, white = { 1, 1, 1 }, accent = { 0.878, 0.659, 0.498 },
-  button = { 0.208, 0.192, 0.169 }, ink = { 0.09, 0.071, 0.051 } }
--- the design's letters (Overpass, open licence: Media\Overpass-OFL.txt); the game's own where they lack the language's signs
+-- (user 2026-12-26: "round it out slightly and make it match questicus's look": Questicus' own colours, font and corners while it's there - they
+-- follow when its look is changed - else the same look built in)
+local BW, HEAD, ROW, PAD = 620, 76, 30, 8
+local OWN = { bg = { 0.075, 0.071, 0.063, 0.95 }, bg2 = { 0.114, 0.118, 0.125, 0.97 }, line = { 0, 0, 0, 0 }, accent = { 0.878, 0.659, 0.498 }, gold = { 0.941, 0.753, 0.376 },
+  text = { 1, 1, 1 }, dim = { 0.651, 0.651, 0.651 }, good = { 0.251, 1, 0.349 } }
+local INK = { 0.09, 0.071, 0.051 }
+local LK = {}                     -- (the colours in use)
+local function questicusLook() local Q = rawget(_G, "Questicus"); local t = type(Q) == "table" and Q.T; return type(t) == "table" and type(t.c) == "table" and t or nil end
+local function readLook()
+  local q = questicusLook()
+  for k, own in pairs(OWN) do
+    local c = q and q.c[k]
+    LK[k] = type(c) == "table" and type(c[1]) == "number" and type(c[2]) == "number" and type(c[3]) == "number" and c or own
+  end
+  LK.ink = INK
+  LK.track = { LK.bg2[1] + (LK.dim[1] - LK.bg2[1]) * 0.16, LK.bg2[2] + (LK.dim[2] - LK.bg2[2]) * 0.16, LK.bg2[3] + (LK.dim[3] - LK.bg2[3]) * 0.16, 1 }
+  local ok, c = pcall(function() return q and q.Corners and q.Corners() end)
+  LK.corners = ok and c or "slight"
+  LK.font = q and type(q.FONT) == "string" and q.FONT or nil
+end
+readLook()
+-- letters: Questicus' font; without it Overpass (open licence: Media\Overpass-OFL.txt), or the game's own where that lacks the language's signs
 local ASIAN = { koKR = true, zhCN = true, zhTW = true }
-local function letters(fs, size, bold)
+local function letters(fs)
   local ok
-  if not ASIAN[GetLocale and GetLocale() or ""] then ok = fs:SetFont(I.MEDIA .. (bold and "Overpass-Bold.ttf" or "Overpass-Regular.ttf"), size, "") end
-  if ok == false or not (fs.GetFont and fs:GetFont()) then fs:SetFont(T.FONT, size - 1, "") end
+  if LK.font then ok = fs:SetFont(LK.font, fs.size, "")
+  elseif not ASIAN[GetLocale and GetLocale() or ""] then ok = fs:SetFont(I.MEDIA .. (fs.bold and "Overpass-Bold.ttf" or "Overpass-Regular.ttf"), fs.size, "") end
+  if ok == false or not (fs.GetFont and fs:GetFont()) then fs:SetFont(T.FONT, fs.size - 1, "") end
+end
+local worn = {}                   -- { obj, key } drawn in one of the colours
+local function shade(o)
+  local c = LK[o.lk]
+  if o.words then o:SetTextColor(c[1], c[2], c[3]) else o:SetVertexColor(c[1], c[2], c[3], c[4] or 1) end
+end
+local function wear(o, key) o.lk = key; worn[#worn + 1] = o; shade(o); return o end
+-- a box with rounded corners, as Questicus draws them (its Theme.lua: Media\corners has every corner from 1 to 24 pixels in its own size, drawn
+-- pixel for pixel): four corners, a strip between the upper two, one between the lower two, and the middle
+local Box = {}
+Box.__index = Box
+function Box:SetVertexColor(r, g, b, a) for _, t in pairs(self.p) do t:SetVertexColor(r, g, b, a or 1) end end
+function Box:SetShown(on)
+  self.on = on and true or false
+  for k, t in pairs(self.p) do t:SetShown(self.on and (self.n > 0 or k == "C" or self.edge and #k == 1)) end
+end
+function Box:Layout()
+  local f, p = self.f, self.p
+  local _, high = nil, nil
+  if GetPhysicalScreenSize then _, high = GetPhysicalScreenSize() end
+  local scale = f:GetEffectiveScale() or 1
+  if type(scale) ~= "number" or scale <= 0 then scale = 1 end
+  local px = 768 / (type(high) == "number" and high > 0 and high or 768) / scale
+  local r = LK.corners == "square" and 0 or LK.corners == "round" and self.r + 2 or math.min(6, self.r)
+  local n = math.max(0, math.min(24, math.floor(r / px + 0.5), math.floor(math.min(f:GetWidth() or 0, f:GetHeight() or 0) / 2 / px + 0.001)))
+  if n < 2 then n = 0 end
+  if self.n == n and self.px == px then return end
+  self.n, self.px = n, px
+  r = n * px
+  for _, t in pairs(p) do t:ClearAllPoints() end
+  if n > 0 then
+    -- (its first row is filled, the second an arc one pixel thick)
+    local u0, v0 = (n * (n - 1) / 2 + 2 * (n - 1) + 1) / 512, ((self.edge and 32 or 0) + 1) / 256
+    local u1, v1 = u0 + n / 512, v0 + n / 256
+    for k, c in pairs({ TL = { u0, u1, v0, v1 }, TR = { u1, u0, v0, v1 }, BL = { u0, u1, v1, v0 }, BR = { u1, u0, v1, v0 } }) do
+      p[k]:SetTexCoord(c[1], c[2], c[3], c[4]); p[k]:SetSize(r, r)
+    end
+    p.TL:SetPoint("TOPLEFT", f, "TOPLEFT"); p.TR:SetPoint("TOPRIGHT", f, "TOPRIGHT"); p.BL:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT"); p.BR:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT")
+  end
+  if self.edge then
+    p.T:SetPoint("TOPLEFT", f, "TOPLEFT", r, 0); p.T:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -r, -px)
+    p.B:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", r, 0); p.B:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", -r, px)
+    p.L:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -r); p.L:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", px, r)
+    p.R:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -r); p.R:SetPoint("BOTTOMLEFT", f, "BOTTOMRIGHT", -px, r)
+    self:SetShown(self.on)
+    return
+  end
+  if n > 0 then
+    p.T:SetPoint("TOPLEFT", f, "TOPLEFT", r, 0); p.T:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -r, -r)
+    p.B:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", r, 0); p.B:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", -r, r)
+  end
+  p.C:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -r); p.C:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, r)
+  self:SetShown(self.on)
+end
+local boxes = {}
+local FILL, EDGE = { "C", "T", "B", "TL", "TR", "BL", "BR" }, { "T", "B", "L", "R", "TL", "TR", "BL", "BR" }
+local function round(f, key, radius, layer, sub, edge)
+  local b = setmetatable({ f = f, r = radius or 4, p = {}, n = -1, on = true, edge = edge }, Box)
+  for _, k in ipairs(edge and EDGE or FILL) do
+    local t = f:CreateTexture(nil, layer or "BACKGROUND", nil, sub or -6)
+    t:SetTexture(#k == 2 and I.MEDIA .. "pn_corners" or "Interface\\Buttons\\WHITE8x8")
+    b.p[k] = t
+  end
+  boxes[#boxes + 1] = b
+  b:Layout()
+  if f.HookScript then f:HookScript("OnSizeChanged", function() b:Layout() end) end
+  if key then wear(b, key) end
+  return b
 end
 local bar
-local function word(f, size, c, bold, just)
+local function word(f, size, key, bold, just)
   local fs = f:CreateFontString(nil, "OVERLAY")
-  letters(fs, size, bold)
+  fs.size, fs.bold, fs.words = size, bold, true
+  letters(fs)
   fs:SetJustifyH(just or "LEFT")
   fs:SetWordWrap(false)
-  fs:SetTextColor(c[1], c[2], c[3])
-  return fs
+  if key ~= "ink" then fs:SetShadowColor(0, 0, 0, 0.8); fs:SetShadowOffset(1, -1) end
+  return wear(fs, key)
 end
-local function box(f, c, layer, sub, a)
-  local t = f:CreateTexture(nil, layer or "BACKGROUND", nil, sub or 0)
-  t:SetColorTexture(c[1], c[2], c[3], a or c[4] or 1)
-  return t
-end
-local BLACK = { 0, 0, 0 }
-local function frameLine(f)
-  for _, p in ipairs({ { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true }, { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
-    local t = box(f, BLACK, "BORDER", 7)
-    t:SetPoint(p[1]); t:SetPoint(p[2])
-    if p[3] then t:SetHeight(1) else t:SetWidth(1) end
+-- Questicus' look again (its colours, its font, its corners)
+local function dress()
+  readLook()
+  for _, o in ipairs(worn) do
+    if o.words then letters(o) end
+    shade(o)
   end
+  for _, b in ipairs(boxes) do b.n = -1; b:Layout() end
+  if bar then bar.sig = nil end
 end
 local function barButton(f, label, w, h, main)
   local b = CreateFrame("Button", nil, f)
   b:SetSize(w, h)
-  box(b, main and B.accent or B.button):SetAllPoints()
-  frameLine(b)
-  local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0.14)
-  b.label = word(b, main and 16 or h > 40 and 15 or 14, main and B.ink or B.white, main, "CENTER")
+  b.bg = round(b, main and "accent" or "bg2", 4)
+  local hl = round(b, nil, 4, "HIGHLIGHT", 0); hl:SetVertexColor(1, 1, 1, main and 0.2 or 0.09)
+  b.label = word(b, main and 15 or h > 40 and 14 or 13, main and "ink" or "gold", main, "CENTER")
   b.label:SetPoint("CENTER")
   b.label:SetText(label)
   b:SetScript("OnEnter", function(s)
@@ -434,38 +517,21 @@ local function barButton(f, label, w, h, main)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)
   return b
 end
--- the soft shadow under it: Media\pn_shadow in nine pieces (its square's edge is 32 of 128 in)
-local function shadow(f)
-  local C, U = 54, 54 / 128
-  local function piece(l, r, t, b)
-    local x = f:CreateTexture(nil, "BACKGROUND", nil, -8)
-    x:SetTexture(I.MEDIA .. "pn_shadow"); x:SetTexCoord(l, r, t, b); x:SetVertexColor(1, 1, 1, 0.6)
-    return x
-  end
-  local tl, tr, bl, br = piece(0, U, 0, U), piece(1 - U, 1, 0, U), piece(0, U, 1 - U, 1), piece(1 - U, 1, 1 - U, 1)
-  for _, c in ipairs({ tl, tr, bl, br }) do c:SetSize(C, C * 0.7) end
-  tl:SetPoint("TOPLEFT", -32, 16); tr:SetPoint("TOPRIGHT", 32, 16); bl:SetPoint("BOTTOMLEFT", -32, -28); br:SetPoint("BOTTOMRIGHT", 32, -28)
-  local top, bottom, left, right = piece(U, 1 - U, 0, U), piece(U, 1 - U, 1 - U, 1), piece(0, U, U, 1 - U), piece(1 - U, 1, U, 1 - U)
-  top:SetPoint("TOPLEFT", tl, "TOPRIGHT"); top:SetPoint("BOTTOMRIGHT", tr, "BOTTOMLEFT")
-  bottom:SetPoint("TOPLEFT", bl, "TOPRIGHT"); bottom:SetPoint("BOTTOMRIGHT", br, "BOTTOMLEFT")
-  left:SetPoint("TOPLEFT", tl, "BOTTOMLEFT"); left:SetPoint("BOTTOMRIGHT", bl, "TOPRIGHT")
-  right:SetPoint("TOPLEFT", tr, "BOTTOMLEFT"); right:SetPoint("BOTTOMRIGHT", br, "TOPRIGHT")
-end
 local function buildBar()
   local f = CreateFrame("Button", "EverArrowPanelBar", UIParent)
   bar = f
-  f:SetSize(BW, HEAD + 11); f:SetFrameStrata("MEDIUM"); f:SetClampedToScreen(true)
-  shadow(f)
-  f.bg = box(f, B.bg, "BACKGROUND", 0, 0.92); f.bg:SetAllPoints()
-  frameLine(f)
+  f:SetSize(BW, HEAD + 14); f:SetFrameStrata("MEDIUM"); f:SetClampedToScreen(true)
+  f.bg = round(f, "bg", 6, "BACKGROUND", -8)
+  round(f, "line", 6, "BORDER", 7, true)
   handle(f, f, "bar")
-  f.tile = box(f, B.tile, "BACKGROUND", 1); f.tile:SetPoint("TOPLEFT"); f.tile:SetSize(HEAD, HEAD)
-  f.tex = f:CreateTexture(nil, "ARTWORK", nil, 2); f.tex:SetTexture(I.MEDIA .. "pn_arrow"); f.tex:SetSize(58, 58); f.tex:SetPoint("CENTER", f.tile)
-  f.sign = f:CreateTexture(nil, "ARTWORK", nil, 2); f.sign:SetSize(44, 44); f.sign:SetPoint("CENTER", f.tile)
-  f.title = word(f, 20, B.title, true)
-  f.line = word(f, 15, B.line); f.line:SetWordWrap(true)
-  f.big = word(f, 26, B.white, true, "RIGHT")
-  f.small = word(f, 14, B.dim, false, "RIGHT")
+  f.tile = CreateFrame("Frame", nil, f); f.tile:SetSize(HEAD - 2 * PAD, HEAD - 2 * PAD); f.tile:SetPoint("TOPLEFT", PAD, -PAD)
+  round(f.tile, "bg2", 4)
+  f.tex = f.tile:CreateTexture(nil, "ARTWORK", nil, 2); f.tex:SetTexture(I.MEDIA .. "pn_arrow"); f.tex:SetSize(54, 54); f.tex:SetPoint("CENTER")
+  f.sign = f.tile:CreateTexture(nil, "ARTWORK", nil, 2); f.sign:SetSize(40, 40); f.sign:SetPoint("CENTER")
+  f.title = word(f, 19, "gold", true)
+  f.line = word(f, 14, "text"); f.line:SetWordWrap(true)
+  f.big = word(f, 24, "accent", true, "RIGHT")
+  f.small = word(f, 13, "dim", false, "RIGHT")
   local h = CreateFrame("Frame", nil, f)
   f.hs = h
   h:SetSize(226, 44); h:SetPoint("TOPRIGHT", -14, -16)
@@ -475,22 +541,21 @@ local function buildBar()
   h.no:SetScript("OnClick", function() G:Next(true) end)
   h:Hide()
   f.cells, f.tips, f.seg = {}, {}, {}
-  f.strip = box(f, BLACK, "BORDER", 1); f.strip:SetHeight(11)
   -- shown while you point at it: what comes next, and the buttons
   local c = CreateFrame("Frame", nil, f)
   f.ctl = c
-  c:SetSize(BW, 48)
-  local top = box(c, BLACK, "BORDER", 2); top:SetPoint("TOPLEFT"); top:SetPoint("TOPRIGHT"); top:SetHeight(1)
-  c.next = word(c, 14, B.dim)
-  c.skip = barButton(c, "Skip", 52, 32); c.skip.tip = SKIP_TIP
+  c:SetSize(BW, 28)
+  c.next = word(c, 13, "dim")
+  c.skip = barButton(c, "Skip", 54, 28); c.skip.tip = SKIP_TIP
   c.skip:SetScript("OnClick", function() G:Next(true) end)
-  c.redo = barButton(c, "New way", 78, 32); c.redo.tip = "Work the way out again from where you are now."
+  c.redo = barButton(c, "New way", 78, 28); c.redo.tip = "Work the way out again from where you are now."
   c.redo:SetScript("OnClick", function() G:Replan(true) end)
-  c.map = barButton(c, "Map", 52, 32); c.map.tip = "Open the world map."
+  c.map = barButton(c, "Map", 54, 28); c.map.tip = "Open the world map."
   c.map:SetScript("OnClick", function() if ToggleWorldMap and not I.InCombat() then pcall(ToggleWorldMap) end end)
-  c.stop = barButton(c, "Stop", 54, 32); c.stop.tip = "Stop leading here."
+  c.stop = barButton(c, "Stop", 54, 28); c.stop.tip = "Stop leading here."
   c.stop:SetScript("OnClick", function() TK:Stop("you") end)
   c:Hide()
+  dress()
   f:Hide()
   return f
 end
@@ -499,11 +564,9 @@ local function cell(k)
   if not c then
     c = CreateFrame("Frame", nil, bar)
     c:SetHeight(ROW)
-    c.bg = box(c, B.cell); c.bg:SetAllPoints()
-    c.top = box(c, BLACK, "BORDER", 2); c.top:SetPoint("TOPLEFT"); c.top:SetPoint("TOPRIGHT"); c.top:SetHeight(1)
-    c.left = box(c, BLACK, "BORDER", 2); c.left:SetPoint("TOPLEFT"); c.left:SetPoint("BOTTOMLEFT"); c.left:SetWidth(1)
-    c.n = word(c, 14, B.title, true, "RIGHT"); c.n:SetPoint("RIGHT", -12, -1)
-    c.name = word(c, 14, B.line); c.name:SetPoint("LEFT", 12, -1); c.name:SetPoint("RIGHT", c.n, "LEFT", -8, 0)
+    round(c, "bg2", 4)
+    c.n = word(c, 13, "gold", true, "RIGHT"); c.n:SetPoint("RIGHT", -10, 0)
+    c.name = word(c, 13, "text"); c.name:SetPoint("LEFT", 10, 0); c.name:SetPoint("RIGHT", c.n, "LEFT", -8, 0)
     bar.cells[k] = c
   end
   return c
@@ -527,6 +590,17 @@ function P.BarWords(o)
     local on = IsMounted and IsMounted()
     v.small = clock(st.d * 1.25 / (on and TR.Speed() or 7)) .. (on and " riding" or " on foot")
   end
+  local said = o.fromText
+  if st.updown and v.line:sub(1, #st.updown) == st.updown then
+    v.line = v.line:sub(#st.updown + 1):gsub("^\n", "")
+    -- (the height had kept the step's own words out: "Type /sit next to the campfire", "Use [Old Letter] to start ...")
+    if v.line == "" and o.text then
+      local twice = false
+      for _, b in ipairs(o.objs) do if has(o.text, b.name) then twice = true end end
+      if not twice then v.line, said = o.text, true end
+    end
+    if v.line == "" and o.next and o.next ~= "" then v.line = "Then: " .. o.next end
+  end
   if o.hearth then v.title = v.title:gsub("^Use your Hearthstone to ", "Hearth to ") end
   -- (only on the last stretch: before it the steps on the way there are what counts)
   if not o.last then info = nil end
@@ -535,15 +609,17 @@ function P.BarWords(o)
     if o.k == "go" or o.k == "here" or o.k == "wait" then
       if quest and has(v.title, quest) then v.title = quest .. (more or "") end
       -- (what else it says stays, however long: "Type /sit next to the campfire ..." in another language)
-      if o.fromText and quest and has(v.line, quest) then v.line = "" end
+      if said and quest and has(v.line, quest) then v.line = "" end
       if v.line == "" and who and who ~= "" and who ~= v.title then v.line = "Nearest: " .. who end
     end
     if o.k == "go" and o.need and o.need > 1 then v.small = o.have .. " of " .. o.need .. " done" end
   elseif quest and info and (info.kind == "turnin" or info.kind == "accept") and (o.k == "go" or o.k == "here" or o.k == "wait") then
     v.title = (info.kind == "turnin" and "Hand in " or "Pick up ") .. quest
     local who = type(info.npc) == "string" and info.npc or aim and aim.npcName
-    if who and who ~= "" then v.line = (o.fromText or v.line == "" or v.line:find("^Then: ")) and who or not has(v.line, who) and (who .. ", " .. v.line:sub(1, 1):lower() .. v.line:sub(2)) or v.line end
+    if who and who ~= "" then v.line = (said or v.line == "" or v.line:find("^Then: ")) and who or not has(v.line, who) and (who .. ", " .. v.line:sub(1, 1):lower() .. v.line:sub(2)) or v.line end
   end
+  -- (how far above or below you it is: always said, with whatever else the line says)
+  if o.k == "go" and o.arrow and st.updown and not has(v.line, st.updown) then v.line = v.line ~= "" and (v.line .. ", " .. st.updown) or st.updown:sub(1, 1):upper() .. st.updown:sub(2) end
   if o.k == "skull" then
     v.title = o.title .. (st.near and "" or " in view")
     v.line = st.near and "Right here" or "It has the skull over its head"
@@ -564,7 +640,15 @@ local function drawBar(o)
   f.tex:SetShown(o.arrow and true or false)
   f.sign:SetShown(not o.arrow and o.icon ~= nil)
   if o.arrow then
-    f.tex:SetRotation(st.rel and st.rel == st.rel and math.abs(st.rel) < 1000 and st.rel or 0)
+    -- (user 2026-12-26: "the arrow is not 3D and providing height information": the 3D look tips up and down with the way; the design's flat one
+    -- where your height isn't known or 3D is off)
+    if st.d3 then
+      TK.Point(f.tex, st.rel or 0, st.pitch or 0, true)
+      if f.flat ~= false then f.flat = false; f.tex:SetSize(72, 72) end
+    else
+      if f.flat ~= true then f.flat = true; f.tex.eaArt = nil; f.tex:SetTexture(I.MEDIA .. "pn_arrow"); f.tex:SetTexCoord(0, 1, 0, 1); f.tex:SetSize(54, 54) end
+      f.tex:SetRotation(st.rel and st.rel == st.rel and math.abs(st.rel) < 1000 and st.rel or 0)
+    end
     -- (the design's colour while it's before you; the arrow's warning colours when it's behind)
     local a = math.abs((((st.rel or 0) + math.pi) % (2 * math.pi)) - math.pi)
     if a > math.pi / 2 and st.r then f.tex:SetVertexColor(st.r, st.g, st.b) else f.tex:SetVertexColor(o.color[1], o.color[2], o.color[3]) end
@@ -578,20 +662,24 @@ local function drawBar(o)
   local right = o.hearth and 226 or math.max(v.big and f.big:GetStringWidth() or 0, v.small and f.small:GetStringWidth() or 0)
   local over = hovered(f, { f })
   -- (what decides where things go: only laid out again when it changes)
-  local sig = table.concat({ v.title, v.line, math.ceil(right / 16), v.small and 1 or 0, #o.objs, table.concat(v.tips, "\2"), o.n, over and 1 or 0, o.skip and 1 or 0, o.redo and 1 or 0, o.hearth and 1 or 0, o.next or "",
+  local far = P.Cfg().side == "right"
+  local sig = table.concat({ far and 1 or 0, v.title, v.line, math.ceil(right / 16), v.small and 1 or 0, #o.objs, table.concat(v.tips, "\2"), o.n, over and 1 or 0, o.skip and 1 or 0, o.redo and 1 or 0, o.hearth and 1 or 0, o.next or "",
     over and I.InCombat() and 1 or 0 }, "\1")
   if sig ~= f.sig then
     f.sig = sig
-    local w = BW - HEAD - 16 - 16 - (right > 0 and math.ceil(right / 16) * 16 + 18 or 0)
+    local w = BW - HEAD - 6 - 16 - (right > 0 and math.ceil(right / 16) * 16 + 16 or 0)
     f.title:SetWidth(w); f.line:SetWidth(w)
+    -- (the arrow at the left, or at the right with the distance beside it)
+    local x0, x1 = far and PAD + 6 or HEAD + 6, far and HEAD - 4 or 0
+    f.tile:ClearAllPoints(); f.tile:SetPoint(far and "TOPRIGHT" or "TOPLEFT", far and -PAD or PAD, -PAD)
+    f.hs:ClearAllPoints(); f.hs:SetPoint("TOPRIGHT", -14 - x1, -16)
     local lh = v.line ~= "" and math.max(19, f.line:GetStringHeight() or 19) or 0
-    local head = math.max(HEAD, 13 + 25 + 4 + lh + 12)
-    f.tile:SetHeight(head)
+    local head = math.max(HEAD, 13 + 24 + 4 + lh + 12)
     f.title:ClearAllPoints(); f.line:ClearAllPoints()
-    if v.line == "" then f.title:SetPoint("LEFT", f, "TOPLEFT", HEAD + 16, -head / 2 - 1)
-    else f.title:SetPoint("TOPLEFT", HEAD + 16, -13); f.line:SetPoint("TOPLEFT", HEAD + 16, -42) end
+    if v.line == "" then f.title:SetPoint("LEFT", f, "TOPLEFT", x0, -head / 2)
+    else f.title:SetPoint("TOPLEFT", x0, -15); f.line:SetPoint("TOPLEFT", x0, -42) end
     f.big:ClearAllPoints(); f.small:ClearAllPoints()
-    if v.small then f.big:SetPoint("TOPRIGHT", -18, -11); f.small:SetPoint("TOPRIGHT", -18, -44) else f.big:SetPoint("RIGHT", f, "TOPRIGHT", -18, -head / 2 - 1) end
+    if v.small then f.big:SetPoint("TOPRIGHT", -16 - x1, -12); f.small:SetPoint("TOPRIGHT", -16 - x1, -43) else f.big:SetPoint("RIGHT", f, "TOPRIGHT", -16 - x1, -head / 2) end
     local h = head
     -- the objectives, three to a row
     for k = 1, math.max(#o.objs, #f.cells) do
@@ -599,65 +687,67 @@ local function drawBar(o)
         local c = cell(k)
         local row, at = math.floor((k - 1) / 3), (k - 1) % 3
         local n = math.min(3, #o.objs - row * 3)
-        c:ClearAllPoints(); c:SetPoint("TOPLEFT", at * BW / n, -(h + row * ROW)); c:SetWidth(BW / n)
-        c.left:SetShown(at > 0)
+        local cw = (BW - 2 * PAD - (n - 1) * 6) / n
+        c:ClearAllPoints(); c:SetPoint("TOPLEFT", PAD + at * (cw + 6), -(h + row * (ROW + 6))); c:SetWidth(cw)
         c:Show()
       elseif f.cells[k] then f.cells[k]:Hide() end
     end
-    h = h + math.ceil(#o.objs / 3) * ROW
+    h = h + math.ceil(#o.objs / 3) * (ROW + 6)
     for k = 1, math.max(#v.tips, #f.tips) do
       local t = f.tips[k]
       if v.tips[k] then
         if not t then
           t = CreateFrame("Frame", nil, f)
-          t.bg = box(t, B.cell); t.bg:SetAllPoints()
-          t.top = box(t, BLACK, "BORDER", 2); t.top:SetPoint("TOPLEFT"); t.top:SetPoint("TOPRIGHT"); t.top:SetHeight(1)
-          t.text = word(t, 14, B.dim); t.text:SetWordWrap(true); t.text:SetPoint("TOPLEFT", 12, -8); t.text:SetWidth(BW - 24)
+          round(t, "bg2", 4)
+          t.text = word(t, 13, "dim"); t.text:SetWordWrap(true); t.text:SetPoint("TOPLEFT", 10, -7); t.text:SetWidth(BW - 2 * PAD - 20)
           f.tips[k] = t
         end
         put(t.text, v.tips[k])
-        local th = (t.text:GetStringHeight() or 18) + 16
-        t:ClearAllPoints(); t:SetPoint("TOPLEFT", 0, -h); t:SetSize(BW, th); t:Show()
-        h = h + th
+        local th = (t.text:GetStringHeight() or 16) + 14
+        t:ClearAllPoints(); t:SetPoint("TOPLEFT", PAD, -h); t:SetSize(BW - 2 * PAD, th); t:Show()
+        h = h + th + 6
       elseif t then t:Hide() end
     end
     -- the trip: a stretch for each step
-    f.strip:ClearAllPoints(); f.strip:SetPoint("TOPLEFT", 0, -h); f.strip:SetPoint("RIGHT", f, "RIGHT")
     local n = math.max(1, math.min(8, o.n))
     f.segs = n
     for k = 1, math.max(n, #f.seg) do
       local s = f.seg[k]
       if k <= n then
         if not s then
-          s = { bg = box(f, B.track, "ARTWORK", 1), fg = f:CreateTexture(nil, "ARTWORK", nil, 2) }
-          s.fg:SetTexture("Interface\\Buttons\\WHITE8x8"); s.fg:SetPoint("TOPLEFT", s.bg, "TOPLEFT"); s.fg:SetHeight(5)
+          s = { bg = CreateFrame("Frame", nil, f) }
+          s.fg = CreateFrame("Frame", nil, s.bg)
+          s.fg:SetPoint("TOPLEFT"); s.fg:SetHeight(6)
+          round(s.bg, "track", 3)
+          s.fill = round(s.fg, nil, 3)
           f.seg[k] = s
         end
-        s.w = (BW - 6 - (n - 1) * 3) / n
-        s.bg:ClearAllPoints(); s.bg:SetSize(s.w, 5); s.bg:SetPoint("TOPLEFT", 3 + (k - 1) * (s.w + 3), -(h + 3)); s.bg:Show()
+        s.w = (BW - 2 * PAD - (n - 1) * 4) / n
+        s.bg:ClearAllPoints(); s.bg:SetSize(s.w, 6); s.bg:SetPoint("TOPLEFT", PAD + (k - 1) * (s.w + 4), -h); s.bg:Show()
       elseif s then s.bg:Hide(); s.fg:Hide() end
     end
-    h = h + 11
+    h = h + 6 + PAD
     local c = f.ctl
     c:SetShown(over)
     if over then
-      local x = -12
+      local x = -PAD
       for _, e in ipairs({ { c.stop, true }, { c.map, not I.InCombat() }, { c.redo, o.redo and not o.hearth }, { c.skip, o.skip and not o.hearth } }) do
         e[1]:SetShown(e[2] and true or false)
-        if e[2] then e[1]:ClearAllPoints(); e[1]:SetPoint("RIGHT", c, "RIGHT", x, 0); x = x - e[1]:GetWidth() - 8 end
+        if e[2] then e[1]:ClearAllPoints(); e[1]:SetPoint("RIGHT", c, "RIGHT", x, 0); x = x - e[1]:GetWidth() - 6 end
       end
       put(c.next, o.next and o.next ~= "" and "Then: " .. o.next or "")
-      c.next:ClearAllPoints(); c.next:SetPoint("LEFT", 12, 0); c.next:SetWidth(math.max(40, BW + x - 24))
+      c.next:ClearAllPoints(); c.next:SetPoint("LEFT", PAD + 4, 0); c.next:SetWidth(math.max(40, BW + x - 24))
       c:ClearAllPoints(); c:SetPoint("TOPLEFT", 0, -h)
-      h = h + 48
+      h = h + 28 + PAD
     end
     f:SetHeight(h)
     f.hearthSig = nil
+    for _, b in ipairs(boxes) do b:Layout() end
   end
   for k, b in ipairs(o.objs) do
     local c = cell(k)
     put(c.name, short(b.name)); put(c.n, b.have .. "/" .. b.need)
-    local a, n = b.done and B.done or B.line, b.done and KIND.green or B.title
+    local a, n = b.done and LK.dim or LK.text, b.done and LK.good or LK.gold
     c.name:SetTextColor(a[1], a[2], a[3]); c.n:SetTextColor(n[1], n[2], n[3])
   end
   -- (more steps than fit: the last stretch stands for the rest)
@@ -665,10 +755,10 @@ local function drawBar(o)
   for k = 1, f.segs or 0 do
     local s = f.seg[k]
     local p = k < at and 1 or k == at and (o.done or o.p) or 0
-    local c = k < at and B.done or o.color
+    local c = k < at and LK.dim or o.color
     s.fg:SetShown(p > 0.004)
-    s.fg:SetWidth(math.max(1, s.w * p))
-    s.fg:SetVertexColor(c[1], c[2], c[3], 1)
+    s.fg:SetWidth(math.max(6, s.w * p))
+    s.fill:SetVertexColor(c[1], c[2], c[3], 1)
   end
   return f
 end
@@ -897,17 +987,24 @@ local function drawFeet(o)
     local a = (st.rel or 0) - (P.preview and 0 or P.CameraTurn())
     f.tip:ClearAllPoints()
     if f.tip.SetVertexOffset then
-      -- (painted under your feet, from one side of the ring over the other: you stand on it whichever way it points)
-      local flat, ahead = math.max(0.36, ry / rx), rx * 0.23
-      f.tip:SetTexture(I.MEDIA .. "pn_floor"); f.tip:SetSize(rx, rx)
-      f.tip:SetPoint("CENTER", f, "CENTER", -math.sin(a) * ahead, cy + math.cos(a) * ahead * flat)
-      layFlat(f.tip, a, flat, rx, rx * 1.26, rx * 0.56)
+      -- (on the outside of the ring, behind your character where the way is ahead - user 2026-12-26: "I wanted the arrow the way it was before but I
+      -- didn't want the arrow to pass over my character ... the arrow on the outside circle was way better")
+      local size = math.max(44, rx * 0.75)
+      local flat = math.max(0.5, ry / rx)
+      f.tip:SetTexture(I.MEDIA .. "pn_arrow"); f.tip:SetSize(size, size)
+      -- (straight ahead you'd hide it: from 42 degrees on it rises round you, at 20 it's over your head)
+      local off = math.deg(math.abs(wrap(a)))
+      local up = math.max(0, math.min(1, (42 - off) / 22)); up = up * up * (3 - 2 * up)
+      local ground = math.cos(a) * ry * 1.3
+      local head = (tall or 0) * (IsMounted and IsMounted() and 1.45 or 1.1) + size * 0.32
+      f.tip:SetPoint("CENTER", f, "CENTER", -math.sin(a) * rx * 1.2, cy + ground + math.max(0, head - ground) * up)
+      layFlat(f.tip, a, flat, size, size * 0.62, size * 0.38)
     else
       local size = math.max(44, rx * 0.62)
       f.tip:SetSize(size, size); f.tip:SetPoint("CENTER", f, "CENTER", -math.sin(a) * rx * 1.2, cy + math.cos(a) * ry * 1.35)
       TK.Point(f.tip, a, 0, false)
     end
-    f.tip:SetVertexColor(r, g, b, 0.95)
+    f.tip:SetVertexColor(r, g, b)
   end
   f.icon:SetShown(o.icon ~= nil and not o.arrow)
   if o.icon and not o.arrow then f.icon:SetTexture(I.MEDIA .. o.icon); f.icon:SetVertexColor(r, g, b) end
@@ -957,6 +1054,7 @@ end
 local DEFAULT = { bar = { 0, -14 }, dial = { 0, -14 } }
 function P:Apply()
   P.Paint()
+  if bar then dress() end
   local c = P.Cfg()
   for k, f in pairs(frames()) do
     if k ~= "feet" then
@@ -1067,4 +1165,9 @@ I:Command("look", "how the way is shown: bar, dial, feet (a try-out) or windows 
   end
   if not P.SetStyle(rest) then I:Print("/everarrow look bar, dial, feet or windows") return end
   for _, s in ipairs(P.STYLES) do if s.id == rest then I:Print("Shown as: " .. s.label .. ".") end end
+end)
+-- (Questicus' look was changed: its colours, corners or font)
+I:On("PLAYER_LOGIN", function()
+  local Q = rawget(_G, "Questicus")
+  if type(Q) == "table" and type(Q.On) == "function" then pcall(Q.On, Q, "QC_LOOK", function() if bar then pcall(P.Apply, P) end end) end
 end)

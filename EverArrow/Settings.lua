@@ -347,10 +347,11 @@ local function buildPanelOpts()
   form.note("One bar, a dial, or the three separate windows from before. Around your feet is a try-out.", 2)
   form.slider("Size (bar, dial)", 0.6, 2, 0.05, function() return I.Panel.Scale() end, function(v) c().scale[c().style] = v end, pct)
   form.dropdown("Lock it in place", ONOFF, function() return c().locked == true end, function(id) c().locked = id end)
-  form.head("The dial")
-  form.dropdown("3D arrow", ONOFF, function() return I.db.arrow.use3d ~= false end, function(id) I.db.arrow.use3d = id end)
-  form.dropdown("Theme", T.THEMES, function() return lk().theme or "classic" end, function(id) lk().theme = id end)
-  form.slider("Transparency", 0, 0.8, 0.05, function() return 1 - (lk().alpha or 1) end, function(v) lk().alpha = 1 - v end, pct)
+  form.dropdown("Arrow on the bar", { { id = "left", label = "Left" }, { id = "right", label = "Right" } }, function() return c().side == "right" and "right" or "left" end,
+    function(id) c().side = id end)
+  form.dropdown("3D arrow (bar, dial)", ONOFF, function() return I.db.arrow.use3d ~= false end, function(id) I.db.arrow.use3d = id end)
+  form.dropdown("Theme (dial)", T.THEMES, function() return lk().theme or "classic" end, function(id) lk().theme = id end)
+  form.slider("Transparency (dial)", 0, 0.8, 0.05, function() return 1 - (lk().alpha or 1) end, function(v) lk().alpha = 1 - v end, pct)
   form.y = form.y - 4
   form.head("Around your feet")
   local yd = function(v) return ("%.1f yd"):format(v) end
@@ -362,7 +363,7 @@ local function buildPanelOpts()
   reset:SetPoint("TOPLEFT", 14, form.y)
   reset:SetScript("OnClick", function()
     local p = c()
-    p.at, p.scale, p.feet, p.locked = {}, {}, {}, nil
+    p.at, p.scale, p.feet, p.locked, p.side = {}, {}, {}, nil, nil
     M:ApplyLook(); form.refresh()
     if I.Layout and I.Layout.Replace then I.Layout:Replace() end
   end)
