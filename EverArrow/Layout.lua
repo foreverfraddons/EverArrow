@@ -30,7 +30,7 @@ local ELEMS = {
   { key = "panel", label = "Arrow and steps", point = "TOP", x = 0, y = -14, min = 0.6, max = 2,
     size = function() return I.Panel.Size() end,
     get = function() local c = I.Panel.Cfg(); return c.at[c.style] end, set = function(v) local c = I.Panel.Cfg(); c.at[c.style] = v end,
-    scale = function() local c = I.Panel.Cfg(); return c.scale[c.style] or 1 end, setScale = function(s) local c = I.Panel.Cfg(); c.scale[c.style] = s end,
+    scale = function() return I.Panel.Scale() end, clear = function() local c = I.Panel.Cfg(); c.scale[c.style] = nil end, setScale = function(s) local c = I.Panel.Cfg(); c.scale[c.style] = s end,
     frame = function() return panelBox() and I.Panel.Frame() or nil end,
     gone = function() return not panelBox() end },
   { key = "arrow", label = "Arrow", w = 56, h = 56, point = "TOP", x = 0, y = -250, min = 0.6, max = 2.5,
@@ -490,6 +490,8 @@ function L:Enter()
     if I.Track.Preview then pcall(I.Track.Preview, I.Track, true) end
     if I.Guide and I.Guide.Preview then pcall(I.Guide.Preview, I.Guide, true) end
     L.PreviewExtras(true)
+    -- (the bar's / the dial's example is another size than what was up before)
+    if movers.panel and movers.panel:IsShown() then placeMover(movers.panel) end
     for _, e in ipairs(ELEMS) do attach(e) end
   end)
 end
@@ -563,6 +565,7 @@ function L:Reset()
   for _, e in ipairs(ELEMS) do
     e.set(nil)
     e.setScale(1)
+    if e.clear then e.clear() end
   end
   I.db.arrow.dock = nil
   if I.Menu then I.Menu:ApplyLook(true) end

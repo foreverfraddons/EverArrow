@@ -21,9 +21,20 @@ function P.Cfg()
   -- (who had turned the arrow off keeps the windows as they were)
   if not KNOWN[c.style] then c.style = (I.db.arrow and I.db.arrow.shown == false) and "classic" or "bar" end
   for _, k in ipairs({ "at", "scale" }) do if type(c[k]) ~= "table" then c[k] = {} end end
-  if type(c.feet) ~= "table" then c.feet = {} end
-  for k, v in pairs({ size = 2, up = 2, tilt = 20 }) do if type(c.feet[k]) ~= "number" then c.feet[k] = v end end
+  -- (a spot counts in the window's own size, and the bar's is another one than in r119)
+  if c.barV ~= 2 then c.barV = 2; if not c.scale.bar then c.at.bar = nil end end
+  -- (v 2: measured on a screenshot of the user's - the first numbers were for another lens)
+  if type(c.feet) ~= "table" or c.feet.v ~= 2 then c.feet = { v = 2 } end
+  for k, v in pairs({ size = 2.3, up = 1.8, tilt = 20 }) do if type(c.feet[k]) ~= "number" then c.feet[k] = v end end
   return c
+end
+-- how large: the size you gave it; the bar else by your screen, so it takes as much of it at any resolution and UI scale
+function P.Scale(style)
+  local c = P.Cfg()
+  style = style or c.style
+  if c.scale[style] then return c.scale[style] end
+  if style == "bar" then return math.max(0.8, math.min(1.6, math.floor((UIParent:GetHeight() or 768) / 1080 * 20 + 0.5) / 20)) end
+  return 1
 end
 function P.Style() return I.db and P.Cfg().style or "classic" end
 function P.On() return I.db ~= nil and P.Style() ~= "classic" end
@@ -82,7 +93,7 @@ function P.State()
   local s = steps and steps[idx]
   local nx = steps and steps[idx + 1]
   local last = not s or s.final
-  local o = { k = st.k, st = st, n = steps and #steps or 1, i = idx or 1, p = 0, lines = {}, objs = {}, tips = {}, color = KIND.green }
+  local o = { k = st.k, st = st, info = info, last = last and true or false, aim = aim, next = nx and dropArrow(trim(nx.text)) or nil, n = steps and #steps or 1, i = idx or 1, p = 0, lines = {}, objs = {}, tips = {}, color = KIND.green }
   local function say(t) t = trim(t); if t ~= "" and #o.lines < 2 then o.lines[#o.lines + 1] = t end end
   o.title = (last or st.k == "fly") and (aim.label or "") or dropArrow(s.text)
   if last and info and (info.kind == "turnin" or info.kind == "accept") then o.color = KIND.yellow end
@@ -208,7 +219,7 @@ function P.State()
       -- (not the objectives once more as a sentence)
       local t, twice = plain(info.text), false
       for _, b in ipairs(o.objs) do if t:lower():find(b.name:lower(), 1, true) then twice = true end end
-      if not twice then say(t) end
+      if not twice then say(t); o.fromText = #o.lines > 0 end
     end
   end
   if #o.lines == 0 and nx and st.k ~= "words" then say("Then: " .. dropArrow(trim(nx.text))) end
@@ -332,7 +343,7 @@ end
 local function saveSpot(f, style)
   f:StopMovingOrSizing()
   local left, top = f:GetLeft(), f:GetTop()
-  if left and top then P.Cfg().at[style] = { "TOPLEFT", left, top - (UIParent:GetHeight() or 900) / (P.Cfg().scale[style] or 1) }
+  if left and top then P.Cfg().at[style] = { "TOPLEFT", left, top - (UIParent:GetHeight() or 900) / P.Scale(style) }
     -- (the game leaves it on whatever point it finds nearest: from the bottom or the middle it would grow the other way)
     T.Place(f, P.Cfg().at[style]) end
   if G.PlaceHearth then G.PlaceHearth() end
@@ -373,26 +384,113 @@ local function hovered(f, spots)
 end
 
 -- ------------------------------------------------------------------ 1. one bar
-local BW, HEAD = 560, 64
+-- (user 2026-12-26: "the bar look nothing like the design ... redo that". Drawn to the design's own measures, colours and letters: neither the
+-- theme, the transparency nor the borders of the other windows change it)
+local BW, HEAD, ROW = 620, 76, 34
+local B = { bg = { 0.075, 0.071, 0.063 }, tile = { 1, 1, 1, 0.05 }, cell = { 0.122, 0.11, 0.094 }, track = { 0.231, 0.212, 0.184 }, done = { 0.541, 0.498, 0.431 },
+  title = { 1, 0.925, 0.471 }, line = { 0.894, 0.867, 0.824 }, dim = { 0.812, 0.776, 0.722 }, white = { 1, 1, 1 }, accent = { 0.878, 0.659, 0.498 },
+  button = { 0.208, 0.192, 0.169 }, ink = { 0.09, 0.071, 0.051 } }
+-- the design's letters (Overpass, open licence: Media\Overpass-OFL.txt); the game's own where they lack the language's signs
+local ASIAN = { koKR = true, zhCN = true, zhTW = true }
+local function letters(fs, size, bold)
+  local ok
+  if not ASIAN[GetLocale and GetLocale() or ""] then ok = fs:SetFont(I.MEDIA .. (bold and "Overpass-Bold.ttf" or "Overpass-Regular.ttf"), size, "") end
+  if ok == false or not (fs.GetFont and fs:GetFont()) then fs:SetFont(T.FONT, size - 1, "") end
+end
 local bar
+local function word(f, size, c, bold, just)
+  local fs = f:CreateFontString(nil, "OVERLAY")
+  letters(fs, size, bold)
+  fs:SetJustifyH(just or "LEFT")
+  fs:SetWordWrap(false)
+  fs:SetTextColor(c[1], c[2], c[3])
+  return fs
+end
+local function box(f, c, layer, sub, a)
+  local t = f:CreateTexture(nil, layer or "BACKGROUND", nil, sub or 0)
+  t:SetColorTexture(c[1], c[2], c[3], a or c[4] or 1)
+  return t
+end
+local BLACK = { 0, 0, 0 }
+local function frameLine(f)
+  for _, p in ipairs({ { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true }, { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+    local t = box(f, BLACK, "BORDER", 7)
+    t:SetPoint(p[1]); t:SetPoint(p[2])
+    if p[3] then t:SetHeight(1) else t:SetWidth(1) end
+  end
+end
+local function barButton(f, label, w, h, main)
+  local b = CreateFrame("Button", nil, f)
+  b:SetSize(w, h)
+  box(b, main and B.accent or B.button):SetAllPoints()
+  frameLine(b)
+  local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0.14)
+  b.label = word(b, main and 16 or h > 40 and 15 or 14, main and B.ink or B.white, main, "CENTER")
+  b.label:SetPoint("CENTER")
+  b.label:SetText(label)
+  b:SetScript("OnEnter", function(s)
+    if s.tip then GameTooltip:SetOwner(s, "ANCHOR_BOTTOM"); GameTooltip:SetText(s.tip, 1, 1, 1, 1, true); GameTooltip:Show() end
+  end)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  return b
+end
+-- the soft shadow under it: Media\pn_shadow in nine pieces (its square's edge is 32 of 128 in)
+local function shadow(f)
+  local C, U = 54, 54 / 128
+  local function piece(l, r, t, b)
+    local x = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+    x:SetTexture(I.MEDIA .. "pn_shadow"); x:SetTexCoord(l, r, t, b); x:SetVertexColor(1, 1, 1, 0.6)
+    return x
+  end
+  local tl, tr, bl, br = piece(0, U, 0, U), piece(1 - U, 1, 0, U), piece(0, U, 1 - U, 1), piece(1 - U, 1, 1 - U, 1)
+  for _, c in ipairs({ tl, tr, bl, br }) do c:SetSize(C, C * 0.7) end
+  tl:SetPoint("TOPLEFT", -32, 16); tr:SetPoint("TOPRIGHT", 32, 16); bl:SetPoint("BOTTOMLEFT", -32, -28); br:SetPoint("BOTTOMRIGHT", 32, -28)
+  local top, bottom, left, right = piece(U, 1 - U, 0, U), piece(U, 1 - U, 1 - U, 1), piece(0, U, U, 1 - U), piece(1 - U, 1, U, 1 - U)
+  top:SetPoint("TOPLEFT", tl, "TOPRIGHT"); top:SetPoint("BOTTOMRIGHT", tr, "BOTTOMLEFT")
+  bottom:SetPoint("TOPLEFT", bl, "TOPRIGHT"); bottom:SetPoint("BOTTOMRIGHT", br, "BOTTOMLEFT")
+  left:SetPoint("TOPLEFT", tl, "BOTTOMLEFT"); left:SetPoint("BOTTOMRIGHT", bl, "TOPRIGHT")
+  right:SetPoint("TOPLEFT", tr, "BOTTOMLEFT"); right:SetPoint("BOTTOMRIGHT", br, "TOPRIGHT")
+end
 local function buildBar()
   local f = CreateFrame("Button", "EverArrowPanelBar", UIParent)
   bar = f
-  f:SetSize(BW, HEAD + 6); f:SetFrameStrata("MEDIUM"); f:SetClampedToScreen(true)
-  f.bg = fill(f, "bg"); f.bg:SetAllPoints()
-  edges(f)
+  f:SetSize(BW, HEAD + 11); f:SetFrameStrata("MEDIUM"); f:SetClampedToScreen(true)
+  shadow(f)
+  f.bg = box(f, B.bg, "BACKGROUND", 0, 0.92); f.bg:SetAllPoints()
+  frameLine(f)
   handle(f, f, "bar")
-  f.tile = fill(f, "tile", "BACKGROUND", 1); f.tile:SetPoint("TOPLEFT", 1, -1); f.tile:SetWidth(HEAD)
-  f.ptr = pointer(f, 52); f.ptr.at("CENTER", f.tile, "CENTER", 0, 0)
-  f.title = text(f, 16, "title"); f.title:SetWordWrap(false)
-  f.line = text(f, 12, "text"); f.line:SetWordWrap(true)
-  f.big = text(f, 21, "text", "RIGHT"); f.big:SetPoint("TOPRIGHT", -14, -11)
-  f.small = text(f, 11, "dim", "RIGHT"); f.small:SetPoint("TOPRIGHT", f.big, "BOTTOMRIGHT", 0, -3)
-  f.hs = hearthButtons(f); f.hs:SetPoint("TOPRIGHT", -12, -16)
-  f.ctl = controls(f)
-  f.then_ = text(f, 12, "dim"); f.then_:SetWordWrap(false)
+  f.tile = box(f, B.tile, "BACKGROUND", 1); f.tile:SetPoint("TOPLEFT"); f.tile:SetSize(HEAD, HEAD)
+  f.tex = f:CreateTexture(nil, "ARTWORK", nil, 2); f.tex:SetTexture(I.MEDIA .. "pn_arrow"); f.tex:SetSize(58, 58); f.tex:SetPoint("CENTER", f.tile)
+  f.sign = f:CreateTexture(nil, "ARTWORK", nil, 2); f.sign:SetSize(44, 44); f.sign:SetPoint("CENTER", f.tile)
+  f.title = word(f, 20, B.title, true)
+  f.line = word(f, 15, B.line); f.line:SetWordWrap(true)
+  f.big = word(f, 26, B.white, true, "RIGHT")
+  f.small = word(f, 14, B.dim, false, "RIGHT")
+  local h = CreateFrame("Frame", nil, f)
+  f.hs = h
+  h:SetSize(226, 44); h:SetPoint("TOPRIGHT", -14, -16)
+  h.use = barButton(h, "Hearthstone", 124, 44, true); h.use:SetPoint("LEFT")
+  h.use.tip = "Use your Hearthstone (after the fight, if you're in one)."
+  h.no = barButton(h, "Without it", 94, 44); h.no:SetPoint("LEFT", h.use, "RIGHT", 8, 0); h.no.tip = G.NOHS_TIP
+  h.no:SetScript("OnClick", function() G:Next(true) end)
+  h:Hide()
   f.cells, f.tips, f.seg = {}, {}, {}
-  f.ctlLine = fill(f, "line", "BORDER", 6); f.ctlLine:SetHeight(1)
+  f.strip = box(f, BLACK, "BORDER", 1); f.strip:SetHeight(11)
+  -- shown while you point at it: what comes next, and the buttons
+  local c = CreateFrame("Frame", nil, f)
+  f.ctl = c
+  c:SetSize(BW, 48)
+  local top = box(c, BLACK, "BORDER", 2); top:SetPoint("TOPLEFT"); top:SetPoint("TOPRIGHT"); top:SetHeight(1)
+  c.next = word(c, 14, B.dim)
+  c.skip = barButton(c, "Skip", 52, 32); c.skip.tip = SKIP_TIP
+  c.skip:SetScript("OnClick", function() G:Next(true) end)
+  c.redo = barButton(c, "New way", 78, 32); c.redo.tip = "Work the way out again from where you are now."
+  c.redo:SetScript("OnClick", function() G:Replan(true) end)
+  c.map = barButton(c, "Map", 52, 32); c.map.tip = "Open the world map."
+  c.map:SetScript("OnClick", function() if ToggleWorldMap and not I.InCombat() then pcall(ToggleWorldMap) end end)
+  c.stop = barButton(c, "Stop", 54, 32); c.stop.tip = "Stop leading here."
+  c.stop:SetScript("OnClick", function() TK:Stop("you") end)
+  c:Hide()
   f:Hide()
   return f
 end
@@ -400,98 +498,177 @@ local function cell(k)
   local c = bar.cells[k]
   if not c then
     c = CreateFrame("Frame", nil, bar)
-    c:SetHeight(26)
-    c.top = fill(c, "line", "BORDER", 6); c.top:SetPoint("TOPLEFT"); c.top:SetPoint("TOPRIGHT"); c.top:SetHeight(1)
-    c.left = fill(c, "line", "BORDER", 6); c.left:SetPoint("TOPLEFT"); c.left:SetPoint("BOTTOMLEFT"); c.left:SetWidth(1)
-    c.n = text(c, 12, nil, "RIGHT"); c.n:SetPoint("RIGHT", -11, 0)
-    c.name = text(c, 12, nil); c.name:SetPoint("LEFT", 11, 0); c.name:SetPoint("RIGHT", c.n, "LEFT", -6, 0); c.name:SetWordWrap(false)
+    c:SetHeight(ROW)
+    c.bg = box(c, B.cell); c.bg:SetAllPoints()
+    c.top = box(c, BLACK, "BORDER", 2); c.top:SetPoint("TOPLEFT"); c.top:SetPoint("TOPRIGHT"); c.top:SetHeight(1)
+    c.left = box(c, BLACK, "BORDER", 2); c.left:SetPoint("TOPLEFT"); c.left:SetPoint("BOTTOMLEFT"); c.left:SetWidth(1)
+    c.n = word(c, 14, B.title, true, "RIGHT"); c.n:SetPoint("RIGHT", -12, -1)
+    c.name = word(c, 14, B.line); c.name:SetPoint("LEFT", 12, -1); c.name:SetPoint("RIGHT", c.n, "LEFT", -8, 0)
     bar.cells[k] = c
   end
   return c
 end
+local function short(name) return (name:gsub("%s+[Ss]lain$", ""):gsub("%s+destroyed$", ""):gsub("%s+killed$", "")) end
+local function has(t, part) return part ~= "" and t:lower():find(part:lower(), 1, true) ~= nil end
+-- the bar's words: the quest as the title, who is nearest under it, how much is done; nothing said twice
+function P.BarWords(o)
+  local v = { title = o.title, line = o.line, big = o.big, small = o.small, tips = {} }
+  local st, info, aim = o.st or {}, o.info, o.aim
+  local quest = info and type(info.quests) == "table" and type(info.quests[1]) == "string" and plain(info.quests[1]) or nil
+  if quest == "" then quest = nil end
+  -- (a step for more than one quest - "Scarlet Zealot - At War +1": the one the arrow is for, and how many more)
+  local bare, more = v.title:match("^(.-)( %+%d+)$")
+  bare = bare or v.title
+  for _, q in ipairs(more and info and type(info.quests) == "table" and info.quests or {}) do
+    q = plain(q)
+    if q ~= "" and (bare == q or bare:sub(-#q - 3) == " - " .. q) then quest = q break end
+  end
+  if o.arrow and o.k == "go" and st.d and not st.far and st.d > 0 then
+    local on = IsMounted and IsMounted()
+    v.small = clock(st.d * 1.25 / (on and TR.Speed() or 7)) .. (on and " riding" or " on foot")
+  end
+  if o.hearth then v.title = v.title:gsub("^Use your Hearthstone to ", "Hearth to ") end
+  -- (only on the last stretch: before it the steps on the way there are what counts)
+  if not o.last then info = nil end
+  if info and info.kind == "complete" and #o.objs > 0 and o.k ~= "words" then
+    local who = quest and bare:sub(-#quest - 3) == " - " .. quest and bare:sub(1, -#quest - 4) or aim and aim.npcName or nil
+    if o.k == "go" or o.k == "here" or o.k == "wait" then
+      if quest and has(v.title, quest) then v.title = quest .. (more or "") end
+      -- (what else it says stays, however long: "Type /sit next to the campfire ..." in another language)
+      if o.fromText and quest and has(v.line, quest) then v.line = "" end
+      if v.line == "" and who and who ~= "" and who ~= v.title then v.line = "Nearest: " .. who end
+    end
+    if o.k == "go" and o.need and o.need > 1 then v.small = o.have .. " of " .. o.need .. " done" end
+  elseif quest and info and (info.kind == "turnin" or info.kind == "accept") and (o.k == "go" or o.k == "here" or o.k == "wait") then
+    v.title = (info.kind == "turnin" and "Hand in " or "Pick up ") .. quest
+    local who = type(info.npc) == "string" and info.npc or aim and aim.npcName
+    if who and who ~= "" then v.line = (o.fromText or v.line == "" or v.line:find("^Then: ")) and who or not has(v.line, who) and (who .. ", " .. v.line:sub(1, 1):lower() .. v.line:sub(2)) or v.line end
+  end
+  if o.k == "skull" then
+    v.title = o.title .. (st.near and "" or " in view")
+    v.line = st.near and "Right here" or "It has the skull over its head"
+    for _, b in ipairs(o.objs) do if has(o.title, short(b.name)) or has(b.name, o.title) then v.big, v.small = b.have .. "/" .. b.need, "done" break end end
+  end
+  -- (a hint that only says the objectives once more is left out; the rest stays, under them)
+  for _, t in ipairs(o.tips) do
+    local twice = false
+    for _, b in ipairs(o.objs) do local n = short(b.name); if #n > 3 and has(t, n) then twice = true end end
+    -- (never the one that names the quest's item to use)
+    if not twice or t:find("[", 1, true) then v.tips[#v.tips + 1] = t end
+  end
+  return v
+end
 local function drawBar(o)
   local f = bar or buildBar()
-  showPointer(f.ptr, o)
-  put(f.title, o.title); put(f.line, o.line); put(f.big, o.big); put(f.small, o.small)
+  local st, v = o.st, P.BarWords(o)
+  f.tex:SetShown(o.arrow and true or false)
+  f.sign:SetShown(not o.arrow and o.icon ~= nil)
+  if o.arrow then
+    f.tex:SetRotation(st.rel and st.rel == st.rel and math.abs(st.rel) < 1000 and st.rel or 0)
+    -- (the design's colour while it's before you; the arrow's warning colours when it's behind)
+    local a = math.abs((((st.rel or 0) + math.pi) % (2 * math.pi)) - math.pi)
+    if a > math.pi / 2 and st.r then f.tex:SetVertexColor(st.r, st.g, st.b) else f.tex:SetVertexColor(o.color[1], o.color[2], o.color[3]) end
+  elseif o.icon then
+    if f.art ~= o.icon then f.art = o.icon; f.sign:SetTexture(I.MEDIA .. o.icon) end
+    f.sign:SetVertexColor(o.color[1], o.color[2], o.color[3])
+  end
+  put(f.title, v.title); put(f.line, v.line); put(f.big, v.big); put(f.small, v.small)
   f.hs:SetShown(o.hearth and true or false)
   put(f.hs.use.label, o.spell and "Cast it" or "Hearthstone")
-  local right = o.hearth and 228 or math.max(o.big and f.big:GetStringWidth() or 0, o.small and f.small:GetStringWidth() or 0)
-  local over = not o.hearth and hovered(f, { f })
-  if o.hearth and hovered(f, { f }) then over = true end
+  local right = o.hearth and 226 or math.max(v.big and f.big:GetStringWidth() or 0, v.small and f.small:GetStringWidth() or 0)
+  local over = hovered(f, { f })
   -- (what decides where things go: only laid out again when it changes)
-  local sig = table.concat({ o.title, o.line, math.ceil(right / 12), #o.objs, table.concat(o.tips, "\2"), o.n, over and 1 or 0, o.skip and 1 or 0, o.redo and 1 or 0, o.hearth and 1 or 0 }, "\1")
+  local sig = table.concat({ v.title, v.line, math.ceil(right / 16), v.small and 1 or 0, #o.objs, table.concat(v.tips, "\2"), o.n, over and 1 or 0, o.skip and 1 or 0, o.redo and 1 or 0, o.hearth and 1 or 0, o.next or "",
+    over and I.InCombat() and 1 or 0 }, "\1")
   if sig ~= f.sig then
     f.sig = sig
-    local w = BW - HEAD - 14 - 14 - (right > 0 and right + 14 or 0)
+    local w = BW - HEAD - 16 - 16 - (right > 0 and math.ceil(right / 16) * 16 + 18 or 0)
     f.title:SetWidth(w); f.line:SetWidth(w)
-    local lh = o.line ~= "" and (f.line:GetStringHeight() or 13) or 0
-    local head = math.max(HEAD, 11 + 19 + 4 + lh + 11)
+    local lh = v.line ~= "" and math.max(19, f.line:GetStringHeight() or 19) or 0
+    local head = math.max(HEAD, 13 + 25 + 4 + lh + 12)
     f.tile:SetHeight(head)
-    local y = o.line == "" and -(head - 19) / 2 or lh < 18 and -14 or -11
-    f.title:ClearAllPoints(); f.title:SetPoint("TOPLEFT", HEAD + 15, y)
-    f.line:ClearAllPoints(); f.line:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -4)
-    local h = head + 1
+    f.title:ClearAllPoints(); f.line:ClearAllPoints()
+    if v.line == "" then f.title:SetPoint("LEFT", f, "TOPLEFT", HEAD + 16, -head / 2 - 1)
+    else f.title:SetPoint("TOPLEFT", HEAD + 16, -13); f.line:SetPoint("TOPLEFT", HEAD + 16, -42) end
+    f.big:ClearAllPoints(); f.small:ClearAllPoints()
+    if v.small then f.big:SetPoint("TOPRIGHT", -18, -11); f.small:SetPoint("TOPRIGHT", -18, -44) else f.big:SetPoint("RIGHT", f, "TOPRIGHT", -18, -head / 2 - 1) end
+    local h = head
     -- the objectives, three to a row
     for k = 1, math.max(#o.objs, #f.cells) do
-      local b = o.objs[k]
-      if b then
+      if o.objs[k] then
         local c = cell(k)
         local row, at = math.floor((k - 1) / 3), (k - 1) % 3
         local n = math.min(3, #o.objs - row * 3)
-        c:ClearAllPoints(); c:SetPoint("TOPLEFT", 1 + at * (BW - 2) / n, -(h + row * 26)); c:SetWidth((BW - 2) / n)
+        c:ClearAllPoints(); c:SetPoint("TOPLEFT", at * BW / n, -(h + row * ROW)); c:SetWidth(BW / n)
         c.left:SetShown(at > 0)
         c:Show()
       elseif f.cells[k] then f.cells[k]:Hide() end
     end
-    h = h + math.ceil(#o.objs / 3) * 26
-    for k = 1, math.max(#o.tips, #f.tips) do
+    h = h + math.ceil(#o.objs / 3) * ROW
+    for k = 1, math.max(#v.tips, #f.tips) do
       local t = f.tips[k]
-      if o.tips[k] then
-        if not t then t = text(f, 12, "dim"); t:SetWordWrap(true); f.tips[k] = t end
-        put(t, o.tips[k]); t:SetWidth(BW - HEAD - 30); t:ClearAllPoints(); t:SetPoint("TOPLEFT", HEAD + 15, -(h + (#o.objs > 0 and 5 or 0)))
-        h = h + (t:GetStringHeight() or 13) + 6 + (#o.objs > 0 and k == 1 and 5 or 0); t:Show()
+      if v.tips[k] then
+        if not t then
+          t = CreateFrame("Frame", nil, f)
+          t.bg = box(t, B.cell); t.bg:SetAllPoints()
+          t.top = box(t, BLACK, "BORDER", 2); t.top:SetPoint("TOPLEFT"); t.top:SetPoint("TOPRIGHT"); t.top:SetHeight(1)
+          t.text = word(t, 14, B.dim); t.text:SetWordWrap(true); t.text:SetPoint("TOPLEFT", 12, -8); t.text:SetWidth(BW - 24)
+          f.tips[k] = t
+        end
+        put(t.text, v.tips[k])
+        local th = (t.text:GetStringHeight() or 18) + 16
+        t:ClearAllPoints(); t:SetPoint("TOPLEFT", 0, -h); t:SetSize(BW, th); t:Show()
+        h = h + th
       elseif t then t:Hide() end
     end
     -- the trip: a stretch for each step
-    local n = math.min(8, o.n)
+    f.strip:ClearAllPoints(); f.strip:SetPoint("TOPLEFT", 0, -h); f.strip:SetPoint("RIGHT", f, "RIGHT")
+    local n = math.max(1, math.min(8, o.n))
     f.segs = n
     for k = 1, math.max(n, #f.seg) do
       local s = f.seg[k]
       if k <= n then
         if not s then
-          s = { bg = fill(f, "track", "ARTWORK", 1), fg = f:CreateTexture(nil, "ARTWORK", nil, 2) }
+          s = { bg = box(f, B.track, "ARTWORK", 1), fg = f:CreateTexture(nil, "ARTWORK", nil, 2) }
           s.fg:SetTexture("Interface\\Buttons\\WHITE8x8"); s.fg:SetPoint("TOPLEFT", s.bg, "TOPLEFT"); s.fg:SetHeight(5)
           f.seg[k] = s
         end
-        s.w = (BW - 8 - (n - 1) * 3) / n
-        s.bg:ClearAllPoints(); s.bg:SetSize(s.w, 5); s.bg:SetPoint("TOPLEFT", 4 + (k - 1) * (s.w + 3), -(h + 2)); s.bg:Show()
+        s.w = (BW - 6 - (n - 1) * 3) / n
+        s.bg:ClearAllPoints(); s.bg:SetSize(s.w, 5); s.bg:SetPoint("TOPLEFT", 3 + (k - 1) * (s.w + 3), -(h + 3)); s.bg:Show()
       elseif s then s.bg:Hide(); s.fg:Hide() end
     end
-    h = h + 10
-    f.ctl:SetShown(over); f.ctlLine:SetShown(over); f.then_:SetShown(over)
+    h = h + 11
+    local c = f.ctl
+    c:SetShown(over)
     if over then
-      f.ctl.set(o)
-      f.ctlLine:ClearAllPoints(); f.ctlLine:SetPoint("TOPLEFT", 1, -h); f.ctlLine:SetPoint("RIGHT", f, "RIGHT", -1, 0)
-      f.ctl:ClearAllPoints(); f.ctl:SetPoint("TOPLEFT", 12, -(h + 6))
-      h = h + 38
+      local x = -12
+      for _, e in ipairs({ { c.stop, true }, { c.map, not I.InCombat() }, { c.redo, o.redo and not o.hearth }, { c.skip, o.skip and not o.hearth } }) do
+        e[1]:SetShown(e[2] and true or false)
+        if e[2] then e[1]:ClearAllPoints(); e[1]:SetPoint("RIGHT", c, "RIGHT", x, 0); x = x - e[1]:GetWidth() - 8 end
+      end
+      put(c.next, o.next and o.next ~= "" and "Then: " .. o.next or "")
+      c.next:ClearAllPoints(); c.next:SetPoint("LEFT", 12, 0); c.next:SetWidth(math.max(40, BW + x - 24))
+      c:ClearAllPoints(); c:SetPoint("TOPLEFT", 0, -h)
+      h = h + 48
     end
     f:SetHeight(h)
     f.hearthSig = nil
   end
   for k, b in ipairs(o.objs) do
     local c = cell(k)
-    put(c.name, b.name); put(c.n, b.have .. "/" .. b.need)
-    if b.done then c.name:SetTextColor(col("done")); c.n:SetTextColor(KIND.green[1], KIND.green[2], KIND.green[3])
-    else c.name:SetTextColor(col("text")); c.n:SetTextColor(col("title")) end
+    put(c.name, short(b.name)); put(c.n, b.have .. "/" .. b.need)
+    local a, n = b.done and B.done or B.line, b.done and KIND.green or B.title
+    c.name:SetTextColor(a[1], a[2], a[3]); c.n:SetTextColor(n[1], n[2], n[3])
   end
   -- (more steps than fit: the last stretch stands for the rest)
   local at = math.min(f.segs or 1, o.i)
   for k = 1, f.segs or 0 do
     local s = f.seg[k]
     local p = k < at and 1 or k == at and (o.done or o.p) or 0
+    local c = k < at and B.done or o.color
     s.fg:SetShown(p > 0.004)
     s.fg:SetWidth(math.max(1, s.w * p))
-    if k < at then s.fg:SetVertexColor(col("done")) else s.fg:SetVertexColor(o.color[1], o.color[2], o.color[3], 1) end
+    s.fg:SetVertexColor(c[1], c[2], c[3], 1)
   end
   return f
 end
@@ -596,15 +773,15 @@ local function cvar(n)
   local ok, v = pcall(f or function() end, n)
   return ok and not I.Secret(v) and tonumber(v) or nil
 end
--- the lens: how many UI units one unit sideways is, one unit away (the game's angle of view is for the diagonal)
+-- the lens: how many UI units one unit sideways is, one unit away (the angle of view is the width of a 16:9 screen; a screenshot of
+-- 2026-12-26 agrees: a night elf's feet and height at a known camera distance)
 function P.Lens()
   local w, h = UIParent:GetWidth() or 1365, UIParent:GetHeight() or 768
   local fov = cvar("cameraFov") or 90
   if fov < 30 or fov > 120 then fov = 90 end
-  local v = math.rad(fov) / math.sqrt(1 + (w / h) ^ 2)
-  return (h / 2) / math.tan(v / 2), w, h
+  return (h / 2) * (16 / 9) / math.tan(math.rad(fov) / 2), w, h
 end
--- -> middle of the ring under the screen's middle, half its width, half its height; nil in first person
+-- -> middle of the ring under the screen's middle, half its width, half its height, from your feet to your head; nil in first person
 function P.Ground()
   local c = P.Cfg().feet
   local zoom = GetCameraZoom and GetCameraZoom()
@@ -612,9 +789,11 @@ function P.Ground()
   if zoom < 2 then return nil end
   local f, _, h = P.Lens()
   local a = math.rad(c.tilt)
-  local rx = math.max(50, math.min(h * 0.42, c.size / zoom * f))
-  local y = math.min(h * 0.42, c.up * math.cos(a) / zoom * f)
-  return y, rx, math.max(12, rx * math.sin(a))
+  -- (your feet are a little further from the camera than the point it turns about, at your head)
+  local far = zoom + c.up * math.sin(a)
+  local rx = math.max(40, math.min(h * 0.42, c.size / far * f))
+  local y = math.min(h * 0.45, c.up * math.cos(a) / far * f)
+  return y, rx, math.max(12, rx * math.sin(a)), c.up * math.cos(a) / far * f
 end
 local yaw, yawAt = 0, nil
 local function wrap(a) return ((a + math.pi) % (2 * math.pi)) - math.pi end
@@ -659,6 +838,13 @@ local function buildFeet()
   f:SetSize(10, 10); f:SetPoint("CENTER"); f:SetFrameStrata("BACKGROUND")
   f.ring = f:CreateTexture(nil, "ARTWORK", nil, 1); f.ring:SetTexture(I.MEDIA .. "pn_ground")
   f.tip = f:CreateTexture(nil, "ARTWORK", nil, 3)
+  -- (user 2026-12-26: "make it so the arrow doesn't go over my character and layers under it". An addon's drawing always lies over the world:
+  -- a figure as large as yours is cut out of the ring and the arrow instead)
+  if f.CreateMaskTexture and f.ring.AddMaskTexture then
+    f.body = f:CreateMaskTexture()
+    f.body:SetTexture(I.MEDIA .. "pn_body", "CLAMPTOWHITE", "CLAMPTOWHITE")
+    f.ring:AddMaskTexture(f.body); f.tip:AddMaskTexture(f.body)
+  end
   f.r = CreateFrame("Button", nil, f); f.r:SetSize(290, 34); f.r:SetFrameStrata("MEDIUM")
   -- (it stands beside your character, where you click on the world: only its buttons take the mouse)
   f.r:EnableMouse(false)
@@ -667,17 +853,18 @@ local function buildFeet()
   f.small = text(f.r, 12, "dim", "LEFT", true); f.small:SetPoint("BOTTOMLEFT", f.big, "BOTTOMRIGHT", 8, 2)
   f.title = text(f.r, 15, "title", "LEFT", true); f.title:SetWidth(290); f.title:SetWordWrap(true)
   f.line = text(f.r, 12, "text", "LEFT", true); f.line:SetWidth(290); f.line:SetWordWrap(true)
-  f.obj = text(f, 12, "text", "RIGHT", true); f.obj:SetWidth(260); f.obj:SetWordWrap(true)
+  f.obj = text(f.r, 12, "text", "LEFT", true); f.obj:SetWidth(290); f.obj:SetWordWrap(true)
   f.hs = hearthButtons(f.r)
   f.ctl = controls(f.r)
   f:Hide()
   return f
 end
--- the arrow laid flat on the ground: its picture's corners moved to where they'd be (the game's own vertex offsets)
-local function layFlat(tex, a, flat, size)
-  local s, c, h = math.sin(a), math.cos(a), size / 2
-  local ux, uy, rx, ry = -s * h, c * h * flat, c * h, s * h * flat
+-- the arrow laid flat on the ground: its picture's corners moved to where they'd be (the game's own vertex offsets); long = half its length,
+-- broad = half its width (a short and broad one, pressed flat, seemed to point where one of its tails did - the user's screenshot of 2026-12-26)
+local function layFlat(tex, a, flat, size, long, broad)
   if not tex.SetVertexOffset then return false end
+  local s, c, h = math.sin(a), math.cos(a), size / 2
+  local ux, uy, rx, ry = -s * long, c * long * flat, c * broad, s * broad * flat
   tex:SetVertexOffset(1, ux - rx + h, uy - ry - h)
   tex:SetVertexOffset(2, -ux - rx + h, -uy - ry + h)
   tex:SetVertexOffset(3, ux + rx - h, uy + ry - h)
@@ -686,7 +873,7 @@ local function layFlat(tex, a, flat, size)
 end
 local function drawFeet(o)
   local f = feet or buildFeet()
-  local y, rx, ry = P.Ground()
+  local y, rx, ry, tall = P.Ground()
   local st = o.st
   local r, g, b = o.color[1], o.color[2], o.color[3]
   if o.arrow and st.r then r, g, b = st.r, st.g, st.b end
@@ -697,43 +884,54 @@ local function drawFeet(o)
   if y then
     f.ring:ClearAllPoints(); f.ring:SetPoint("CENTER", f, "CENTER", 0, cy); f.ring:SetSize(rx * 2, ry * 2)
     f.ring:SetVertexColor(r, g, b, 0.75)
+    if f.body then
+      -- (the figure is 88% of its picture, 6% free at each end; on a mount there is more to go behind)
+      local up = IsMounted and IsMounted() and 1.45 or 1.1
+      local h = tall * up / 0.88
+      f.body:ClearAllPoints(); f.body:SetSize(h * (up > 1.2 and 0.72 or 0.6), h); f.body:SetPoint("BOTTOM", f, "CENTER", 0, cy - h * 0.06 - ry * 0.12)
+    end
   end
   local on = o.arrow and y ~= nil
   f.tip:SetShown(on and true or false)
   if on then
     local a = (st.rel or 0) - (P.preview and 0 or P.CameraTurn())
-    local size = math.max(44, rx * 0.62)
-    local flat = math.max(0.3, ry / rx)
-    f.tip:ClearAllPoints(); f.tip:SetSize(size, size)
-    f.tip:SetPoint("CENTER", f, "CENTER", -math.sin(a) * rx * 1.28, cy + math.cos(a) * ry * 1.28)
+    f.tip:ClearAllPoints()
     if f.tip.SetVertexOffset then
-      TK.Point(f.tip, 0, 0, false)
-      layFlat(f.tip, a, flat, size)
-    else TK.Point(f.tip, a, 0, false) end
-    f.tip:SetVertexColor(r, g, b)
+      -- (painted under your feet, from one side of the ring over the other: you stand on it whichever way it points)
+      local flat, ahead = math.max(0.36, ry / rx), rx * 0.23
+      f.tip:SetTexture(I.MEDIA .. "pn_floor"); f.tip:SetSize(rx, rx)
+      f.tip:SetPoint("CENTER", f, "CENTER", -math.sin(a) * ahead, cy + math.cos(a) * ahead * flat)
+      layFlat(f.tip, a, flat, rx, rx * 1.26, rx * 0.56)
+    else
+      local size = math.max(44, rx * 0.62)
+      f.tip:SetSize(size, size); f.tip:SetPoint("CENTER", f, "CENTER", -math.sin(a) * rx * 1.2, cy + math.cos(a) * ry * 1.35)
+      TK.Point(f.tip, a, 0, false)
+    end
+    f.tip:SetVertexColor(r, g, b, 0.95)
   end
   f.icon:SetShown(o.icon ~= nil and not o.arrow)
   if o.icon and not o.arrow then f.icon:SetTexture(I.MEDIA .. o.icon); f.icon:SetVertexColor(r, g, b) end
-  put(f.big, o.big); put(f.small, o.small); put(f.title, o.title); put(f.line, o.line)
-  local left = objText(o, "\n")
+  local v = P.BarWords(o)
+  put(f.big, v.big); put(f.small, v.small); put(f.title, v.title); put(f.line, v.line)
+  local left = objText({ objs = o.objs, tips = v.tips }, "\n")
   put(f.obj, left)
   f.hs:SetShown(o.hearth and true or false)
   put(f.hs.use.label, o.spell and "Cast it" or "Hearthstone")
   local over = hovered(f, { f.r, f.ctl })
-  local x, top = math.floor(rx * 1.12 + 24), math.floor(cy + 44)
-  local sig = table.concat({ o.title, o.line, left, x, top, o.big and 1 or 0, f.icon:IsShown() and 1 or 0, over and 1 or 0, o.skip and 1 or 0, o.redo and 1 or 0, o.hearth and 1 or 0 }, "\1")
+  local x, top = math.floor(rx * 1.25 + 20), math.floor(cy + 44)
+  local sig = table.concat({ v.title, v.line, left, x, top, v.big and 1 or 0, f.icon:IsShown() and 1 or 0, over and 1 or 0, o.skip and 1 or 0, o.redo and 1 or 0, o.hearth and 1 or 0 }, "\1")
   if sig ~= f.sig then
     f.sig = sig
     f.r:ClearAllPoints(); f.r:SetPoint("TOPLEFT", f, "CENTER", x, top)
     f.icon:ClearAllPoints(); f.icon:SetPoint("TOPLEFT", 0, 0)
     f.big:ClearAllPoints(); f.big:SetPoint("TOPLEFT", f.icon:IsShown() and 36 or 0, -2)
-    local h = (o.big or f.icon:IsShown()) and 30 or 0
+    local h = (v.big or f.icon:IsShown()) and 30 or 0
     f.title:ClearAllPoints(); f.title:SetPoint("TOPLEFT", 0, -h); h = h + (f.title:GetStringHeight() or 18) + 3
-    f.line:ClearAllPoints(); f.line:SetPoint("TOPLEFT", 0, -h); if o.line ~= "" then h = h + (f.line:GetStringHeight() or 13) + 5 end
+    f.line:ClearAllPoints(); f.line:SetPoint("TOPLEFT", 0, -h); if v.line ~= "" then h = h + (f.line:GetStringHeight() or 13) + 5 end
+    f.obj:ClearAllPoints(); f.obj:SetPoint("TOPLEFT", 0, -h); if left ~= "" then h = h + (f.obj:GetStringHeight() or 13) + 5 end
     if o.hearth then f.hs:ClearAllPoints(); f.hs:SetPoint("TOPLEFT", 0, -h); h = h + 40 end
     f.ctl:SetShown(over)
     if over then f.ctl.set(o); f.ctl:ClearAllPoints(); f.ctl:SetPoint("TOPLEFT", 0, -h) end
-    f.obj:ClearAllPoints(); f.obj:SetPoint("TOPRIGHT", f, "CENTER", -x, top - 4)
     f.hearthSig = nil
   end
   return f
@@ -762,7 +960,7 @@ function P:Apply()
   local c = P.Cfg()
   for k, f in pairs(frames()) do
     if k ~= "feet" then
-      f:SetScale(c.scale[k] or 1)
+      f:SetScale(P.Scale(k))
       if not P.preview then T.Place(f, c.at[k], "TOP", DEFAULT[k][1], DEFAULT[k][2]) end
     end
     f.sig = nil
@@ -818,7 +1016,7 @@ end
 
 -- ------------------------------------------------------------------ the layout mode and the settings
 local EXAMPLE = { k = "go", st = { rel = 0.6, pitch = 0, r = 0.373, g = 0.878, b = 0.478 }, arrow = true, n = 3, i = 2, p = 0.4, lines = {}, tips = {}, color = KIND.green,
-  title = "Example: go to the zeppelin tower", line = "Arrives in 1:40", big = "128 yd", small = "about 0:23", skip = true, redo = true,
+  next = "take the zeppelin", title = "Example: go to the zeppelin tower", line = "Arrives in 1:40", big = "128 yd", small = "about 0:23", skip = true, redo = true,
   objs = { { name = "First objective", have = 1, need = 3 }, { name = "Second one", have = 2, need = 2, done = true } }, have = 3, need = 5 }
 function P:Preview(on)
   if on and P.On() then
