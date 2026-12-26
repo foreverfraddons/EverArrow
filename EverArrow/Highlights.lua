@@ -262,24 +262,34 @@ local function questFor(name, objId)
   end
 end
 
--- your gathering professions (herbalism 182, mining 186)
-local trained
+-- your gathering professions (herbalism 182, mining 186, fishing 356)
+local LINES = { [182] = "herb", [186] = "ore", [356] = "fish" }
+local LINE_EN = { Herbalism = "herb", Mining = "ore", Fishing = "fish" }
+-- (the ids of GetProfessions: any of them can be nil - no first profession, or no archaeology before fishing - and a list ends there)
+local function professionIds()
+  local ok, a, b, c, d, e, f = pcall(GetProfessions)
+  local out = {}
+  if ok then for k = 1, 6 do out[#out + 1] = select(k, a, b, c, d, e, f) or nil end end
+  return out
+end
+G.ProfessionIds = professionIds
+local trained, trainedAt
 local function professions()
-  if trained then return trained end
-  trained = {}
+  local now = GetTime and GetTime() or 0
+  -- (one that's missing is asked for again every few seconds: right after the login the game may not know them yet)
+  if trained and (trained.herb and trained.ore and trained.fish or now - trainedAt < 5) then return trained end
+  trained, trainedAt = {}, now
   if GetProfessions and GetProfessionInfo then
-    for _, i in ipairs({ GetProfessions() }) do
-      if i then
-        local _, _, _, _, _, _, line = GetProfessionInfo(i)
-        if line == 182 then trained.herb = true elseif line == 186 then trained.ore = true end
-      end
+    for _, i in ipairs(professionIds()) do
+      local ok, _, _, _, _, _, _, line = pcall(GetProfessionInfo, i)
+      if ok and LINES[line] then trained[LINES[line]] = true end
     end
   end
   -- (older clients: the skill list)
   if not (trained.herb or trained.ore) and GetNumSkillLines and GetSkillLineInfo then
     for i = 1, GetNumSkillLines() do
       local n = GetSkillLineInfo(i)
-      if n == "Herbalism" then trained.herb = true elseif n == "Mining" then trained.ore = true end
+      if LINE_EN[n] then trained[LINE_EN[n]] = true end
     end
   end
   return trained
@@ -344,6 +354,7 @@ function G.Classify()
   local locked = lc:find("^unable") ~= nil
   local base = lc:gsub("^unable", "")
   local cat = CURSOR_CAT[base]
+  G.lastNode = nil
   if base:find("quest") or base:find("campaign") or base:find("legendary") or base:find("important")
     or base:find("recurring") or base:find("wrapper") then cat = "quest" end
   if SERVICE[base] then cat = "service" end
@@ -371,9 +382,9 @@ function G.Classify()
   -- (a herb or ore node ForeverDB knows: that, whatever the cursor and tooltip say - the cursor is the game's
   -- only word on it before you're within reach, and without it a herb fell to "Other objects", which is off:
   -- "Mountain Silversage didn't get marked when close to it", T-0006)
-  if objId and (not cat or cat == "other" or cat == "chest") then
-    local gn = D.db and D.db.gnode and D.db.gnode[objId]
-    local k = type(gn) == "table" and gn.k
+  local gn = objId and (D.db or not I.InCombat() and D:Load()) and D.db.gnode and D.db.gnode[objId]
+  local k = type(gn) == "table" and gn.k
+  if not cat or cat == "other" or cat == "chest" then
     if k == "h" then cat = "herb" elseif k == "m" then cat = "ore" end
   end
   if (not cat or cat == "other") and name then
@@ -398,7 +409,14 @@ function G.Classify()
     end
   end
   cat = cat or "other"
-  G.lastCursor = cur                         -- (the game's own cursor: usable unless "Unable...")
+  -- the profession it takes ("herb" / "ore" / "fish"), a quest's node too - unless the game's cursor says anybody can use it
+  local need = k == "h" and "herb" or k == "m" and "ore" or k == "f" and "fish"
+    or (cat == "herb" or cat == "ore") and cat or base == "gatherherbs" and "herb" or base == "mine" and "ore" or nil
+  -- (a school ForeverDB doesn't know; never your own bobber)
+  if not need and (base == "fishing" or base == "fishingcursor") and objId and not BOBBER[objId] then need = "fish" end
+  -- (only its quest cursors say so: the plain "Interact" / "Pickup" is what a node shows from further off too)
+  if need and not locked and (base:find("quest") or base:find("campaign") or base:find("legendary") or base:find("important") or base:find("recurring")) then need = nil end
+  G.lastNode = need
   local state = "far"
   local okR, inR = pcall(UnitIsInInteractRange or function() end, UNIT)
   if okR and inR == true then state = "ready" end
@@ -417,8 +435,10 @@ function G.Wanted(cat, state, name)
   if c.hideCombat and UnitAffectingCombat and UnitAffectingCombat("player") then return nil, "in combat" end
   if c.hideInstance and IsInInstance and select(2, IsInInstance()) ~= "none" and select(2, IsInInstance()) ~= nil then return nil, "in an instance" end
   if c.hideLocked and state == "locked" then return nil, "unusable for now" end
-  if c.hideUntrained and (cat == "herb" or cat == "ore") and not professions()[cat]
-    and (state == "locked" or not G.lastCursor) then return nil, "profession not learned" end
+  -- (whatever the cursor says: from further off the game shows its plain pick on a node you could never gather, and it was lit.
+  -- User 2026-12-26: "If a characters do not have the profession to gather a node, it should not be highlighted.")
+  local need = G.lastNode or (cat == "herb" or cat == "ore") and cat
+  if c.hideUntrained and need and not professions()[need] then return nil, "profession not learned" end
   return true
 end
 
@@ -1150,6 +1170,8 @@ I:On("PLAYER_LOGIN", function()
   G.cfg(); G.cats()
   G.TakeOriginals()
   I.After(1, G.ApplyCVars)
+  -- (the nodes' table: loaded now, not at the first herb you run up to)
+  I.After(6, function() if G.Active() and not I.InCombat() then D:Load() end end)
 end)
 I:On("PLAYER_ENTERING_WORLD", function() I.After(2, G.ApplyCVars) end)
 

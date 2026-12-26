@@ -290,7 +290,7 @@ local function build()
   check(win, "In dungeons, raids and battlegrounds", function() return G.cfg().hideInstance end, function(v) G.cfg().hideInstance = v end):SetPoint("TOPLEFT", x2, -340)
   check(win, "On things I can't use yet", function() return G.cfg().hideLocked end, function(v) G.cfg().hideLocked = v end,
     "Skill too low, locked... the game only says so once you're within reach."):SetPoint("TOPLEFT", x2, -362)
-  check(win, "Herbs / ore without the profession", function() return G.cfg().hideUntrained end, function(v) G.cfg().hideUntrained = v end):SetPoint("TOPLEFT", x2, -384)
+  check(win, "Herbs / ore / fish without the profession", function() return G.cfg().hideUntrained end, function(v) G.cfg().hideUntrained = v end):SetPoint("TOPLEFT", x2, -384)
   -- by distance: gone when you're right on top of it (see the object itself), and from how far it comes on
   local fo = slider(win, "Fade out when this close", 0, 10, 0.5, function() return G.cfg().fadeNear or 0 end, function(v) G.cfg().fadeNear = v end, "%.1f yd",
     "Right on top of the object the light fades away, so you can see the object itself. 0: it never fades out.")

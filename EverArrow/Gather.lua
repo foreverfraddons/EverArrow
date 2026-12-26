@@ -29,7 +29,7 @@ local function skills()
   if skill then return skill end
   skill = {}
   if GetProfessions and GetProfessionInfo then
-    for _, i in ipairs({ GetProfessions() }) do
+    for _, i in ipairs(I.Glow.ProfessionIds()) do      -- (no first profession: a list of the answers ended there)
       if i then
         local okP, _, _, lvl, _, _, _, line = pcall(GetProfessionInfo, i)
         if okP and line == 182 then skill.herb = tonumber(lvl) or 1 elseif okP and line == 186 then skill.ore = tonumber(lvl) or 1 end
