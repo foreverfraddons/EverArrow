@@ -540,6 +540,16 @@ local function plateOf(u)
   local ok, p = pcall(C_NamePlate.GetNamePlateForUnit, u)
   if ok and type(p) == "table" then return p end
 end
+-- (R-20, user 2026-12-26: "the raid marker isn't lining up with the one from ever arrow, these addons should talk so they match up": on a plate Toque
+-- draws the skull goes where Toque puts the raid mark, beside one that's already there -> region, how far to the side, its size)
+local function toqueSpot(plate)
+  local TA = rawget(_G, "ToqueAPI")
+  local fn = type(TA) == "table" and TA.MarkAnchor
+  if type(fn) ~= "function" then return nil end
+  local ok, region, dx, size = pcall(fn, plate)
+  if not (ok and type(region) == "table") then return nil end
+  return region, tonumber(dx) or 0, tonumber(size)
+end
 local BOB = { 0, 2, 4, 5, 6, 5, 4, 2, 0, -1, -1, 0 }
 local function marker(plate)
   local m = marks[plate]
@@ -559,8 +569,12 @@ local function marker(plate)
   m.t = 0
   m:SetScript("OnUpdate", function(s, el)
     s.t = (s.t + el) % 1.2
+    local up = BOB[math.floor(s.t / 0.1) + 1]
+    local region, dx, size = toqueSpot(s.plate)
+    local w = region and size and size > 0 and size + 8 or 26
+    if s.w ~= w then s.w = w; s:SetSize(w, w); s.glow:SetSize(w * 1.7, w * 1.7) end
     s:ClearAllPoints()
-    s:SetPoint("BOTTOM", s.plate, "TOP", 0, 14 + BOB[math.floor(s.t / 0.1) + 1])
+    if region then s:SetPoint("CENTER", region, "CENTER", dx, up) else s:SetPoint("BOTTOM", s.plate, "TOP", 0, 14 + up) end
   end)
   marks[plate] = m
   return m

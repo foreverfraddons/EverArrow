@@ -84,6 +84,9 @@ local function part(st, aim)
   if not from.d or from.d <= 0 then return 1 end
   return math.max(0, math.min(1, 1 - st.d / from.d))
 end
+function P.MoreQuests(t)
+  return (tostring(t or ""):gsub(" %+(%d+)$", function(n) return " and " .. n .. (n == "1" and " more quest" or " more quests") end))
+end
 function P.State()
   local st, aim = TK.st, TK:Current()
   if not (st and st.k and aim) then return nil end
@@ -189,8 +192,16 @@ function P.State()
   end
   if last and info then
     local all, more = { 0, 0 }, 0
+    -- (a guide that says itself how to get there and what to do for each quest - Questicus. At the spot, or with the creature before you, the
+    -- way there is behind you)
+    local told = {}
+    if info.how then told[info.how] = true; if st.k ~= "here" and st.k ~= "skull" and st.k ~= "seen" then o.tips[1] = info.how end end
+    for _, t in ipairs(info.todo or {}) do told[t] = true; o.tips[#o.tips + 1] = t end
+    local fixed = #o.tips
+    o.told = fixed
     for _, l in ipairs(info.objectives or {}) do
       local b, tip = P.Objective(l)
+      if told[trim(plain(l))] or told[l] then b, tip = nil, nil end
       -- (the game's own objectives without a count - "Scout the tower": done or not; its colour said so, which is gone here)
       if not b and tip and tip ~= "" and info.from == "quest" then
         local fin = l:find("|cff7fdc5a", 1, true) ~= nil
@@ -199,7 +210,7 @@ function P.State()
       if b then
         all[1], all[2] = all[1] + math.min(b.have, b.need), all[2] + b.need
         o.objs[#o.objs + 1] = b
-      elseif tip and tip ~= "" and tip ~= info.text and tip ~= o.title and #o.tips < 2 then o.tips[#o.tips + 1] = tip end
+      elseif tip and tip ~= "" and tip ~= info.text and tip ~= o.title and #o.tips < fixed + (info.todo and 1 or 2) then o.tips[#o.tips + 1] = tip end
     end
     if #o.objs > 0 then
       local h, n = all[1], all[2]               -- (all of them, not only the six that fit)
@@ -215,7 +226,7 @@ function P.State()
       o.have, o.need = h, n
       if n > 0 and (st.k == "skull" or st.k == "go" or st.k == "seen") then o.done = h / n end
     end
-    if #o.lines == 0 and info.text and plain(info.text) ~= o.title and st.k ~= "words" then
+    if #o.lines == 0 and info.text and not info.todo and plain(info.text) ~= o.title and st.k ~= "words" then
       -- (not the objectives once more as a sentence)
       local t, twice = plain(info.text), false
       for _, b in ipairs(o.objs) do if t:lower():find(b.name:lower(), 1, true) then twice = true end end
@@ -223,13 +234,15 @@ function P.State()
     end
   end
   -- (for the bar: what the step says, also where the height took its place above)
-  o.text = info and last and st.k ~= "words" and info.text and plain(info.text) ~= o.title and plain(info.text) or nil
+  o.text = info and not info.todo and last and st.k ~= "words" and info.text and plain(info.text) ~= o.title and plain(info.text) or nil
   if #o.lines == 0 and nx and st.k ~= "words" then say("Then: " .. dropArrow(trim(nx.text))) end
   if I.db.showZ and I.Nav and I.Nav.ZTrend then
     local z, src, tr = I.Nav.ZTrend(D:PlayerPos())
     o.tips[#o.tips + 1] = z and ("height %.1f - %s, %s"):format(z, src, tr or "level") or "height not known"
   end
   o.line = o.words or table.concat(o.lines, "\n")
+  -- (user 2026-12-26, "The Damned +1": "there is also no instruction of what the +1 means")
+  if info and info.todo then o.title = P.MoreQuests(o.title) end
   return o
 end
 
@@ -581,6 +594,7 @@ function P.BarWords(o)
   if quest == "" then quest = nil end
   -- (a step for more than one quest - "Scarlet Zealot - At War +1": the one the arrow is for, and how many more)
   local bare, more = v.title:match("^(.-)( %+%d+)$")
+  if not bare then bare, more = v.title:match("^(.-)( and %d+ more quests?)$") end
   bare = bare or v.title
   for _, q in ipairs(more and info and type(info.quests) == "table" and info.quests or {}) do
     q = plain(q)
@@ -605,7 +619,8 @@ function P.BarWords(o)
   -- (only on the last stretch: before it the steps on the way there are what counts)
   if not o.last then info = nil end
   if info and info.kind == "complete" and #o.objs > 0 and o.k ~= "words" then
-    local who = quest and bare:sub(-#quest - 3) == " - " .. quest and bare:sub(1, -#quest - 4) or aim and aim.npcName or nil
+    -- (with a guide that says what to do: the creature it stands for, not the item it drops)
+    local who = info.todo and aim and aim.npcName or quest and bare:sub(-#quest - 3) == " - " .. quest and bare:sub(1, -#quest - 4) or aim and aim.npcName or nil
     if o.k == "go" or o.k == "here" or o.k == "wait" then
       if quest and has(v.title, quest) then v.title = quest .. (more or "") end
       -- (what else it says stays, however long: "Type /sit next to the campfire ..." in another language)
@@ -626,11 +641,11 @@ function P.BarWords(o)
     for _, b in ipairs(o.objs) do if has(o.title, short(b.name)) or has(b.name, o.title) then v.big, v.small = b.have .. "/" .. b.need, "done" break end end
   end
   -- (a hint that only says the objectives once more is left out; the rest stays, under them)
-  for _, t in ipairs(o.tips) do
+  for k, t in ipairs(o.tips) do
     local twice = false
     for _, b in ipairs(o.objs) do local n = short(b.name); if #n > 3 and has(t, n) then twice = true end end
     -- (never the one that names the quest's item to use)
-    if not twice or t:find("[", 1, true) then v.tips[#v.tips + 1] = t end
+    if not twice or k <= (o.told or 0) or t:find("[", 1, true) then v.tips[#v.tips + 1] = t end
   end
   return v
 end

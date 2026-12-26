@@ -374,6 +374,7 @@ function I:TargetInfo()
   if not d then return nil end
   return { step = tonumber(d.step), kind = d.type, title = d.title or t.title, text = d.text,
     quests = type(d.titles) == "table" and d.titles or nil, objectives = type(d.objectives) == "table" and d.objectives or nil,
+    how = type(d.how) == "string" and d.how or nil, todo = type(d.todo) == "table" and #d.todo > 0 and d.todo or nil,      -- (how to get there; what to do, a line a quest)
     why = type(d.why) == "table" and d.why or nil, npc = d.npc, level = d.level, from = d.from or t.source, icon = t.icon }
 end
 -- is what's being led to a quest hand-in? (user 2026-12-09: "Only play sounds for waypoints that are for

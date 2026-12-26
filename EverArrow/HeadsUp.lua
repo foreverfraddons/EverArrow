@@ -147,11 +147,15 @@ function H:Sync(arrow, aim)
   elseif arrow.lift and arrow.lift:IsShown() then icon = I.MEDIA .. "lift"   -- (riding a lift)
   else icon = (info and info.icon) or aim.icon or I.MEDIA .. "icon" end
   local step = info and info.text
-  if step == (aim.label or "") then step = nil end
+  if step == (aim.label or "") or info and info.todo then step = nil end
   local obj
   if info and info.objectives and #info.objectives > 0 then
     local out = {}
-    for i = 1, math.min(4, #info.objectives) do out[#out + 1] = (tostring(info.objectives[i]):gsub("^%s+", "")) end
+    -- (what to do comes first, then four objectives)
+    for i = 1, math.min(4 + (info.todo and #info.todo + (info.how and 1 or 0) or 0), #info.objectives) do 
+      -- (the creature is before you: the way there is behind you)
+      if not (arrow.skull and info.how and info.objectives[i] == info.how) then out[#out + 1] = (tostring(info.objectives[i]):gsub("^%s+", "")) end
+    end
     obj = table.concat(out, "\n")
   end
   f:Show()
