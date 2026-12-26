@@ -531,6 +531,39 @@ function TR:HearthCooldown()
   if not ok or not start or start == 0 or not dur then return 0 end
   return math.max(0, start + dur - (GetTime and GetTime() or 0))
 end
+-- ways without the hearthstone (user 2026-12-25: "Add option to turn off hearthstone in routing", and a button on its step):
+-- the switch (kept for each character; Questicus' own "Use my hearthstone in the route" counts too), or for half an hour
+-- (the button; it outlives a /reload). Off by the switch: only what takes you to your inn (the stone, Astral Recall); by the button:
+-- a mage's teleports as well. -> "off" / "now" / nil
+TR.NOT_NOW = 1800
+local function clockNow() return time and time() or 0 end
+function TR:HearthOff()
+  local c = I.char
+  if not c then return nil end
+  local t = tonumber(c.noHearth)
+  if t and t > clockNow() and t <= clockNow() + TR.NOT_NOW then return "now" end
+  if c.hearthOff then return "off" end
+  local QQ = rawget(_G, "Questicus")
+  local pr = type(QQ) == "table" and rawget(QQ, "prefs")
+  if type(pr) == "table" and pr.hearth == false then return "off" end
+  return nil
+end
+-- the switch; on again also ends the half hour. (Questicus hears of it: its route is planned again)
+function TR:SetHearth(on)
+  if not I.char then return end
+  I.char.hearthOff = not on or nil
+  if on then I.char.noHearth = nil end
+  -- (one switch: Questicus' own goes along, or "on" here would still be off there)
+  local QQ = rawget(_G, "Questicus")
+  local pr = type(QQ) == "table" and rawget(QQ, "prefs")
+  if type(pr) == "table" then pr.hearth = on and true or false end
+  I:Fire("IN_HEARTH_USE", on and "on" or "off")
+end
+function TR:HearthNotNow(on)
+  if not I.char then return end
+  I.char.noHearth = on ~= false and clockNow() + TR.NOT_NOW or nil
+  I:Fire("IN_HEARTH_USE", on ~= false and "now" or "on")
+end
 local function setHearth(p)
   if p and I.char then I.char.hearth = { i = p.i, x = p.x, y = p.y, name = bindName() } end
 end
@@ -651,7 +684,7 @@ local function teleports()
       end
       if can then
         local to = t.to and { i = t.to.map, x = t.to.x, y = t.to.y } or (t.bind and TR:Hearth()) or nil
-        if to then out[#out + 1] = { to = to, t = (t.cast or 10000) / 1000 + LOAD, spell = t.spell, name = spellName(t.spell) } end
+        if to then out[#out + 1] = { to = to, t = (t.cast or 10000) / 1000 + LOAD, spell = t.spell, name = spellName(t.spell), bind = t.bind } end
       end
     end
   end
@@ -668,7 +701,7 @@ local function graph(here, to, opts)
   local V = { { pt = here, kind = "start" }, { pt = to, kind = "goal" } }
   local flightAt = {}
   for _, n in ipairs(nodes) do
-    if TR.Mine(n) and TR:Known(n.id) then
+    if TR.Mine(n) and (TR:Known(n.id) or opts and opts.anyFlight) then
       V[#V + 1] = { pt = TR.MasterPoint(n), kind = "node", node = n }
       flightAt[n.id] = #V
     end
@@ -679,8 +712,9 @@ local function graph(here, to, opts)
     V[#V - 1].pair = #V
   end
   local jumps = {}                 -- from where you stand: hearthstone, teleports
-  if not (opts and opts.noHearth) then
-    local cd = TR:HearthCooldown()
+  local off = TR:HearthOff()
+  if not (opts and opts.noHearth) and off ~= "now" then
+    local cd = not off and TR:HearthCooldown()
     local h = cd and cd < 5 and TR:Hearth()
     -- (not worth a cooldown for a place you can simply walk to)
     if h and not (here.i == h.i and D.Dist(here, h) < 400) then
@@ -688,8 +722,10 @@ local function graph(here, to, opts)
       jumps[#jumps + 1] = { #V, 10 + LOAD, "hearth" }
     end
     for _, t in ipairs(teleports()) do
-      V[#V + 1] = { pt = t.to, kind = "land", spell = t }
-      jumps[#jumps + 1] = { #V, t.t, "spell" }
+      if not (off and t.bind) then
+        V[#V + 1] = { pt = t.to, kind = "land", spell = t }
+        jumps[#jumps + 1] = { #V, t.t, "spell" }
+      end
     end
   end
   -- (the walk into the target from where you stand, your hearth's or a teleport's landing: the walking map's own
@@ -798,6 +834,23 @@ local RIDE_TEXT = {
 }
 
 -- the way as steps, one thing to do each
+-- a way worked out without the hearthstone has no flight, or a poor one, only because EverArrow never saw your flight map there:
+-- say so, once, naming the flight (user 2026-12-25: "the route didn't include the flightplan ... obviously faster")
+function TR:TellMissingFlight(here, to, route)
+  if not (here and to and route) then return nil end
+  local all = TR:Route(here, to, nil, { noHearth = true, anyFlight = true })
+  if not all or all.t > route.t - 60 then return nil end
+  for _, s in ipairs(all.steps) do
+    if s.type == "fly" and s.from and s.node and not (TR:Known(s.from.id) and TR:Known(s.node.id)) then
+      local a, b = shortNode(s.from), shortNode(s.node)
+      I:Print("Flying from " .. a .. " to " .. b .. " would be quicker (about " .. I.Time(all.t) .. " in all), but I haven't seen that flight path on this character. "
+        .. "If you have it, open the flight map in " .. a .. " once and I'll use it.")
+      return s
+    end
+  end
+  return nil
+end
+
 function TR:Route(here, to, label, opts)
   if not (here and to) then return nil end
   local V, edges = graph(here, to, opts)

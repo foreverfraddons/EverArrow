@@ -64,6 +64,10 @@ local function placeHearth()
     hsBtn:Hide()
   end
 end
+local SKIP_TIP = "Done already, or you'd rather do it another way: on to the next step."
+-- (user 2026-12-25: "on a hearth stone step card, add button to say you don't want to use your hearth stone and then guide them the
+-- quickiest way possible without the hearthstone")
+local NOHS_TIP = "Keep it for later: the quickest way there without your hearthstone or a teleport, with the flights and ships you have. For 30 minutes; EverArrow's settings turn it off for good."
 local function build()
   local cfg = I.db.guide
   local f = CreateFrame("Frame", "EverArrowGuide", UIParent)
@@ -119,7 +123,7 @@ local function build()
   close:SetScript("OnClick", function() TK:Stop("you") end)
   f.skip = T.Button(f, "Skip step", 62, 18)
   f.skip:SetPoint("BOTTOMRIGHT", -8, 7)
-  f.skip.tip = "Done already, or you'd rather do it another way: on to the next step."
+  f.skip.tip = SKIP_TIP
   f.skip:SetScript("OnClick", function() G:Next(true) end)
   -- the flight's progress (only while in the air)
   f.bar = CreateFrame("Frame", nil, f)
@@ -158,8 +162,12 @@ local function paint()
     card.text:SetText(s.text or "")
   end
   card.bar:SetShown(s.type == "fly" and f ~= nil and f ~= false)
+  local hearth = s.type == "hearth"
+  card.skip:SetText(hearth and (s.spell and "Not this time" or "No hearthstone") or "Skip step")
+  card.skip:SetWidth(hearth and 100 or 62)
+  card.skip.tip = hearth and NOHS_TIP or SKIP_TIP
   card.skip:SetShown(cur.idx < #steps)
-  card.redo:Show()
+  card.redo:SetShown(not hearth)
   placeHearth()
 end
 local function clock(s) s = math.max(0, math.floor(s + 0.5)); return string.format("%d:%02d", math.floor(s / 60), s % 60) end
@@ -281,6 +289,12 @@ end
 function G:Next(manual)
   if not cur then return end
   local steps = cur.route.steps
+  -- (a hearth step skipped: what comes after it was worked out from your inn - from here it was the whole way on foot, no
+  -- flight in it. User 2026-12-25: "after trying to skip heartstone step, the route didn't include the flightplan")
+  -- (a second click of the same hurry: the button is the next step's "Skip step" by then, and the way to the flight master went)
+  local t = GetTime and GetTime() or 0
+  if manual and G.noHsAt and t - G.noHsAt < 1.5 then return end
+  if manual and steps[cur.idx] and steps[cur.idx].type == "hearth" then return G:NoHearth() end
   if cur.idx >= #steps then
     if manual then return end
     G:Arrived()
@@ -333,6 +347,26 @@ function G:Replan(loud)
   paint(); paintSub()
   if loud then I:Print("New way: " .. #route.steps .. (#route.steps == 1 and " step" or " steps") .. ", about " .. I.Time(route.t) .. ".") end
 end
+
+-- not with the hearthstone (or a teleport) this time: the quickest way without it, from where you stand
+function G:NoHearth()
+  if not cur then return end
+  local here = D:PlayerPos()
+  -- (asked first: where nothing else leads there, the step stays)
+  if here and not TR:Route(here, cur.c.pt, cur.c.name, { noHearth = true }) then
+    I:Print("I know no other way there from here - the hearthstone step stays.")
+    return
+  end
+  G.noHsAt = GetTime and GetTime() or 0
+  TR:HearthNotNow()              -- (IN_HEARTH_USE, below: planned again)
+  if not cur then return end
+  -- (in the air: planned again when you land)
+  if I.OnTaxi() then I:Print("Without the hearthstone for 30 minutes.") return end
+  local s = cur.route.steps
+  I:Print("Without the hearthstone for 30 minutes: " .. #s .. (#s == 1 and " step" or " steps") .. ", about " .. I.Time(cur.route.t) .. ".")
+  TR:TellMissingFlight(here, cur.c.pt, cur.route)
+end
+I:On("IN_HEARTH_USE", function() if cur and not I.OnTaxi() then G:Replan() end end)
 
 function G:Start(c)
   local here = D:PlayerPos()

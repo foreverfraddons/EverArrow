@@ -32,7 +32,7 @@ local registered = {}           -- [source] = priority (RegisterProvider)
 
 -- ------------------------------------------------------------------ callbacks
 local callbacks = {}
--- events: "TARGET_CHANGED" (target or nil), "ARRIVED" (target), "STOPPED" (target, why)
+-- events: "TARGET_CHANGED" (target or nil), "ARRIVED" (target), "STOPPED" (target, why), "HEARTH" ("on" / "off" / "now")
 function I:RegisterCallback(event, fn)
   if type(event) ~= "string" or type(fn) ~= "function" then return false end
   callbacks[event] = callbacks[event] or {}
@@ -466,6 +466,13 @@ function I:TravelPlan(from, to, name)
   local ok, route = pcall(TR.Route, TR, a, b, name or "Target")
   return ok and route or nil
 end
+
+-- the hearthstone (user 2026-12-25): is it left out of the ways? "off" (the switch), "now" (for 30 minutes), nil = used.
+-- Set it here too: every change is told to "HEARTH" ("on" / "off" / "now")
+function I:HearthOff() return TR:HearthOff() end
+function I:SetHearth(on) TR:SetHearth(on) end
+function I:HearthNotNow(on) TR:HearthNotNow(on) end
+I:On("IN_HEARTH_USE", function(what) tell("HEARTH", what) end)
 
 -- ------------------------------------------------------------------ the game's own tracking
 local function otherLeads()

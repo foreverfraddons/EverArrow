@@ -391,6 +391,10 @@ local function buildSettings()
   form.dropdown("Stick to the roads", {
     { id = "always", label = "Always" }, { id = "ask", label = "Ask on long walks" }, { id = "never", label = "Never" },
   }, function() return I.db.roads or "ask" end, function(id) I.db.roads = id; if I.Nav and I.Nav.RoadsChanged then I.Nav.RoadsChanged() end end)
+  -- (user 2026-12-25: "Add option to turn off hearthstone in routing")
+  form.dropdown("Use my hearthstone", { { id = true, label = "On" }, { id = "now", label = "Not for 30 min" }, { id = false, label = "Off" } },
+    function() local o = I.Travel:HearthOff(); if o == "now" then return o end return o == nil end,
+    function(id) if id == "now" then I.Travel:HearthNotNow() else I.Travel:SetHearth(id) end end)
   form.dropdown("Show the step card", ONOFF, function() return I.db.guide.shown ~= false end,
     function(id) I.db.guide.shown = id; if I.Guide and I.Guide.ApplyShown then I.Guide:ApplyShown() end end)
   form.dropdown("Stairs on the maps", ONOFF, function() return I.db.stairs ~= false end,
