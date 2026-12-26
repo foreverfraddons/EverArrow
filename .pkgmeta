@@ -8,4 +8,5 @@ required-dependencies:
 
 ignore:
   - README.md
+  - LICENSE
   - .github
