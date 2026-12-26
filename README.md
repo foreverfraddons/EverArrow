@@ -6,7 +6,24 @@ One pathfinding arrow for every target, for WoW Forever. Put a pin on the map, t
 
 - `EverArrow/` - the addon (what goes in `Interface\AddOns\EverArrow`).
 - Needs ForeverDB; ForeverDB_Nav (navmesh) is used when present.
-- Public API: `EverArrow:SetTarget{ source, map, x, y | i, wx, wy, title, key, npcName, icon, data, priority, stay, quiet }`, `:ClearTarget(source)`, `:GetTarget()`, `:TargetInfo()`, `:Route(from, to)`, `:RegisterProvider(name, priority)`, `:RegisterCallback("TARGET_CHANGED" | "ARRIVED" | "STOPPED", fn)`, `:Resume()`, `EverArrow.HeadsUp:Suppress(owner, on)`, `EverArrow.Nav.WantRoads(key)`.
+- Keys (none is set; the game's Options > Keybindings > AddOns, a controller's buttons too): skip step, another way, stop / lead again, next waypoint, my waypoints, the see-through dungeon map.
+- Your own waypoints: `/way [zone] 45.2 61.0 name` (when no other addon has `/way`, else `/eway`), `list`, `next`, `paste`, `clear`. Several at once; the nearest comes next.
+- Other commands: `/everarrow help`. Among them `wrong` (this way is wrong), `portals` (your party's mage), `ships`, `perf`.
+- In ten languages: the steps, the bar, the settings and the chat lines (translated by machine). The dungeon maps are in English.
+
+## Known limits
+
+- The way on foot comes from ForeverDB's walking map. A few places are cut off on it (a crate, a ledge, a hole): there you are led to the ground beside it, or straight at it.
+- Very long walks (thousands of yards without a flight) are led in stretches from zone to zone, partly in a straight line.
+- Inside dungeons the game doesn't say where you are. EverArrow works it out from bosses, loot, doors and area names, so your place can lag behind.
+- Seven WoW Forever dungeons have no walking map yet: only their entrance is known.
+- A boat or zeppelin's time is known once somebody with EverArrow (you, your guild or your group) has ridden it. Its alarm rings only then.
+- Flight paths are learned when you open a flight master's map. Until then no flight is planned from there.
+- Nobody can see which portals a mage in your party has: you tick them.
+- The warning before towns and high zones only warns, the way isn't changed. Guards on patrol outside a town aren't known.
+- Guidelime, OpenXP, Dugi and Zygor are followed by what their own arrow shows. If one of them changes how it stores that, it stops being followed until EverArrow is updated.
+
+- Public API: `EverArrow:SetTarget{ source, map, x, y | i, wx, wy, title, key, npcName, icon, data, priority, stay, quiet }`, `:ClearTarget(source)`, `:GetTarget()`, `:TargetInfo()`, `:Route(from, to)`, `:RegisterProvider(name, priority)`, `EverArrow.Points.Add / Lead / List`, `:RegisterCallback("TARGET_CHANGED" | "ARRIVED" | "STOPPED", fn)`, `:Resume()`, `EverArrow.HeadsUp:Suppress(owner, on)`, `EverArrow.Nav.WantRoads(key)`.
 
 The author's dev tools (wall / zone / floor editors) are not part of this repository.
 

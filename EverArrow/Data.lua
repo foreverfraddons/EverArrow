@@ -78,6 +78,27 @@ function D:ZoneName(pt)
   return pt.zone or nil
 end
 
+-- the zone a spot is in, by ForeverDB's own outlines (spf.ZoneCells: 66.7-yard cells, each column a run of "map count" pairs) -> map id
+local cols = {}
+function D:ZoneMap(pt)
+  local z = DB and DB.spf and DB.spf.ZoneCells and DB.spf.ZoneCells[pt.i]
+  if not (z and z.columns and z.i0 and z.j0) then return nil end
+  local c, at = math.floor(pt.x * 3 / 200) - z.i0 + 1, math.floor(pt.y * 3 / 200) - z.j0
+  local src = z.columns[c]
+  if type(src) ~= "string" or at < 0 then return nil end
+  local key = pt.i * 1000 + c
+  local runs = cols[key]
+  if not runs then
+    runs = {}
+    for m, n in src:gmatch("(%d+) (%d+)") do runs[#runs + 1] = { tonumber(m), tonumber(n) } end
+    cols[key] = runs
+  end
+  for _, r in ipairs(runs) do
+    if at < r[2] then return r[1] end
+    at = at - r[2]
+  end
+end
+
 function D:PlayerPos()
   local ok, x, y, _, inst = pcall(UnitPosition, "player")
   if ok and x and not I.Secret(x) then

@@ -196,7 +196,7 @@ function T.Text(parent, size, color, flags)
   fs:SetJustifyH("LEFT")
   fs:SetShadowColor(0, 0, 0, 0.8)
   fs:SetShadowOffset(1, -1)
-  return fs
+  return I.Lang.Wear(fs)
 end
 
 function T.Button(parent, text, w, h, solid)

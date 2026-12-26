@@ -423,6 +423,49 @@ function SH.Line(ship, walk)
   return "Arrives in " .. say(comes), 2, "arrives in " .. say(comes)
 end
 
+-- ------------------------------------------------------------------ the alarm
+-- (audit 2026-12-26: people tab out at the docks. A sound and the game's icon flashing in the taskbar 20 s before the ship you're going to take
+-- docks, 15 s before it leaves, and 20 s before the one you're on gets there. Only when its time is known for sure)
+local DOCKS, LEAVES = 20000, 15000
+local rung = {}
+local function ring(key, text)
+  local t = GetTime()
+  if rung[key] and t - rung[key] < 60 then return end
+  rung[key] = t
+  local id = SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.READY_CHECK) or 8959
+  if I.db.sound ~= false and PlaySound then pcall(PlaySound, id, "Master") end
+  if FlashClientIcon then pcall(FlashClientIcon) end
+  I:Print(text)
+end
+function SH.Alarm()
+  if not (I.ready and I.db and I.db.shipAlarm ~= false) or I.OnTaxi() then return end
+  local _, route, idx = I.Guide:Describe()
+  local s = route and route.steps[idx]
+  if not s then return end
+  local on, r = SH.Aboard()
+  if on then
+    -- (on board, also past the step: the ship's stop you get off at)
+    local ship = s.ship or idx > 1 and route.steps[idx - 1].ship or nil
+    local a = ship and r and r.id == ship.id and SH.At(ship.id, ship.to)
+    if a and a.sure and not a.here and a.comes <= DOCKS then ring("off" .. ship.id, I.L("It docks in %s: get ready to get off.", clock(a.comes))) end
+    return
+  end
+  local ship = s.ship
+  if not ship or not (s.type == "ride" or s.dockStep) then return end
+  local a = SH.At(ship.id, ship.from)
+  if not a or not a.sure then return end
+  local st = load()[ship.id] and load()[ship.id].stops[ship.from]
+  local here = D:PlayerPos()
+  if not (here and st and st.pt and here.i == st.pt.i) then return end
+  local d = D.Dist(here, st.pt)
+  if a.here then
+    if a.leaves <= LEAVES and d < 80 then ring("go" .. ship.id, I.L("Leaves in %s: get on now.", clock(a.leaves))) end
+  elseif a.comes <= DOCKS and d < 300 then ring("in" .. ship.id, I.L("Your ship docks in %s.", clock(a.comes))) end
+end
+I:On("IN_READY", function()
+  if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(1, function() pcall(SH.Alarm) end) end
+end)
+
 I:On("IN_READY", function()
   if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX) end
   if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(STEP, function()

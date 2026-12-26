@@ -1,3 +1,8 @@
 <Bindings>
 	<Binding name="EVERARROW_GLASS" category="ADDONS">EverArrow_ToggleGlass()</Binding>
+	<Binding name="EVERARROW_SKIP" category="ADDONS">EverArrow_Key("skip")</Binding>
+	<Binding name="EVERARROW_REDO" category="ADDONS">EverArrow_Key("redo")</Binding>
+	<Binding name="EVERARROW_STOP" category="ADDONS">EverArrow_Key("stop")</Binding>
+	<Binding name="EVERARROW_NEXT" category="ADDONS">EverArrow_Key("next")</Binding>
+	<Binding name="EVERARROW_POINTS" category="ADDONS">EverArrow_Key("points")</Binding>
 </Bindings>

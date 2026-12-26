@@ -274,6 +274,8 @@ I:On("IN_STOPPED", function(why)
     -- (reached: gone from the TomTom list, as TomTom does it)
     if t.source == "tomtom" and P.ttUid and P.ttAll then
       for k = #P.ttAll, 1, -1 do if sameUid(P.ttAll[k], P.ttUid) then table.remove(P.ttAll, k) end end
+      P.ttUid = nil
+      P.ttNext()
     end
     tell("ARRIVED", t)
   end
@@ -575,8 +577,13 @@ function P.Waiting()
   return I.char ~= nil and I.char.waiting == true and type(A) == "table" and rawget(A, "Pressed") ~= nil
 end
 function I:Waiting() return P.Waiting() end
+-- (Guides.lua: a step you stopped yourself, not the Pause)
+function P.StoppedByYou(source)
+  local t = targets[source]
+  return t and t.done and t.doneWhy == "you" and not t.byWait or false
+end
 -- your latest word counts: something you asked for after picking a quest leads instead of it (each stop of a farm isn't a new wish)
-local AUTO = { Questicus = true, quest = true, corpse = true, RestedXP = true, dungeonpick = true, dungeon = true, pin = true }
+local AUTO = { Guidelime = true, OpenXP = true, Dugi = true, Zygor = true, Questicus = true, quest = true, corpse = true, RestedXP = true, dungeonpick = true, dungeon = true, pin = true }
 function P.NewWish(source)
   if not (P.waiting and P.focusQid) or AUTO[source] or source:find("^EverArrow") then return end
   local r = source == "EyeKneed" and farm() or nil
@@ -883,6 +890,10 @@ end) end)
 -- they hand to TomTom:RemoveWaypoint(uid). With the real TomTom installed EverArrow listens in; with no
 -- TomTom it provides the table itself (settings: "Do TomTom's job").
 P.ttAll = {}
+local function ttLead(uid, title)
+  P.ttUid = uid
+  I:SetTarget({ source = "tomtom", map = uid[1], x = uid[2], y = uid[3], title = title or uid.title, spot = ("%s:%.4f:%.4f"):format(tostring(uid[1]), uid[2], uid[3]) })
+end
 local function ttAdd(map, x, y, opts)
   opts = type(opts) == "table" and opts or {}
   local uid = { map, x, y, title = opts.title or "Waypoint", from = opts.from }
@@ -891,7 +902,7 @@ local function ttAdd(map, x, y, opts)
     -- (all of them are remembered: an addon asks about the ones it set before)
     P.ttAll[#P.ttAll + 1] = uid
     if #P.ttAll > 500 then table.remove(P.ttAll, 1) end
-    I:SetTarget({ source = "tomtom", map = map, x = x, y = y, title = uid.title })
+    ttLead(uid)
   end
   return uid
 end
@@ -911,8 +922,21 @@ local function ttRemove(uid)
   if uid == nil then P.ttAll = {} else for k = #P.ttAll, 1, -1 do if sameUid(uid, P.ttAll[k]) then table.remove(P.ttAll, k) end end end
   if uid == nil or sameUid(uid, P.ttUid) then
     P.ttUid = nil
+    -- (you had stopped it: nothing starts by itself)
+    local t = targets.tomtom
+    local stopped = t and t.done and t.doneWhy == "you"
     I:ClearTarget("tomtom")
+    if not stopped then P.ttNext() end
   end
+end
+-- one reached or taken away: on to the nearest that's left, as TomTom does (a moment later: most addons take one away to set another)
+function P.ttNext()
+  if #P.ttAll == 0 then return end
+  I.After(0.3, function()
+    if P.ttUid or not P.standIn or I.db.tomtom == false then return end
+    local u = ttNearest()
+    if u then ttLead(u) end
+  end)
 end
 local function args(self, ...)        -- TomTom:Fn(...) and TomTom.Fn(...) both work
   if self == rawget(_G, "TomTom") then return ... end
@@ -933,9 +957,7 @@ function P:StandIn()
   function t.ClearWaypoint(...) local uid = args(...); ttRemove(uid) end
   function t.ClearAllWaypoints() ttRemove(nil) end
   function t.SetCrazyArrow(...) local uid, _, title = args(...)
-    if type(uid) == "table" and uid ~= P.ttUid then P.ttUid = uid
-      I:SetTarget({ source = "tomtom", map = uid[1], x = uid[2], y = uid[3], title = title or uid.title })
-    end
+    if type(uid) == "table" and uid ~= P.ttUid and type(uid[2]) == "number" and type(uid[3]) == "number" then ttLead(uid, title) end
   end
   function t.IsValidWaypoint(...) local uid = args(...); return uid ~= nil and ttKnown(uid) ~= nil end
   function t.WaypointExists(...) local m, x, y = args(...)
@@ -998,14 +1020,7 @@ end)
 
 -- ------------------------------------------------------------------ commands
 I:Command("stop", "stop leading", function() I:StopLeading() end)
-I:Command("way", "lead to a spot on the map you are on: /everarrow way 45.2 61.0 [name]", function(rest)
-  local x, y, name = (rest or ""):match("^%s*([%d%.]+)[,%s]+([%d%.]+)%s*(.-)%s*$")
-  x, y = tonumber(x), tonumber(y)
-  local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
-  if not (x and y and map) then I:Print("Like this: /everarrow way 45.2 61.0 Some place") return end
-  local ok, why = I:SetTarget({ source = "way", map = map, x = x / 100, y = y / 100, title = (name ~= "" and name) or ("%.1f, %.1f"):format(x, y), priority = 90 })
-  if not ok then I:Print("Can't lead there: " .. tostring(why)) end
-end)
+-- (/everarrow way: Points.lua)
 I:Command("targets", "who is asking EverArrow to lead, and who wins", function()
   local n = 0
   for s, t in pairs(targets) do

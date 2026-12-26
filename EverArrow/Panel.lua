@@ -239,6 +239,13 @@ function P.State()
   -- (for the bar: what the step says, also where the height took its place above)
   o.text = info and not info.todo and last and st.k ~= "words" and info.text and plain(info.text) ~= o.title and plain(info.text) or nil
   if #o.lines == 0 and nx and st.k ~= "words" then say("Then: " .. dropArrow(trim(nx.text))) end
+  -- (the other side's town, a zone far above your level: Danger.lua)
+  local care = I.Danger and I.Danger.Line()
+  if care and (st.k == "go" or st.k == "wait") then
+    -- (first, after what a guide says for this step: BarWords counts those)
+    table.insert(o.tips, (o.told or 0) + 1, care)
+    o.told = (o.told or 0) + 1
+  end
   if I.db.showZ and I.Nav and I.Nav.ZTrend then
     local z, src, tr = I.Nav.ZTrend(D:PlayerPos())
     o.tips[#o.tips + 1] = z and ("height %.1f - %s, %s"):format(z, src, tr or "level") or "height not known"
@@ -251,6 +258,7 @@ end
 
 -- ------------------------------------------------------------------ building blocks
 local SKIP_TIP = "Done already, or you'd rather do it another way: on to the next step."
+local WRONG_TIP = "This way is wrong: notes where you are and the way it took, and opens a bug report."
 local function text(f, size, key, just, outline)
   local fs = f:CreateFontString(nil, "OVERLAY")
   fs:SetFont(T.FONT, size, outline and "OUTLINE" or "")
@@ -259,7 +267,7 @@ local function text(f, size, key, just, outline)
   fs.key = key
   if key then fs:SetTextColor(col(key)) end
   P.tinted[#P.tinted + 1] = fs
-  return fs
+  return I.Lang.Wear(fs)
 end
 P.tinted = {}
 local function fill(f, key, layer, sub)
@@ -290,9 +298,10 @@ local function button(f, label, w, h, main)
   if main then b.label.key = nil; b.label:SetTextColor(0.09, 0.07, 0.05); b.label:SetShadowColor(0, 0, 0, 0) end
   b.label:SetPoint("CENTER")
   b.label:SetText(label)
+  if I.Lang.On() then b:SetWidth(math.max(w, (b.label:GetStringWidth() or 0) + 18)) end      -- (longer words in another language)
   b:SetScript("OnEnter", function(s)
     if not s.tip then return end
-    GameTooltip:SetOwner(s, "ANCHOR_BOTTOM"); GameTooltip:SetText(s.tip, 1, 1, 1, 1, true); GameTooltip:Show()
+    GameTooltip:SetOwner(s, "ANCHOR_BOTTOM"); GameTooltip:SetText(I.Tr(s.tip), 1, 1, 1, 1, true); GameTooltip:Show()
   end)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)
   return b
@@ -339,20 +348,23 @@ end
 -- shown while you point at it: skip, another way, stop
 local function controls(f)
   local c = CreateFrame("Frame", nil, f)
-  c:SetSize(238, 26)
+  c:SetSize(310, 26)
   c.skip = button(c, "Skip step", 78, 26); c.skip.tip = SKIP_TIP
   c.skip:SetScript("OnClick", function() G:Next(true) end)
   c.redo = button(c, "New way", 78, 26); c.redo.tip = "Work the way out again from where you are now."
   c.redo:SetScript("OnClick", function() G:Replan(true) end)
   c.stop = button(c, "Stop", 66, 26); c.stop.tip = "Stop leading here."
   c.stop:SetScript("OnClick", function() TK:Stop("you") end)
+  c.wrong = button(c, "Wrong?", 66, 26); c.wrong.tip = WRONG_TIP
+  c.wrong:SetScript("OnClick", function() I.Keys.Wrong() end)
   c.set = function(o, center)
     local list, w = {}, 0
-    for _, e in ipairs({ { c.skip, o.skip and not o.hearth, 78 }, { c.redo, o.redo and not o.hearth, 78 }, { c.stop, true, 66 } }) do
+    for _, e in ipairs({ { c.skip, o.skip and not o.hearth }, { c.redo, o.redo and not o.hearth }, { c.wrong, not o.hearth }, { c.stop, true } }) do
+      e[3] = e[1]:GetWidth()
       e[1]:SetShown(e[2] and true or false)
       if e[2] then list[#list + 1] = e; w = w + e[3] + (#list > 1 and 6 or 0) end
     end
-    local x = center and (238 - w) / 2 or 0
+    local x = center and (310 - w) / 2 or 0
     for _, e in ipairs(list) do e[1]:ClearAllPoints(); e[1]:SetPoint("LEFT", c, "LEFT", x, 0); x = x + e[3] + 6 end
   end
   c:Hide()
@@ -376,7 +388,7 @@ local function tooltip(s)
     for _, q in ipairs(info.quests or {}) do GameTooltip:AddLine(q, 1, 0.82, 0) end
     for _, l in ipairs(info.objectives or {}) do GameTooltip:AddLine("  " .. trim(l), 0.85, 0.85, 0.85, true) end
   end
-  GameTooltip:AddLine("Drag to move. Right-click: settings. Shift + right-click: stop leading.", 0.7, 0.7, 0.7, true)
+  GameTooltip:AddLine(I.Tr("Drag to move. Right-click: settings. Shift + right-click: stop leading."), 0.7, 0.7, 0.7, true)
   GameTooltip:Show()
 end
 local function handle(b, root, style)
@@ -507,7 +519,7 @@ local function word(f, size, key, bold, just)
   fs:SetJustifyH(just or "LEFT")
   fs:SetWordWrap(false)
   if key ~= "ink" then fs:SetShadowColor(0, 0, 0, 0.8); fs:SetShadowOffset(1, -1) end
-  return wear(fs, key)
+  return wear(I.Lang.Wear(fs), key)
 end
 -- Questicus' look again (its colours, its font, its corners)
 local function dress()
@@ -527,8 +539,9 @@ local function barButton(f, label, w, h, main)
   b.label = word(b, main and 15 or h > 40 and 14 or 13, main and "ink" or "gold", main, "CENTER")
   b.label:SetPoint("CENTER")
   b.label:SetText(label)
+  if I.Lang.On() then b:SetWidth(math.max(w, (b.label:GetStringWidth() or 0) + 18)) end      -- (longer words in another language)
   b:SetScript("OnEnter", function(s)
-    if s.tip then GameTooltip:SetOwner(s, "ANCHOR_BOTTOM"); GameTooltip:SetText(s.tip, 1, 1, 1, 1, true); GameTooltip:Show() end
+    if s.tip then GameTooltip:SetOwner(s, "ANCHOR_BOTTOM"); GameTooltip:SetText(I.Tr(s.tip), 1, 1, 1, 1, true); GameTooltip:Show() end
   end)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)
   return b
@@ -570,6 +583,8 @@ local function buildBar()
   c.map:SetScript("OnClick", function() if ToggleWorldMap and not I.InCombat() then pcall(ToggleWorldMap) end end)
   c.stop = barButton(c, "Stop", 54, 28); c.stop.tip = "Stop leading here."
   c.stop:SetScript("OnClick", function() TK:Stop("you") end)
+  c.wrong = barButton(c, "Wrong way?", 92, 28); c.wrong.tip = WRONG_TIP
+  c.wrong:SetScript("OnClick", function() I.Keys.Wrong() end)
   c:Hide()
   dress()
   f:Hide()
@@ -749,7 +764,7 @@ local function drawBar(o)
     c:SetShown(over)
     if over then
       local x = -PAD
-      for _, e in ipairs({ { c.stop, true }, { c.map, not I.InCombat() }, { c.redo, o.redo and not o.hearth }, { c.skip, o.skip and not o.hearth } }) do
+      for _, e in ipairs({ { c.stop, true }, { c.map, not I.InCombat() }, { c.redo, o.redo and not o.hearth }, { c.skip, o.skip and not o.hearth }, { c.wrong, not o.hearth } }) do
         e[1]:SetShown(e[2] and true or false)
         if e[2] then e[1]:ClearAllPoints(); e[1]:SetPoint("RIGHT", c, "RIGHT", x, 0); x = x - e[1]:GetWidth() - 6 end
       end
@@ -1098,6 +1113,8 @@ local function draw(o)
     if G.PlaceHearth then G.PlaceHearth() end
   end
 end
+-- (a switch, off unless you turn it on: nothing of it in a fight)
+function P.InFight() return P.Cfg().fight == true and I.InCombat() end
 -- after every arrow update (Track.lua)
 function P:Sync()
   if P.preview then return end
@@ -1105,6 +1122,7 @@ function P:Sync()
   local ok, o = pcall(P.State)
   if not ok then I:Debug(o) return end
   if not o then return P:Hide() end
+  if P.InFight() then return P:Hide() end
   P.flash = nil
   local ok2, err = pcall(draw, o)
   if not ok2 then I:Debug(err) end
@@ -1122,7 +1140,7 @@ function P.HearthSpot()
 end
 -- there: said for three seconds
 function P:Arrived(name)
-  if not P.On() or P.preview then return end
+  if not P.On() or P.preview or P.InFight() then return end
   local mine = {}
   P.flash = mine
   local ok, err = pcall(draw, { k = "here", st = {}, n = 1, i = 1, p = 1, lines = {}, objs = {}, tips = {}, color = KIND.green, icon = "pn_here", title = "You're there", line = name or "" })

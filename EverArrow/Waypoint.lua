@@ -132,6 +132,7 @@ function W:At() return setAt and setAt.pt and W:IsOurs() and setAt.pt or nil end
 -- W:GivesWay() -> true while EverArrow's pin is up and isn't for a place (for other addons that draw the pin themselves).
 function W:GivesWay()
   if not W:IsOurs() then return false end
+  if I.db.pins == false then return true end            -- (no pin on the maps wanted: only the marker in the world needs it)
   local TK = I.Track
   local art, hide = TK.Mark()
   return (art ~= nil or hide) and not TK.OnTheWay() or false

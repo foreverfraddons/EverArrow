@@ -99,10 +99,12 @@ local function newForm(f, width)
     local n = T.Text(f, 11, T.c.text)
     n:SetPoint("TOPLEFT", 14, form.y - 5)
     n:SetText(name)
+    if I.Lang.On() then n:SetWidth((f:GetWidth() or 370) - 170); n:SetWordWrap(false) end
     local b = T.Button(f, "", 136, 22, true)
     b:SetPoint("TOPRIGHT", -14, form.y)
     b.label:ClearAllPoints()
     b.label:SetPoint("LEFT", 10, 0)
+    if I.Lang.On() then b.label:SetWidth(108); b.label:SetWordWrap(false); b.label:SetJustifyH("LEFT") end
     b.arrow = b:CreateTexture(nil, "OVERLAY")
     b.arrow:SetTexture(I.MEDIA .. "arrow4")
     b.arrow:SetSize(12, 12)
@@ -149,7 +151,7 @@ local function newForm(f, width)
   function form.note(text, lines)
     local n = T.Text(f, 10, T.c.dim)
     n:SetPoint("TOPLEFT", 14, form.y)
-    n:SetWidth(width - 28)
+    n:SetWidth((f:GetWidth() or width) - 28)
     n:SetWordWrap(true)
     n:SetJustifyH("LEFT")
     n:SetText(text)
@@ -158,6 +160,7 @@ local function newForm(f, width)
   return form
 end
 local function window(name, title, width)
+  if I.Lang.On() then width = width + 70 end           -- (longer words in another language)
   local f = CreateFrame("Frame", name, UIParent)
   f:SetSize(width, 100)
   f:SetFrameStrata("DIALOG")
@@ -184,6 +187,23 @@ local pct = function(v) return math.floor(v * 100 + 0.5) .. "%" end
 
 -- ------------------------------------------------------------------ look settings of one thing (layout mode)
 local elemWin = {}
+-- (a switch each: more clutter than anything else was what players of other arrows asked to turn off - audit 2026-12-26)
+local function mapRows(form)
+  local function line(key)
+    return function() return I.Track.Lined(key == "lineMap" and "map" or "mini") end, function(id)
+      if I.db.line == false then I.db.line, I.db.lineMap, I.db.lineMini = true, false, false end
+      I.db[key] = id
+      if I.Track.RefreshMap then pcall(I.Track.RefreshMap, I.Track) end
+    end
+  end
+  form.dropdown("Line on the world map", ONOFF, line("lineMap"))
+  form.dropdown("Line on the minimap", ONOFF, line("lineMini"))
+  form.dropdown("Target's pin on the maps", ONOFF, function() return I.db.pins ~= false end, function(id)
+    I.db.pins = id
+    if I.Track.RefreshMap then pcall(I.Track.RefreshMap, I.Track) end
+    if I.Waypoint.Uncover then pcall(I.Waypoint.Uncover, I.Waypoint) end
+  end)
+end
 local elemOpen
 local function buildArrowOpts()
   local f = window("EverArrowArrowOptions", "Arrow", 300)
@@ -230,7 +250,7 @@ local function buildArrowOpts()
   form.dropdown("Lock it in place", ONOFF, function() return I.db.arrow.locked == true end, function(id) I.db.arrow.locked = id end)
   form.y = form.y - 4
   form.head("With it")
-  form.dropdown("Line on the maps", ONOFF, function() return I.db.line ~= false end, function(id) I.db.line = id end)
+  mapRows(form)
   form.dropdown("Light the target up", ONOFF, function() return I.db.glow ~= false end, function(id) I.db.glow = id end)
   form.dropdown("Show the NPC's name plate", ONOFF, function() return I.db.plates ~= false end, function(id) I.db.plates = id; if id == false and TK.PlatesOff then TK.PlatesOff() end end)
   form.dropdown("Skull on quest mobs in view", ONOFF, function() return I.db.mark ~= false end, function(id) I.db.mark = id; if id == false and I.Objectives and I.Objectives.HideMarker then I.Objectives.HideMarker() end end)
@@ -240,7 +260,7 @@ local function buildArrowOpts()
   reset:SetScript("OnClick", function()
     local a = I.db.arrow
     a.style, a.style3d, a.use3d, a.side, a.dock, a.scale, a.at, a.shown = 1, 1, true, "left", nil, 1, nil, true
-    I.db.line, I.db.glow = true, true
+    I.db.line, I.db.glow, I.db.lineMap, I.db.lineMini, I.db.pins = true, true, nil, nil, nil
     if I.Layout and I.Layout.AsReset then I.Layout:AsReset(function() M:ApplyLook() end) else M:ApplyLook() end
     form.refresh()
     if I.Layout and I.Layout.Replace then I.Layout:Replace() end
@@ -374,7 +394,33 @@ local function buildPanelOpts()
   panelForm = f
   return f
 end
-local BUILD = { panel = buildPanelOpts, arrow = buildArrowOpts, guide = buildCardOpts, headsup = buildHudOpts, popup = buildPopupOpts }
+-- everything that came with the audit of 2026-12-26
+local function buildMore()
+  local f = window("EverArrowMoreOptions", "Waypoints, warnings, flights, maps", 320)
+  local form = newForm(f, 320)
+  local function wide(label, fn)
+    local b = T.Button(f, label, f:GetWidth() - 28, 24, true)
+    b:SetPoint("TOPLEFT", 14, form.y)
+    b:SetScript("OnClick", fn)
+    form.y = form.y - 30
+  end
+  form.head("On the way")
+  wide("My waypoints", function() f:Hide(); I.Points.Toggle() end)
+  wide("Portals of your party's mage", function() f:Hide(); I.Portals.Toggle() end)
+  form.dropdown("Warn before dangerous places", ONOFF, function() return I.db.danger ~= false end, function(id) I.db.danger = id end)
+  form.dropdown("Boat and zeppelin alarm", ONOFF, function() return I.db.shipAlarm ~= false end, function(id) I.db.shipAlarm = id end)
+  form.dropdown("At the flight master", { { id = "button", label = "Button: Fly there" }, { id = "auto", label = "Fly by itself" }, { id = "off", label = "Nothing" } },
+    function() return I.Fly.Mode() end, function(id) I.db.fly = id end)
+  form.dropdown("Follow other guides", ONOFF, function() return I.db.guides ~= false end, function(id) I.db.guides = id end)
+  form.note("Guidelime, OpenXP, Dugi and Zygor: the step their own arrow shows. RestedXP and Questie work as before.", 3)
+  form.head("What is shown")
+  mapRows(form)
+  form.dropdown("Hide it in a fight (bar, dial)", ONOFF, function() return I.Panel.Cfg().fight == true end, function(id) I.Panel.Cfg().fight = id or nil end)
+  form.note("Keys for skipping a step, another way and stopping: the game's Options, Keybindings, AddOns. A controller's buttons can be set there too.", 3)
+  f:SetHeight(-form.y + 6)
+  return f
+end
+local BUILD = { more = buildMore, panel = buildPanelOpts, arrow = buildArrowOpts, guide = buildCardOpts, headsup = buildHudOpts, popup = buildPopupOpts }
 function M:ElementOpen() return elemOpen end
 function M:CloseElementOptions()
   for _, w in pairs(elemWin) do w:Hide() end
@@ -437,14 +483,18 @@ local function buildSettings()
     function() local o = I.Travel:HearthOff(); if o == "now" then return o end return o == nil end,
     function(id) if id == "now" then I.Travel:HearthNotNow() else I.Travel:SetHearth(id) end end)
   styleRow(form)
-  local how = T.Button(f, "Its size, look and the ring", 272, 24, true)
+  local how = T.Button(f, "Its size, look and the ring", f:GetWidth() - 28, 24, true)
   how:SetPoint("TOPLEFT", 14, form.y)
   how:SetScript("OnClick", function() f:Hide(); M:ElementOptions("panel") end)
   form.y = form.y - 32
   -- (only for the three separate windows: the bar and the dial have it all in one)
-  local sep = T.Button(f, "Separate windows: heads up, step card", 272, 24, true)
+  local sep = T.Button(f, "Separate windows: heads up, step card", f:GetWidth() - 28, 24, true)
   sep:SetPoint("TOPLEFT", 14, form.y)
   sep:SetScript("OnClick", function() f:Hide(); M:ElementOptions("headsup") end)
+  form.y = form.y - 32
+  local more = T.Button(f, "Waypoints, warnings, flights, maps", f:GetWidth() - 28, 24, true)
+  more:SetPoint("TOPLEFT", 14, form.y)
+  more:SetScript("OnClick", function() f:Hide(); M:ElementOptions("more") end)
   form.y = form.y - 32
   form.dropdown("Stairs on the maps", ONOFF, function() return I.db.stairs ~= false end,
     function(id) I.db.stairs = id; if I.FloorPins then I.FloorPins:Refresh() end end)
@@ -465,7 +515,7 @@ local function buildSettings()
   -- (taken over from Questicus - request R-4: its Options > Highlights page)
   form.head("Highlights")
   form.dropdown("Highlights on", ONOFF, function() return I.Glow.cfg().on end, function(id) I.Glow.SetOn(id) end)
-  local hl = T.Button(f, "Highlight settings", 272, 24, true)
+  local hl = T.Button(f, "Highlight settings", f:GetWidth() - 28, 24, true)
   hl:SetPoint("TOPLEFT", 14, form.y)
   hl.tip = "Effects, colours, what lights up and when (also /everarrow glow)."
   hl:SetScript("OnClick", function() f:Hide(); I.Glow.ShowSettings(true) end)
@@ -473,13 +523,13 @@ local function buildSettings()
   form.head("Dungeon map")
   form.dropdown("Dungeon map over the minimap", ONOFF, function() return I.DungeonMap.MiniOn() end, function(id) I.DungeonMap.SetMini(id) end)
   form.dropdown("See-through map in dungeons", ONOFF, function() return I.DungeonGlass.On() end, function(id) I.DungeonGlass.Set(id) end)
-  local gl = T.Button(f, "Size, transparency, its key", 272, 24, true)
+  local gl = T.Button(f, "Size, transparency, its key", f:GetWidth() - 28, 24, true)
   gl:SetPoint("TOPLEFT", 14, form.y)
   gl:SetScript("OnClick", function() f:Hide(); I.DungeonGlass.Options(true) end)
   form.y = form.y - 32
   form.head("Look")
   form.note("Move and size everything in the layout: click a box there and its settings open beside it.", 2)
-  local edit = T.Button(f, "Edit layout and look", 272, 26, true)
+  local edit = T.Button(f, "Edit layout and look", f:GetWidth() - 28, 26, true)
   edit:SetPoint("TOPLEFT", 14, form.y)
   edit:SetScript("OnClick", function() f:Hide(); if I.Layout then I.Layout:Enter() end end)
   form.y = form.y - 34

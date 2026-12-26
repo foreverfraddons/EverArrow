@@ -734,6 +734,12 @@ local function wmLine(n, canvas, x1, y1, x2, y2, cw, ch, thick, col)
   l.fg:SetThickness(thick); l.bg:SetThickness(thick + thick * 0.6)
   l.bg:Show(); l.fg:Show()
 end
+-- (where the way is drawn: "map" the world map, "mini" the minimap. db.line: both at once, from before they had a switch each)
+function TK.Lined(where)
+  if I.db.line == false then return false end
+  if where == "map" then return I.db.lineMap ~= false end
+  return I.db.lineMini ~= false
+end
 local function wmPin(which, canvas, x, y, cw, ch, size, col)
   local p = wm[which]
   if not p then
@@ -775,7 +781,7 @@ function TK:RefreshMap()
   -- the way from you to the target
   local here = D:PlayerPos()
   local n = 0
-  if I.db.line and here and here.i == aim.pt.i and not I.OnTaxi() then
+  if TK.Lined("map") and here and here.i == aim.pt.i and not I.OnTaxi() then
     local px, py = mapXY(here, mapID, true)
     local way = TK:Path(here)
     if way and way.pending then way = nil end          -- (no line till the way is found)
@@ -789,7 +795,7 @@ function TK:RefreshMap()
     end
   end
   -- (on the way to where a creature's patrol starts: the patrol itself, fainter)
-  if I.db.line and I.Patrol and not I.Patrol.Walking() and here then
+  if TK.Lined("map") and I.Patrol and not I.Patrol.Walking() and here then
     local okW, _, run = pcall(I.Patrol.Way, here)
     local px, py
     for _, p in ipairs(okW and run or {}) do
@@ -801,6 +807,7 @@ function TK:RefreshMap()
       px, py = x, y
     end
   end
+  if I.db.pins == false then return end
   local art, hide = TK.Mark()
   local function sign(px, py)
     wm.sign = wm.sign or newMark(wm.frame)
@@ -890,7 +897,7 @@ local function updateMinimap(here)
   -- (a lift on the way: the line ends at it, with the pin there - the way on is on the other level, and drawn
   -- over this one it ran back past you and on through the walls; user: "look at the line")
   local stopAt
-  local lined = I.db.line
+  local lined = TK.Lined("mini")
   local way = lined and TK:Path(here) or nil
   if way and way.pending then way = nil end            -- (no line till the way is found)
   for _, p in ipairs(way or {}) do
@@ -917,7 +924,7 @@ local function updateMinimap(here)
   -- minimap, which no addon can hide: the sign stands on it)
   local art, hide = nil, nil
   if not stopAt and not TK.OnTheWay() then art, hide = TK.Mark() end
-  if hide or not (art or lined) then return end
+  if hide or not (art or lined) or I.db.pins == false then return end
   local at = art and I.Waypoint:At()
   if at and not (at.i == aim.pt.i and D.Dist(at, aim.pt) <= 45) then at = nil end
   local tx, ty = px(stopAt or at or aim.pt)

@@ -7,8 +7,8 @@ local ADDON = ...
 local I = {}
 _G.EverArrow = I
 I.name = ADDON or "EverArrow"
-I.version = "0.6.102"
-I.REV = 124
+I.version = "0.6.103"
+I.REV = 125
 I.MEDIA = "Interface\\AddOns\\EverArrow\\Media\\"
 
 -- WoW 12 "secret" values (GUIDs / names in some situations): never touch them as strings
@@ -72,7 +72,7 @@ end
 
 -- ------------------------------------------------------------------ output
 function I:Print(msg)
-  if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff4fd1c5Ever|r|cffe0b04aArrow|r: " .. tostring(msg)) end
+  if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff4fd1c5Ever|r|cffe0b04aArrow|r: " .. tostring(I.Tr and I.Tr(msg) or msg)) end
 end
 function I:Debug(msg)
   if EverArrowDB and EverArrowDB.debug then I:Print("|cff888888" .. tostring(msg) .. "|r") end
@@ -139,7 +139,7 @@ local DEFAULT_GLOBAL = {
     customColor = false, tintIcon = true,
     sound = true, proximity = true, proxDist = 20, sounds = {},
   },
-  line = true,             -- the way drawn on the world map and the minimap
+  line = true,             -- the way drawn on the maps (a switch for each since r125: lineMap, lineMini; and pins)
   glow = true,             -- light the target up when you're close
   plates = true,           -- ... by showing its name plate (friendly NPCs only; others' plates hidden; put back after)
   sound = true,

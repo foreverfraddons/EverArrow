@@ -6,7 +6,7 @@
 -- The flight masters you know are read whenever a flight map opens (this character, EverArrow's own list).
 -- TR:Route(here, target) -> { steps = { {type, text, to, ...}, ... }, t = seconds }
 local I = EverArrow
-local D = I.Data
+local D, L = I.Data, I.L
 local TR = {}
 I.Travel = TR
 
@@ -398,9 +398,8 @@ function TR:Planned()
   if p and GetTime and GetTime() - p.at > 3600 then TR.plan = nil return nil end
   return p
 end
-function TR:TakePlanned()
-  local p = TR:Planned()
-  if not p or not TakeTaxiNode then return end
+-- on the open flight map: the slot to take for a flight master -> slot | nil, you are at him, the one you are at
+function TR:SlotOf(id)
   load()
   local slot, here, at
   if C_TaxiMap and C_TaxiMap.GetAllTaxiNodes then
@@ -409,7 +408,7 @@ function TR:TakePlanned()
     for _, t in ipairs(ok and list or {}) do
       local n = byId[t.nodeID] or (t.name and byName[t.name:lower()])
       if n and t.state == 0 then at = n.id end
-      if n and n.id == p.to then
+      if n and n.id == id then
         if t.state == 1 then slot = t.slotIndex elseif t.state == 0 then here = true end
       end
     end
@@ -420,11 +419,18 @@ function TR:TakePlanned()
       local n = name and (byName[name:lower()] or byName[(name:match("^(.-),") or name):lower()])
       local tp = TaxiNodeGetType and TaxiNodeGetType(i)
       if n and tp == "CURRENT" then at = n.id end
-      if n and n.id == p.to then
+      if n and n.id == id then
         if tp == "REACHABLE" then slot = i elseif tp == "CURRENT" then here = true end
       end
     end
   end
+  return slot, here, at
+end
+function TR:TakePlanned()
+  local p = TR:Planned()
+  if not p or not TakeTaxiNode then return end
+  load()
+  local slot, here, at = TR:SlotOf(p.to)
   if here then TR.plan = nil return end                       -- (you're standing at it)
   if not slot then
     -- (a flight master on the way to the one you planned from: nothing to say)
@@ -748,6 +754,17 @@ local function graph(here, to, opts)
       end
     end
   end
+  -- (the portals you ticked for the mage in your group - Portals.lua. A minute to ask and open it)
+  for _, p in ipairs(I.Portals and I.Portals.List() or {}) do
+    for _, t in ipairs((D.db.spf or {}).Teleports or {}) do
+      -- (not to the city you're in or beside)
+      if t.spell == p.spell and t.to and not (here.i == t.to.map and D.Dist(here, { i = t.to.map, x = t.to.x, y = t.to.y }) < 900) then
+        V[#V + 1] = { pt = { i = t.to.map, x = t.to.x, y = t.to.y }, kind = "land", portal = p }
+        jumps[#jumps + 1] = { #V, 60 + LOAD, "portal" }
+        break
+      end
+    end
+  end
   -- (the walk into the target from where you stand, your hearth's or a teleport's landing: the walking map's own
   -- way where it has one - the guesses go wrong underground: in Undercity, 524 yd from the ring to Varimathras was
   -- taken as 1,441, and Brill -> the Royal Quarter (1,439 down the lift and the tunnels) as the 983 yd straight line,
@@ -924,6 +941,10 @@ function TR:Route(here, to, label, opts)
       end
     elseif e.how == "hearth" then
       steps[#steps + 1] = { type = "hearth", to = b.pt, text = "Use your Hearthstone" .. (b.pt.name and (" to " .. b.pt.name) or "") .. " or follow the arrow" }
+    elseif e.how == "portal" then
+      local p = b.portal
+      steps[#steps + 1] = { type = "ride", to = b.pt, ask = true, portal = true,
+        text = type(p.who) == "string" and L("Ask %s for a portal to %s", p.who, p.name) or L("Ask your mage for a portal to %s", p.name), sub = L["Click it when it's open"] }
     elseif e.how == "spell" then
       steps[#steps + 1] = { type = "hearth", to = b.pt, spell = b.spell.spell,
         text = "Cast " .. (b.spell.name or "your teleport") .. " or follow the arrow" }

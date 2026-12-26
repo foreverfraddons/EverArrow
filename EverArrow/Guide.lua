@@ -40,7 +40,7 @@ local function makeHearth()
   hl:SetColorTexture(1, 1, 1, 0.25)
   hsBtn:SetScript("OnEnter", function(s)
     GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
-    GameTooltip:SetText("Click: use your Hearthstone", 1, 1, 1)
+    GameTooltip:SetText(I.Tr("Click: use your Hearthstone"), 1, 1, 1)
     GameTooltip:Show()
   end)
   hsBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -277,6 +277,7 @@ local function aimStep()
   elseif s.type == "ride" then
     a.pt = s.from or s.to
     a.radius = 0
+    if s.ask then a.far = s.sub end
   elseif s.type == "hearth" then
     a.pt = s.to
     a.radius = 120
