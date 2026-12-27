@@ -1860,8 +1860,8 @@ function draw(V)
         if not done and a[4].area then
           local try = {}
           for _, g in ipairs(a[4].groups) do
-            for fx = 1, 5 do for fy = 1, 3 do
-              local px, py = toPx(V, g.x0 + (g.x1 - g.x0) * fx / 6, g.y0 + (g.y1 - g.y0) * fy / 4)
+            for fx = 1, 7 do for fy = 1, 7 do
+              local px, py = toPx(V, g.x0 + (g.x1 - g.x0) * fx / 8, g.y0 + (g.y1 - g.y0) * fy / 8)
               try[#try + 1] = { px, py, (px - a[2]) ^ 2 + (py - a[3]) ^ 2 }
             end end
           end

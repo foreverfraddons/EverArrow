@@ -1276,7 +1276,7 @@ local function hintZ(here)
 end
 N.HintZ = hintZ
 local aheadAt, waitSince
-local function followFloor(here, ticker)
+local function followRaw(here, ticker)
   local Mh = Q.Mesh
   if not (Mh and Mh.Follow and Mh.Has and Mh.Has(here.i)) then fol = nil; return nil end
   -- (the walking map's tiles round you unpacked ahead, a little each frame; from the ticker, a tile not ready yet
@@ -1640,6 +1640,66 @@ local function followFloor(here, ticker)
   fol = { i = here.i, x = here.x, y = here.y, set = set, z = z, sz = sz, lastZ = z or (fol and fol.lastZ), car = car, lost = lost,
     left = left, t = now, seen = now, zx = z and here.x or (fol and fol.zx), zy = z and here.y or (fol and fol.zy),
     cr = (not car) and (restore or (fol and fol.cr)) or nil, mset = mset }
+  return fol
+end
+-- the room's name the game shows ("Trade Quarter") against the floor followed (FloorNames.lua: which floor of the Undercity has which name, from the
+-- game's own files). Following can go wrong - a ride not noticed, a jump - and used to stay wrong: now a floor whose room has another name than
+-- the one you're in, while another floor right here has it, is let go of after a moment, and the way is worked out again from the right one.
+local ROOMWAIT = 1.5                   -- (seconds: at a doorway the game's name changes a little after you step through)
+local roomOdd                          -- since when the name has said another floor
+-- does the name fit a floor at height z here? true / false; nil: can't say
+local function roomFits(R, n, here, z)
+  if R.Is(n, here.x, here.y, z) then return true end
+  -- (up on the ground in the ruins: the ground isn't part of the building, a wall or a house beside you is - it says nothing about you)
+  if z > -20 and not R.Below(n) then return nil end
+  if R.Known(here.x, here.y, z) then return false end          -- (a floor of the city's, of another room)
+  -- (the open ground over the city isn't part of the building: none of the rooms that lie wholly below)
+  if z > -20 and R.Below(n) then return false end
+  return nil
+end
+local function roomCheck(here)
+  local R, Mh = Q.FloorNames, Q.Mesh
+  if not (fol and R and Mh and R.Covers(here.i, here.x, here.y)) or fol.car or fol.fall or (IsFalling and IsFalling()) then roomOdd = nil; return end
+  local n = R.Now()
+  if not n then roomOdd = nil; return end
+  local yes, no, dunno = {}, 0, 0
+  for _, c in ipairs(fol.set or {}) do
+    local hz, ins = Mh.HeightAt(c[2], c[3], here.x, here.y)
+    if hz and ins then
+      local f = roomFits(R, n, here, hz)
+      if f then yes[#yes + 1] = c elseif f == false then no = no + 1 else dunno = dunno + 1 end
+    end
+  end
+  local function take(set, jumped)
+    local sz = surf(set, here.x, here.y, nil)
+    local z = sz or setZ(set)
+    local now = GetTime and GetTime() or 0
+    fol = { i = here.i, x = here.x, y = here.y, set = set, z = z, sz = sz, lastZ = z, lost = 0, t = now, seen = now,
+      zx = z and here.x, zy = z and here.y, left = fol.left }
+    roomOdd = nil
+    if jumped and N.ForgetRoutes then N.ForgetRoutes() end      -- (a way from the floor you're not on: not for a moment longer)
+  end
+  if #yes > 0 then
+    roomOdd = nil
+    -- (several floors it may be, not known which: only those of this room)
+    if no > 0 and not fol.sz then take(yes, true) end
+    return
+  end
+  if no == 0 or dunno > 0 then roomOdd = nil; return end
+  local set = {}
+  for _, c in ipairs(Mh.Candidates(here.i, here.x, here.y, nil, 2, true) or {}) do
+    local hz, ins = Mh.HeightAt(c[2], c[3], here.x, here.y)
+    if hz and ins and not (here.top and hz <= -20) and R.Is(n, here.x, here.y, hz) then set[#set + 1] = { c[1], c[2], c[3] } end
+  end
+  if #set == 0 then roomOdd = nil; return end
+  local now = GetTime and GetTime() or 0
+  if not roomOdd or roomOdd.n ~= n or now - roomOdd.seen > 1 then roomOdd = { n = n, t = now } end
+  roomOdd.seen = now
+  if now - roomOdd.t >= ROOMWAIT then take(set, true) end
+end
+local function followFloor(here, ticker)
+  followRaw(here, ticker)
+  if fol and Q.FloorNames then pcall(roomCheck, here) end
   return fol
 end
 N.Follow = followFloor

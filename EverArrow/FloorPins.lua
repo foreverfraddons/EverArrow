@@ -264,7 +264,10 @@ local function updateMini()
     end
   end
   -- the stairs of the world: the ones on your way, and what is near you
+  -- (the level you're really on: the game's map says "Undercity" at the lifts' tops too)
+  local N = I.Nav
   local below = here.fz ~= nil
+  if below and N and N.Low then below = N.Low(here) end
   local spots = {}
   local function stair(a, size, gap)
     if a.u ~= below then return end

@@ -1448,6 +1448,15 @@ function DG.Bosses()
       -- (nobody's data has him: about where he is - Bosses.lua)
       local at = not r.x and I.DBOSSAT and I.DBOSSAT[S.inst] and I.DBOSSAT[S.inst][r.name]
       if at then r.x, r.y, r.about, r.hint, r.part = at[1], at[2], at[3], at.hint, at.part end
+      -- (or where he stood when a fight with him began, from combat logs - ForeverDB's cseen: { map, x, y, times }. A few yards off, so still "about")
+      local seen = not (list and list[1]) and r.key and db and type(db.cseen) == "table" and db.cseen[r.key]
+      if type(seen) == "table" then
+        local best
+        for _, p in ipairs(seen) do
+          if type(p) == "table" and p[1] == S.inst and type(p[2]) == "number" and type(p[3]) == "number" and (not best or (tonumber(p[4]) or 0) > (tonumber(best[4]) or 0)) then best = p end
+        end
+        if best then r.x, r.y, r.about, r.hint = best[2], best[3], true, nil end
+      end
       out[#out + 1] = r
     end
   elseif db and db.npc then
@@ -1466,7 +1475,7 @@ end
 -- a boss nobody has recorded a spot for (summoned: Ramstein, Timmy): the named room its fight was seen in (the
 -- collector's own notes) - somewhere in there
 function DG.BossSpot(b)
-  if b.x then return b.x, b.y, b.about or false end
+  if b.x then return b.x, b.y, type(b.about) == "string" and b.about or false end
   local d = S and EverArrowCollect and type(EverArrowCollect.dg) == "table" and EverArrowCollect.dg[S.inst]
   local R = S and DG.Rooms(S.inst)
   if not S then return nil end
