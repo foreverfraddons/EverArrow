@@ -40,7 +40,19 @@ I.DBOSSES = {
   [2921] = { { "Spirit of Mograine", 16775, 3296 } },
   [2959] = { { "Arcane Anomaly", 245999, 3298 }, { "Fel Ancient", 246003, 3299 }, { "Mana Devourer", 246008, 3300 }, { "Mana Elemental", 14689, 3301 }, { "Unstable Sentinel", 246017, 3302 }, { "Shade of the Archmage", 246020, 3303 }, { "Lyn the Ignored", 247032, 3310 }, { "Atrexis the Grave Knight", 247126, 3311 }, { "Mana Wraith", 246931, 3312 } },
   [2998] = { { "Saltspine", 260322, 3480 }, { "Shadetooth", 260325, 3481 }, { "Highland Horror", 260808, 3644 }, { "Relic Guardian", 260326, 3482 } },
-  [2999] = { { "Witherfang", 250483, 3353 }, { "The Abandoned", 250631, 3357 }, { "The Butcher", 0, 3355 }, { "Rath'mael", 250657, 3354 }, { "Lordaeron Captain", 255699, 3408 }, { "Viktor the Vile", 256035, 3411 }, { "Bjork", 256097, 3412 } },
+  -- (in the order of the way through; the Butcher's id from ForeverDB)
+  [2999] = { { "Witherfang", 250483, 3353 }, { "The Butcher", 250660, 3355 }, { "Viktor the Vile", 256035, 3411 }, { "The Abandoned", 250631, 3357 }, { "Bjork", 256097, 3412 }, { "Rath'mael", 250657, 3354 }, { "Lordaeron Captain", 255699, 3408 } },
   [3002] = { { "Deathulus", 251615, 3369 }, { "Crushfist Bloodbreaker", 251618, 3371 } },
   [3065] = { { "Faldrim Anvilmar", 261306, 3493 }, { "Infurnus", 0, 3495 }, { "Plunder", 261311, 3494 }, { "Durgen Dirgehammer", 261319, 3496 } },
+}
+-- Bosses nobody's spawn data has yet: about where they are, by hand. { x, y, the area's name } or { hint, part = its place in the row of bosses }: no spot known.
+-- Ruins of Lordaeron: the places the published guides describe, found again among the things the game puts there (the hall full of spider
+-- eggs, the burned house with the hearth, the statue with candles, the fenced graves); all of them only about right.
+I.DBOSSAT = {
+  [2999] = {
+    ["Witherfang"] = { 1690, 110, "King's Alley" }, ["The Butcher"] = { 1545, 185, "King's Alley" },
+    ["Viktor the Vile"] = { 1497, 376, "Lordamere Overlook" }, ["The Abandoned"] = { 1614, 372, "Market Street" },
+    ["Bjork"] = { 1720, 430, "Market Street" }, ["Rath'mael"] = { 1588, 315, "Lordaeron Graveyard" },
+    ["Lordaeron Captain"] = { hint = "Rare: west side of the ruins", part = "Rare" },
+  },
 }

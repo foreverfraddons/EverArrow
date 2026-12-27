@@ -25,6 +25,8 @@ I.Dungeon = DG
 
 -- [instance map id] = { { x, y, z, facing, name, exit = true when it's a way in from the far end }, ... }
 DG.ARRIVE = {
+  -- (the portal stands at 1804, 159, its way in from the west shut: you step out on its east side; r: how sure)
+  [2999] = { { 1804, 148, 71, 4.712, "Ruins of Lordaeron Entrance", r = 20 } },
   [33] = { { -229.13, 2109.18, 76.89, 1.267, "Shadowfang Keep Entrance" } },
   [34] = { { 54.23, 0.28, -18.34, 6.260, "Stormwind Stockades Entrance" } },
   [36] = { { -16.40, -383.07, 61.78, 1.860, "DeadMines Entrance" } },
@@ -905,12 +907,26 @@ function DG.Rooms(inst)
       end
     end
   end
+  -- (an open place's areas: boxes on the ground, no pictures of their own)
+  for _, g in ipairs(src.areas or {}) do
+    local name = names[g[1]]
+    local n = { groups = {} }
+    out.byName[name] = n
+    for j = 2, #g - 3, 4 do
+      local r = { z0 = src.z[1], z1 = src.z[2], name = name, out = true, area = true, pics = {}, x0 = g[j], x1 = g[j + 1], y0 = g[j + 2], y1 = g[j + 3] }
+      out.groups[#out.groups + 1] = r
+      n.groups[#n.groups + 1] = r
+      n.x0 = math.min(n.x0 or 1e9, r.x0); n.x1 = math.max(n.x1 or -1e9, r.x1)
+      n.y0 = math.min(n.y0 or 1e9, r.y0); n.y1 = math.max(n.y1 or -1e9, r.y1)
+    end
+    n.area = true
+  end
   for name, n in pairs(out.byName) do
     -- (a name over the whole place - "The Deadmines" on 25 rooms - says nothing about where in it you are; a big one -
     -- Stratholme's Gauntlet, 350 yd - says what it says: somewhere in it. r85: up to 420 yd, its margin its real half)
     local span = math.max(n.x1 - n.x0, n.y1 - n.y0)
     n.r = math.max(8, span / 2)
-    n.useful = span <= 420 and (#n.groups <= 3 or #n.groups <= #out.groups * 0.6)
+    n.useful = span <= 420 and (n.area or #n.groups <= 3 or #n.groups <= #out.groups * 0.6)
   end
   out.ground, out.open = {}, src.open == true
   for j = 1, #(src.ground or {}) - 2, 3 do
@@ -999,7 +1015,7 @@ function DG.RoomAt(inst, x, y, z)
   for _, g in ipairs(R.groups) do
     if inBox(g, x, y) and (not z or (z >= g.z0 - 4 and z <= g.z1 + 2)) then
       -- (inside the picture itself, not just its box)
-      local hit
+      local hit = g.area
       for _, p in ipairs(g.pics) do
         local dx, dy = x - p.x, y - p.y
         -- (into the picture's own axes: its right is the turned east, its up the turned north)
@@ -1362,7 +1378,7 @@ local function enter(isLogin, isReload)
   elseif not (isLogin or isReload) then
     local by, no = keepDoor(inst)
     local a = arrival(inst, by, no, was and was.inst ~= inst and was.inst or nil)
-    if a then note("came in at the door"); DG.SetAnchor(a[1], a[2], a[3], 6, "came in at the door") end
+    if a then note("came in at the door"); DG.SetAnchor(a[1], a[2], a[3], a.r or 6, "came in at the door") end
   end
   save()
   -- (the room you're in by its name: where you are when nothing else says - logged in, a door not known)
@@ -1392,7 +1408,11 @@ local function boss(id, name)
   -- (where it stands: its own creature's spawn - Balnazzar is fought as Dathrohan)
   local b = DG.BossNamed and DG.BossNamed(n)
   local list = b and b.key and index(S.inst).keys[b.key]
-  if list and #list > 0 then sure(list, 25, "fighting " .. n, "n:" .. n) else landmark(n, { "c" }, 25, "fighting") end
+  if list and #list > 0 then sure(list, 25, "fighting " .. n, "n:" .. n) elseif b and b.about then
+    -- (only about right: a surer spot of yours stays; with the floor's height, or the way from here goes through the city below)
+    local e, g = DG.Estimate(), DG.RoomAt(S.inst, b.x, b.y)
+    if not (e and e.r < 45 and dist(e, b) < 120) then DG.Offer(b.x, b.y, floorZ(b.x, b.y, g and g.z0 + 1), 45, "fighting " .. n) end
+  else landmark(n, { "c" }, 25, "fighting") end
 end
 I:On("ENCOUNTER_START", function(id, name) if not S then return end; boss(id, name); local n = encounter(id, name); if n and DG.Alive then DG.Alive(n) end end)
 I:On("BOSS_KILL", function(id, name) if not S then return end; boss(id, name); if DG.Killed then DG.Killed(encounter(id, name), true) end end)
@@ -1425,6 +1445,9 @@ function DG.Bosses()
       for j = 3, #b do encName[b[j]] = b[1] end
       local list = r.key and ix.keys[r.key]
       if list and list[1] then r.x, r.y, r.spots = list[1].x, list[1].y, #list end
+      -- (nobody's data has him: about where he is - Bosses.lua)
+      local at = not r.x and I.DBOSSAT and I.DBOSSAT[S.inst] and I.DBOSSAT[S.inst][r.name]
+      if at then r.x, r.y, r.about, r.hint, r.part = at[1], at[2], at[3], at.hint, at.part end
       out[#out + 1] = r
     end
   elseif db and db.npc then
@@ -1443,7 +1466,7 @@ end
 -- a boss nobody has recorded a spot for (summoned: Ramstein, Timmy): the named room its fight was seen in (the
 -- collector's own notes) - somewhere in there
 function DG.BossSpot(b)
-  if b.x then return b.x, b.y, false end
+  if b.x then return b.x, b.y, b.about or false end
   local d = S and EverArrowCollect and type(EverArrowCollect.dg) == "table" and EverArrowCollect.dg[S.inst]
   local R = S and DG.Rooms(S.inst)
   if not S then return nil end
@@ -1686,6 +1709,13 @@ I:On("UNIT_HEALTH", function(u) if u == "target" and S then pcall(unitDead, "tar
 -- likeliest first, and anything it drops 1 time in 5 or more (quest items: the Head of VanCleef) -> up to 8
 -- { id, name, icon, q (quality), ch (chance %) }
 local lootCache = {}
+-- (ForeverDB has 0 for the pictures of things it hasn't seen: a blue square - the game knows them)
+local function itemIcon(id, f)
+  if type(f) == "number" and f > 0 then return f end
+  local get = C_Item and C_Item.GetItemIconByID or GetItemIcon
+  local ok, v = pcall(get or error, id)
+  return ok and plain(v) or nil
+end
 function DG.Loot(npcId)
   if not (S and npcId) then return {} end
   local c = lootCache[S.inst]
@@ -1703,7 +1733,7 @@ function DG.Loot(npcId)
           local ch = (tonumber(list[j + 1]) or 0) / 100
           if q >= 3 or ch >= 20 then
             local l = c[list[j]]
-            l[#l + 1] = { id = item, name = rec and rec[1] or ("item " .. item), icon = rec and rec[8], q = q, ch = ch }
+            l[#l + 1] = { id = item, name = rec and rec[1] or ("item " .. item), icon = itemIcon(item, rec and rec[8]), q = q, ch = ch }
           end
         end
       end

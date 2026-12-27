@@ -719,7 +719,7 @@ local function layBoss(V, b)
   local S = DG.State()
   local g = x and not room and S and DM.RoomOf(S.inst, x, y)
   local where = room and ("Appears in " .. room) or g and g.name and g.name ~= S.name and g.name or nil
-  card.status:SetText(dead and kindOf(b, true) or where or (not x and "Appears during the run") or kindOf(b))
+  card.status:SetText(dead and kindOf(b, true) or where or (not x and (b.hint or "Appears during the run")) or kindOf(b))
   local yy = 62
   local nq = 0
   for _, q in ipairs(DQ and DQ.List() or {}) do
@@ -760,7 +760,8 @@ local function layBoss(V, b)
   local picked = DG.Picked and DG.Picked()
   local leading = picked and picked.kind == "boss" and picked.name == b.name
   local can = b.x ~= nil and not (dead and not leading)
-  card.yards:SetText(can and yards(V, b.x, b.y) or "")
+  local yd = can and yards(V, b.x, b.y) or ""
+  card.yards:SetText(b.about and yd ~= "" and "about " .. yd or yd)
   card.lead:SetText(leading and "Stop leading me" or "Lead me here")
   card.lead:SetShown(can)
   card.lead:SetScript("OnClick", function()
@@ -1236,7 +1237,7 @@ local function areaOf(S, b)
     local g = bx and DM.RoomOf(S.inst, bx, by)
     local R = DG.Rooms(S.inst)
     local n = g and g.name and g.name ~= S.name and R and R.byName[g.name]
-    AREA[b] = n and n.useful and (g.name:gsub("^The ", "")) or false
+    AREA[b] = n and n.useful and (g.name:gsub("^The ", "")) or b.part or false
   end
   return AREA[b]
 end
@@ -1280,7 +1281,7 @@ local function stripHead(V, k)
     local x, _, room = DG.BossSpot(b)
     local st = V.run and V.run[b.name]
     tip(self, { { b.name }, { kindOf(b, dead), 0.8, 0.8, 0.8 }, st and not dead and { "Stop " .. st.n .. " of your run", COL.stop[1], COL.stop[2], COL.stop[3] } or AREA[b] and { AREA[b], 0.8, 0.8, 0.8 } or { "Boss " .. tostring(b.order or ""), 0.8, 0.8, 0.8 },
-      room and { "Appears somewhere in " .. room, 0.8, 0.8, 0.8 } or (not x and { "Appears during the run", 0.8, 0.8, 0.8 }) or { "Click to see where, and his loot", 0.5, 0.9, 0.5 } })
+      room and { "Appears somewhere in " .. room, 0.8, 0.8, 0.8 } or (not x and { b.hint or "Appears during the run", 0.8, 0.8, 0.8 }) or { "Click to see where, and his loot", 0.5, 0.9, 0.5 } })
   end)
   h:SetScript("OnLeave", untip)
   h:SetScript("OnClick", function(self) local b = self.boss; if b then untip(); DM.ShowBoss(b, 0, 0, V) end end)
@@ -1848,11 +1849,26 @@ function draw(V)
           end
           local px, py = toPx(V, bx, by)
           -- (not when the area is smaller on the screen than its own name)
-          if inView(V, px, py, 0) and (nm.x1 - nm.x0 + nm.y1 - nm.y0) / 2 / scaleOf(V) > 46 then V.areas[#V.areas + 1] = { name, px, py } end
+          if inView(V, px, py, 0) and (nm.x1 - nm.x0 + nm.y1 - nm.y0) / 2 / scaleOf(V) > 46 then V.areas[#V.areas + 1] = { name, px, py, nm } end
         end
       end
       table.sort(V.areas, function(a, b) return a[1] < b[1] end)
-      for _, a in ipairs(V.areas) do label(V, a[1], a[2], a[3], 0, { size = 14, c = COL.area, a = 0.92, plate = false, mid = true }) end
+      for _, a in ipairs(V.areas) do
+        local o = { size = 14, c = COL.area, a = 0.92, plate = false, mid = true }
+        local done = label(V, a[1], a[2], a[3], 0, o)
+        -- (an open place's area: a boss on its middle - then elsewhere in it, the nearest free spot)
+        if not done and a[4].area then
+          local try = {}
+          for _, g in ipairs(a[4].groups) do
+            for fx = 1, 5 do for fy = 1, 3 do
+              local px, py = toPx(V, g.x0 + (g.x1 - g.x0) * fx / 6, g.y0 + (g.y1 - g.y0) * fy / 4)
+              try[#try + 1] = { px, py, (px - a[2]) ^ 2 + (py - a[3]) ^ 2 }
+            end end
+          end
+          table.sort(try, function(p, q) return p[3] < q[3] end)
+          for _, t in ipairs(try) do if label(V, a[1], t[1], t[2], 0, o) then break end end
+        end
+      end
     end
     foot = DG.Where and DG.Where() or nil
     if not foot then foot = "Finding you - the map fills in as you play" end
