@@ -56,6 +56,7 @@ local win
 function M.Toggle()
   if not win then
     win = T.Window("EverArrowPortals", 300, 210, L["Portals of your party's mage"])
+    win:SetFrameStrata("FULLSCREEN_DIALOG")          -- (over the settings window, whose button opens it)
     local n = T.Text(win, 11, T.c.dim); n:SetPoint("TOPLEFT", 14, -36); n:SetWidth(272); n:SetWordWrap(true); n:SetJustifyH("LEFT")
     win.note = n
     win.checks = {}

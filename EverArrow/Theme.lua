@@ -43,6 +43,7 @@ local function theme(t)
   for k, h in pairs(t) do local c = hexc(h); out[k] = { c[1], c[2], c[3], BASE[k] and BASE[k][4] } end
   return out
 end
+T.CLASSIC = BASE
 T.THEMES = {
   { id = "classic", label = "Classic" },
   { id = "midnight", label = "Midnight", c = theme({ bg = "0c121d", bg2 = "141d2e", line = "2f4a6b", accent = "6cc5ff", gold = "9ed0ff", text = "e6eefc", dim = "8ea3bf" }) },
@@ -52,6 +53,17 @@ T.THEMES = {
 }
 T.BORDERS = { { id = "theme", label = "Themed" }, { id = "gold", label = "Gold" }, { id = "bright", label = "Bright" }, { id = "none", label = "None" } }
 local ccColors
+-- a second set of the same names, in Questicus' colours: what the settings window holds is drawn in it (Panel.lua fills it from the bar's)
+T.q = {}
+for k, v in pairs(T.c) do T.q[k] = { v[1], v[2], v[3], v[4] } end
+local warm = T.c
+-- fn draws in the settings window's colours and letters
+function T.InWindow(fn, ...)
+  T.c = T.q
+  local ok, err = pcall(fn, ...)
+  T.c = warm
+  if not ok then error(err, 0) end
+end
 local function keyOf(color)
   if type(color) == "string" then return color end
   for k, v in pairs(T.c) do if v == color then return k end end
@@ -81,8 +93,9 @@ function T.Apply()
   elseif bm == "none" then T.c.line = { T.c.line[1], T.c.line[2], T.c.line[3], 0 } end
   T.HEX.gold, T.HEX.dim = tohex(T.c.gold), tohex(T.c.dim)
   T.HEX.good, T.HEX.white = tohex(T.c.good), tohex(T.c.text)
+  if T.FillWindow then T.FillWindow() end
   for _, e in ipairs(skinned) do
-    local c = T.c[e.key]
+    local c = (e.q and T.q or T.c)[e.key]
     if c then
       if e.text then pcall(e.obj.SetTextColor, e.obj, c[1], c[2], c[3], c[4] or 1)
       else pcall(e.obj.SetVertexColor, e.obj, c[1], c[2], c[3], c[4] or 1) end
@@ -164,7 +177,7 @@ function T.RFill(f, color, radius, layer, sub, inset)
   local s = slices(f, "rfill", layer or "BACKGROUND", sub or -8, radius, inset)
   local c = type(color) == "string" and T.c[color] or color
   s:SetVertexColor(rgba(c))
-  if type(color) == "string" then skinned[#skinned + 1] = { obj = s, key = color } end
+  if type(color) == "string" then skinned[#skinned + 1] = { obj = s, key = color, q = T.c == T.q } end
   return s
 end
 function T.Border(f, color, radius)
@@ -173,7 +186,7 @@ function T.Border(f, color, radius)
   s:SetVertexColor(rgba(c))
   f.__border = s
   local key = keyOf(color or T.c.line)
-  if key then skinned[#skinned + 1] = { obj = s, key = key } end
+  if key then skinned[#skinned + 1] = { obj = s, key = key, q = T.c == T.q } end
   return s
 end
 function T.SetBorderColor(f, r, g, b, a)
@@ -190,9 +203,10 @@ end
 function T.Text(parent, size, color, flags)
   local fs = parent:CreateFontString(nil, "OVERLAY")
   fs:SetFont(T.FONT, size or 12, flags or "")
+  if T.c == T.q and T.WindowFont then T.WindowFont(fs, size or 12, flags or "") end
   fs:SetTextColor(rgba(color or T.c.text))
   local key = keyOf(color or T.c.text)
-  if key then skinned[#skinned + 1] = { obj = fs, key = key, text = true } end
+  if key then skinned[#skinned + 1] = { obj = fs, key = key, text = true, q = T.c == T.q } end
   fs:SetJustifyH("LEFT")
   fs:SetShadowColor(0, 0, 0, 0.8)
   fs:SetShadowOffset(1, -1)
@@ -201,6 +215,7 @@ end
 
 function T.Button(parent, text, w, h, solid)
   local b = CreateFrame("Button", nil, parent)
+  local C = T.c                 -- (the set it is drawn in, also later when the mouse comes)
   b:SetSize(w or 90, h or 22)
   b.bg = T.RFill(b, solid and "bg2S" or "bg2")
   T.Border(b, T.c.line)
@@ -209,8 +224,8 @@ function T.Button(parent, text, w, h, solid)
   b.label:SetJustifyH("CENTER")
   b.label:SetText(text or "")
   b:SetScript("OnEnter", function(s)
-    T.SetBorderColor(s, rgba(T.c.accent))
-    s.label:SetTextColor(rgba(T.c.text))
+    T.SetBorderColor(s, rgba(C.accent))
+    s.label:SetTextColor(rgba(C.text))
     if s.tip then
       GameTooltip:SetOwner(s, "ANCHOR_TOP")
       GameTooltip:SetText(I.L[s.tip], 1, 1, 1, 1, true)
@@ -218,8 +233,8 @@ function T.Button(parent, text, w, h, solid)
     end
   end)
   b:SetScript("OnLeave", function(s)
-    T.SetBorderColor(s, rgba(T.c.line))
-    s.label:SetTextColor(rgba(T.c.gold))
+    T.SetBorderColor(s, rgba(C.line))
+    s.label:SetTextColor(rgba(C.gold))
     GameTooltip:Hide()
   end)
   function b:SetText(t) self.label:SetText(t) end
@@ -319,13 +334,13 @@ end
 -- a row of options, one of them on: opts = { { value, label, tip }, ... }
 function T.Segments(parent, opts, get, set, w)
   local f = CreateFrame("Frame", nil, parent)
-  local bw = w or 96
+  local bw, C = w or 96, T.c
   f:SetSize(bw * #opts + 4 * (#opts - 1), 24)
   f.buttons = {}
   local function refresh()
     for _, b in ipairs(f.buttons) do
       local on = get() == b.value
-      local a, p2 = T.c.accent, T.c.bg2
+      local a, p2 = C.accent, C.bg2
       if on then b.bg:SetVertexColor(a[1] * 0.45, a[2] * 0.45, a[3] * 0.45, 1) else b.bg:SetVertexColor(p2[1], p2[2], p2[3], 1) end
       b.label:SetTextColor(on and 1 or 0.8, on and 1 or 0.82, on and 1 or 0.86)
     end

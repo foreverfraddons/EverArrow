@@ -87,7 +87,8 @@ local function far(p)
 end
 W.Far = far
 local win
-local function changed() if win and win:IsShown() then win.draw() end end
+local page                       -- (the list in the settings window)
+local function changed() for _, w in pairs({ win or false, page or false }) do if w and w:IsVisible() then w.draw() end end end
 local function lead(p, quiet)
   current = p
   p.id = p.id or (function() seq = seq + 1; return (time and time() or 0) .. "." .. seq end)()
@@ -200,17 +201,18 @@ I:On("IN_READY", function()
 end)
 
 -- ------------------------------------------------------------------ the window
-local ROWS, RH = 10, 24
-local function build()
-  win = T.Window("EverArrowPoints", 380, 60 + ROWS * RH + 44, L["My waypoints"])
+local RH = 24
+-- (win: the window of its own or the settings window's page; ROWS lines, w wide, from top down)
+local function fillList(win, ROWS, w, top)
   win.at = 0
   win.rows = {}
+  local C = T.c
   for k = 1, ROWS do
     local r = CreateFrame("Button", nil, win)
-    r:SetSize(352, RH - 2)
-    r:SetPoint("TOPLEFT", 14, -40 - (k - 1) * RH)
+    r:SetSize(w, RH - 2)
+    r:SetPoint("TOPLEFT", 14, -top - (k - 1) * RH)
     r.hl = r:CreateTexture(nil, "HIGHLIGHT"); r.hl:SetAllPoints(); r.hl:SetColorTexture(1, 1, 1, 0.08)
-    r.name = T.Text(r, 12, T.c.text); r.name:SetPoint("LEFT", 6, 0); r.name:SetWidth(238); r.name:SetWordWrap(false); r.name:SetJustifyH("LEFT")
+    r.name = T.Text(r, 12, T.c.text); r.name:SetPoint("LEFT", 6, 0); r.name:SetWidth(w - 114); r.name:SetWordWrap(false); r.name:SetJustifyH("LEFT")
     r.dist = T.Text(r, 11, T.c.dim); r.dist:SetPoint("RIGHT", -28, 0)
     r.x = CreateFrame("Button", nil, r); r.x:SetSize(20, 20); r.x:SetPoint("RIGHT", -2, 0)
     r.x.t = T.Text(r.x, 14, T.c.dim); r.x.t:SetPoint("CENTER"); r.x.t:SetText("x")
@@ -218,7 +220,7 @@ local function build()
     r:SetScript("OnClick", function() if r.p then lead(r.p) end end)
     win.rows[k] = r
   end
-  win.none = T.Text(win, 12, T.c.dim); win.none:SetPoint("TOPLEFT", 20, -48); win.none:SetWidth(340); win.none:SetWordWrap(true); win.none:SetJustifyH("LEFT")
+  win.none = T.Text(win, 12, T.c.dim); win.none:SetPoint("TOPLEFT", 20, -top - 8); win.none:SetWidth(w - 12); win.none:SetWordWrap(true); win.none:SetJustifyH("LEFT")
   win.none:SetText(L("No waypoints yet. Type %s 45.2 61.0 Some place, or paste a list.", W.cmd or "/eway"))
   local paste = T.Button(win, L["Paste a list"], 130, 24, true)
   paste:SetPoint("BOTTOMLEFT", 14, 12)
@@ -240,7 +242,7 @@ local function build()
       if p then
         local on = p == current and t and t.source == SOURCE
         r.name:SetText(p.title or "?")
-        r.name:SetTextColor(T.rgba(on and T.c.gold or T.c.text))
+        r.name:SetTextColor(T.rgba(on and C.gold or C.text))
         local d = far(p)
         r.dist:SetText(d and I.Yards(d) or mapName(p.map))
       end
@@ -248,8 +250,13 @@ local function build()
   end
   win.acc = 0
   win:SetScript("OnUpdate", function(s, el) s.acc = s.acc + el; if s.acc > 0.5 then s.acc = 0; s.draw() end end)
+end
+local function build()
+  win = T.Window("EverArrowPoints", 380, 60 + 10 * RH + 44, L["My waypoints"])
+  fillList(win, 10, 352, 40)
   win:Hide()
 end
+function W.Page(host, rows, w) page = host; T.InWindow(fillList, host, rows, w, 12) end
 function W.Toggle()
   if not win then build() end
   if win:IsShown() then win:Hide() else win:Show(); win.draw() end
@@ -258,7 +265,7 @@ local paste
 function W.Paste()
   if not paste then
     paste = T.Window("EverArrowPointsPaste", 420, 300, L["Paste a list of waypoints"])
-    paste:SetFrameStrata("DIALOG")
+    paste:SetFrameStrata("FULLSCREEN_DIALOG")        -- (over the settings window)
     local note = T.Text(paste, 11, T.c.dim); note:SetPoint("TOPLEFT", 14, -36); note:SetWidth(390); note:SetWordWrap(true); note:SetJustifyH("LEFT")
     note:SetText(L["One on each line, as for TomTom: /way Durotar 45.2 61.0 Some place"])
     local sf = CreateFrame("ScrollFrame", nil, paste, "UIPanelScrollFrameTemplate")

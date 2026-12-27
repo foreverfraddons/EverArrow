@@ -49,7 +49,7 @@ local function slider(parent, label, lo, hi, step, get, set, fmt, tip)
   bar:SetPoint("LEFT", groove, "LEFT"); bar:SetHeight(4)
   local knob = CreateFrame("Frame", nil, track)
   knob:SetSize(10, 16)
-  T.RFill(knob, T.c.accent, 3)
+  T.RFill(knob, "accent", 3)
   T.Border(knob, { 0, 0, 0, 0.8 }, 3)
   knob:EnableMouse(false)
   f.tip = tip
@@ -207,10 +207,11 @@ local function showOutline(on)
   end
 end
 
-local function build()
-  I.db.glowWin = I.db.glowWin or {}
-  win = T.Window("EverArrowGlowSettings", 760, 600, "EverArrow  -  Highlights", I.db.glowWin)
-  win:SetFrameStrata("DIALOG")
+-- (host: the settings window's Highlights page - Window.lua)
+local function build(host)
+  win = CreateFrame("Frame", "EverArrowGlowSettings", host)
+  win:SetSize(760, 600)
+  win:SetPoint("TOPLEFT", host, "TOPLEFT", 0, 24)
   local c = G.cfg()
 
   local prev = buildPreview(win)
@@ -276,7 +277,7 @@ local function build()
   ign.tip = L["Never lights it (or anything of the same name). On an ignored one: stops ignoring it. /everarrow glow ignore list names them."]
   ign:SetScript("OnClick", function() G.Ignore(); refreshAll() end)
   local ignN = T.Text(win, 10, T.c.dim)
-  ignN:SetPoint("TOPLEFT", 14, -450)
+  ignN:SetPoint("TOPLEFT", 14, -450); ignN:SetWidth(226); ignN:SetWordWrap(true)
   refreshers[#refreshers + 1] = function()
     local n = 0
     for _ in pairs(G.cfg().ignored) do n = n + 1 end
@@ -360,7 +361,7 @@ local function build()
 
   local en = check(win, "Highlights on", function() return G.cfg().on end, function(v) G.SetOn(v) end,
     "Off: EverArrow gives the game back your own targeting settings.")
-  en:SetPoint("BOTTOMLEFT", 14, 12)
+  en:SetPoint("BOTTOMLEFT", x2 + 260, 11); en:SetWidth(140)      -- (at the left it lay over the slider)
   local df = T.Button(win, L["Defaults"], 90, 22)
   df:SetPoint("BOTTOMRIGHT", -14, 10)
   df.tip = L["Puts the effect, look and detection settings back (click twice)."]
@@ -373,16 +374,12 @@ local function build()
     G.ApplyCVars()
     refreshAll()
   end)
-  win:HookScript("OnHide", function()
-    win.outlineOn = false; showOutline(false)
-    -- opened from the options window: back to it, on the Highlights page
-    if win.fromOptions then win.fromOptions = false; if I.Menu and I.Menu.Open then I.Menu:Open() end end
-  end)
+  win:HookScript("OnHide", function() win.outlineOn = false; showOutline(false) end)
 end
 
-function G.ShowSettings(fromOptions)
-  if not win then build() end
-  win.fromOptions = fromOptions and true or false
+function G.Page(host)
+  if not win and host then T.InWindow(build, host) end
   refreshAll()
-  win:Show()
+  return win
 end
+function G.ShowSettings() I.Menu:Open("glow") end

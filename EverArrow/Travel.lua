@@ -566,7 +566,7 @@ end
 function TR:SetHearth(on)
   if not I.char then return end
   I.char.hearthOff = not on or nil
-  if on then I.char.noHearth = nil end
+  I.char.noHearth = nil                       -- (also "Never" picked while it was left out for 30 minutes: that one counted on)
   -- (one switch: Questicus' own goes along, or "on" here would still be off there)
   local QQ = rawget(_G, "Questicus")
   local pr = type(QQ) == "table" and rawget(QQ, "prefs")

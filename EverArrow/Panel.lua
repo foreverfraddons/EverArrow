@@ -537,6 +537,7 @@ function Box:Layout()
   self:SetShown(self.on)
 end
 local boxes = {}
+local kitting                     -- (the settings window is being drawn: its boxes keep their layout when only a colour changes)
 local FILL, EDGE = { "C", "T", "B", "TL", "TR", "BL", "BR" }, { "T", "B", "L", "R", "TL", "TR", "BL", "BR" }
 local function round(f, key, radius, layer, sub, edge)
   local b = setmetatable({ f = f, r = radius or 4, p = {}, n = -1, on = true, edge = edge }, Box)
@@ -545,6 +546,7 @@ local function round(f, key, radius, layer, sub, edge)
     t:SetTexture(#k == 2 and I.MEDIA .. "pn_corners" or "Interface\\Buttons\\WHITE8x8")
     b.p[k] = t
   end
+  b.kit = kitting
   boxes[#boxes + 1] = b
   b:Layout()
   if f.HookScript then f:HookScript("OnSizeChanged", function() b:Layout() end) end
@@ -568,9 +570,27 @@ local function dress()
     if o.words then letters(o) end
     shade(o)
   end
-  for _, b in ipairs(boxes) do b.n = -1; b:Layout() end
+  for _, b in ipairs(boxes) do if not b.kit then b.n = -1 end; b:Layout() end
   if bar then bar.sig = nil end
 end
+-- ------------------------------------------------------------------ the same look for the settings window (Window.lua)
+local kitUsed
+P.Kit = { round = function(...) kitting = true; local b = round(...); kitting = nil; return b end, word = word, wear = wear, LK = LK, shade = shade }
+function P.Kit.Use() kitUsed = true; dress() end
+-- (what an older window of EverArrow's puts into the settings window: the same colours under the names it knows)
+function T.FillWindow()
+  readLook()
+  local q = T.q
+  local function set(k, c, a) q[k] = { c[1], c[2], c[3], a } end
+  set("bg", LK.bg, 1); set("bg2", LK.bg2, 1); set("bgS", LK.bg, 1); set("bg2S", LK.bg2, 1); set("line", LK.track, 1)
+  set("accent", LK.accent); set("gold", LK.gold); set("text", LK.text); set("dim", LK.dim); set("good", LK.good)
+end
+function T.WindowFont(fs, size, flags)
+  if flags ~= "" then return end
+  fs.size, fs.bold = size + 1, nil
+  letters(fs)
+end
+T.FillWindow()
 local function barButton(f, label, w, h, main)
   local b = CreateFrame("Button", nil, f)
   b:SetSize(w, h)
@@ -839,16 +859,7 @@ end
 -- ------------------------------------------------------------------ 2. the dial
 local DW, DS, SEGS = WIDE.dial, FACE, 72
 local dial
-local function buildDial()
-  local f = CreateFrame("Frame", "EverArrowPanelDial", UIParent)
-  dial = f
-  f:SetSize(DW, DS); f:SetFrameStrata("MEDIUM"); f:SetClampedToScreen(true)
-  -- (only the dial itself is kept on the screen, not the wide empty room for the words beside it: at the edge that room pushed it away as it grew)
-  P.Clamp(f, "dial")
-  local b = CreateFrame("Button", nil, f)
-  f.face = b
-  b:SetSize(DS, DS); b:SetPoint("TOP")
-  handle(b, f, "dial")
+local function roundFace(b)
   b.rim = b:CreateTexture(nil, "BACKGROUND", nil, 0); b.rim:SetTexture(I.MEDIA .. "disc"); b.rim:SetAllPoints(); b.rim:SetVertexColor(0, 0, 0, 0.9)
   b.disc = b:CreateTexture(nil, "BACKGROUND", nil, 1); b.disc:SetTexture(I.MEDIA .. "disc"); b.disc:SetPoint("CENTER"); b.disc:SetSize(DS - 4, DS - 4)
   b.disc.key = "bg"; P.tinted[#P.tinted + 1] = b.disc
@@ -859,6 +870,18 @@ local function buildDial()
     t:SetRotation(-math.rad((k - 0.5) * 360 / SEGS))
     b.seg[k] = t
   end
+end
+local function buildDial()
+  local f = CreateFrame("Frame", "EverArrowPanelDial", UIParent)
+  dial = f
+  f:SetSize(DW, DS); f:SetFrameStrata("MEDIUM"); f:SetClampedToScreen(true)
+  -- (only the dial itself is kept on the screen, not the wide empty room for the words beside it: at the edge that room pushed it away as it grew)
+  P.Clamp(f, "dial")
+  local b = CreateFrame("Button", nil, f)
+  f.face = b
+  b:SetSize(DS, DS); b:SetPoint("TOP")
+  handle(b, f, "dial")
+  roundFace(b)
   f.ptr = pointer(b, 50); f.ptr.at("CENTER", b, "CENTER", 0, 11)
   f.big = text(b, 16, "text", "CENTER"); f.big:SetPoint("CENTER", b, "CENTER", 0, -28)
   f.title = text(f, 16, "title", "CENTER", true); f.title:SetWidth(DW); f.title:SetWordWrap(true); f.title:SetPoint("TOP", b, "BOTTOM", 0, -7)
@@ -948,7 +971,7 @@ end
 function P:Apply()
   P.Paint()
   shrink()
-  if bar then dress() end
+  if bar or kitUsed then dress() end
   local c = P.Cfg()
   for k, f in pairs(frames()) do
     f:SetScale(P.Scale(k))
@@ -1047,7 +1070,87 @@ function P.SetStyle(id)
     if I.HeadsUp then I.HeadsUp:Refresh() end
     if TK.ArrowShown then TK.ArrowShown() end
   end
+  if I.Settings and I.Settings.IsOpen() then I.Settings.Refresh() end
   return true
+end
+-- ------------------------------------------------------------------ the picture beside the settings: an example that changes as you do
+-- host: a frame of 200 x 330. Nothing here is the real bar or dial, so it can be shown while you're being led
+function P.Sample(host)
+  local s = {}
+  local green = KIND.green
+  -- the dial
+  local d = CreateFrame("Frame", nil, host); s.dial = d
+  d:SetSize(DS, DS)
+  roundFace(d)
+  d.ptr = pointer(d, 50); d.ptr.at("CENTER", d, "CENTER", 0, 11)
+  d.big = text(d, 16, "text", "CENTER"); d.big:SetPoint("CENTER", d, "CENTER", 0, -28); d.big:SetText("128 yd")
+  s.title = text(host, 14, "title", "CENTER"); s.title:SetWidth(190); s.title:SetWordWrap(true)
+  s.line = text(host, 12, "text", "CENTER"); s.line:SetWidth(190); s.line:SetWordWrap(true)
+  s.title:SetText("Your target"); s.line:SetText("1 of 3 done")
+  -- the bar, drawn small
+  local b = CreateFrame("Frame", nil, host); s.bar = b
+  b:SetSize(300, 90)
+  P.Kit.round(b, "bg", 6, "BACKGROUND", -8)
+  P.Kit.round(b, "line", 6, "BORDER", 7, true)
+  b.tile = CreateFrame("Frame", nil, b); b.tile:SetSize(60, 60)
+  P.Kit.round(b.tile, "bg2", 4)
+  b.tex = b.tile:CreateTexture(nil, "ARTWORK", nil, 2); b.tex:SetPoint("CENTER")
+  b.title = word(b, 19, "gold", true); b.title:SetText("Your target")
+  b.line = word(b, 14, "text"); b.line:SetText("1 of 3 done")
+  b.big = word(b, 22, "accent", true, "RIGHT"); b.big:SetText("128 yd")
+  b.trip = CreateFrame("Frame", nil, b); b.trip:SetSize(284, 6); b.trip:SetPoint("BOTTOM", 0, 8)
+  P.Kit.round(b.trip, "track", 3)
+  b.done = CreateFrame("Frame", nil, b.trip); b.done:SetSize(120, 6); b.done:SetPoint("LEFT")
+  P.Kit.round(b.done, nil, 3):SetVertexColor(green[1], green[2], green[3], 1)
+  -- the separate windows
+  local w = CreateFrame("Frame", nil, host); s.windows = w
+  w:SetAllPoints(host)
+  w.tex = w:CreateTexture(nil, "ARTWORK"); w.tex:SetVertexColor(green[1], green[2], green[3])
+  w.hud = CreateFrame("Frame", nil, w); w.hud:SetSize(180, 40)
+  w.hud.t = T.Text(w.hud, 13, T.c.gold, "OUTLINE"); w.hud.t:SetPoint("TOP"); w.hud.t:SetText("Your target")
+  w.hud.d = T.Text(w.hud, 12, T.c.text, "OUTLINE"); w.hud.d:SetPoint("TOP", w.hud.t, "BOTTOM", 0, -3); w.hud.d:SetText("128 yd")
+  w.card = CreateFrame("Frame", nil, w); w.card:SetSize(180, 74)
+  T.Panel(w.card)
+  w.card.t = T.Text(w.card, 12, T.c.gold); w.card.t:SetPoint("TOPLEFT", 12, -11); w.card.t:SetText("Your target")
+  w.card.l = T.Text(w.card, 11, T.c.text); w.card.l:SetPoint("TOPLEFT", 12, -30); w.card.l:SetText("1 of 3 done")
+  w.card.s = T.Text(w.card, 11, T.c.dim); w.card.s:SetPoint("TOPLEFT", 12, -48); w.card.s:SetText("2 / 3")
+  P.Paint()
+  function s.Refresh()
+    local style, v = P.Style(), P.Scale()
+    local d3, a = TK.Use3D(), I.db.arrow
+    d:SetShown(style == "dial"); b:SetShown(style == "bar"); w:SetShown(style == "classic")
+    s.title:SetShown(style == "dial"); s.line:SetShown(style == "dial")
+    if style == "dial" then
+      -- (its own size as far as there is room)
+      local k = math.min(v, 1.4)
+      d:SetScale(k); d:ClearAllPoints(); d:SetPoint("TOP", host, "TOP", 0, -(165 - DS * k / 2 - 22) / k)
+      showPointer(d.ptr, { arrow = true, st = { rel = 0.5, pitch = d3 and 0.35 or 0, d3 = d3, r = green[1], g = green[2], b = green[3] } })
+      local r, g, bl = col("track")
+      for n, t in ipairs(d.seg) do if n <= SEGS * 0.4 then t:SetVertexColor(green[1], green[2], green[3], 1) else t:SetVertexColor(r, g, bl, 1) end end
+      s.title:ClearAllPoints(); s.title:SetPoint("TOP", d, "BOTTOM", 0, -8)
+      s.line:ClearAllPoints(); s.line:SetPoint("TOP", s.title, "BOTTOM", 0, -4)
+    elseif style == "bar" then
+      local k = 0.44 + 0.2 * math.max(0, math.min(1, (v - 0.6) / 1.4))
+      b:SetScale(k); b:ClearAllPoints(); b:SetPoint("CENTER", host, "CENTER", 0, 0)
+      local right = P.Cfg().side == "right"
+      b.tile:ClearAllPoints(); b.tile:SetPoint(right and "TOPRIGHT" or "TOPLEFT", right and -8 or 8, -8)
+      if d3 then b.tex:SetSize(66, 66); TK.Point(b.tex, 0.5, 0.35, true)
+      else b.tex.eaArt = nil; b.tex:SetTexture(I.MEDIA .. "pn_arrow"); b.tex:SetTexCoord(0, 1, 0, 1); b.tex:SetSize(46, 46); b.tex:SetRotation(0.5) end
+      b.tex:SetVertexColor(green[1], green[2], green[3])
+      b.title:ClearAllPoints(); b.title:SetPoint("TOPLEFT", right and 12 or 78, -14)
+      b.line:ClearAllPoints(); b.line:SetPoint("TOPLEFT", right and 12 or 78, -40)
+      b.big:ClearAllPoints(); b.big:SetPoint("TOPRIGHT", right and -78 or -12, -14)
+    else
+      local z = 64 * math.max(0.5, math.min(1.6, a.scale or 1))
+      w.tex:SetShown(a.shown ~= false); w.tex:SetSize(d3 and z * 1.3 or z, d3 and z * 1.3 or z)
+      w.tex:ClearAllPoints(); w.tex:SetPoint("CENTER", host, "TOP", 0, -72)
+      TK.Point(w.tex, 0.5, d3 and 0.35 or 0, d3)
+      local hk, ck = math.min(1.1, I.HeadsUp.Cfg().scale or 1), math.min(1.05, I.db.guide.scale or 1)
+      w.hud:SetShown(I.HeadsUp.Cfg().shown ~= false); w.hud:SetScale(hk); w.hud:ClearAllPoints(); w.hud:SetPoint("TOP", host, "TOP", 0, -140 / hk)
+      w.card:SetShown(I.db.guide.shown ~= false); w.card:SetScale(ck); w.card:ClearAllPoints(); w.card:SetPoint("TOP", host, "TOP", 0, -205 / ck)
+    end
+  end
+  return s
 end
 I:Command("look", "how the way is shown: bar, dial or windows (the three separate ones)", function(rest)
   rest = trim(rest):lower()
@@ -1064,5 +1167,5 @@ end)
 -- (Questicus' look was changed: its colours, corners or font)
 I:On("PLAYER_LOGIN", function()
   local Q = rawget(_G, "Questicus")
-  if type(Q) == "table" and type(Q.On) == "function" then pcall(Q.On, Q, "QC_LOOK", function() if bar then pcall(P.Apply, P) end end) end
+  if type(Q) == "table" and type(Q.On) == "function" then pcall(Q.On, Q, "QC_LOOK", function() if bar or kitUsed then T.Apply(); pcall(P.Apply, P) end end) end
 end)

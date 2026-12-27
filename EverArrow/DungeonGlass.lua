@@ -312,6 +312,22 @@ function GL.Set(on)
   if opts then opts.Refresh() end
   GL.Sync()
 end
+-- (the settings window has them too)
+GL.Size, GL.Clear, GL.MIN, GL.MAX = size, clear, MINS, MAXS
+function GL.SetSize(v)
+  if V then cfg().x, cfg().y = V.x, V.y end
+  cfg().size = v; if V then place(); GL.Draw() end
+end
+function GL.SetClear(v) cfg().clear = v; GL.Draw() end
+function GL.SetNames(v) if v then cfg().names = nil else cfg().names = false end; GL.Draw() end
+function GL.SetFights(v) cfg().fights = v or nil; GL.Sync() end
+function GL.Reset()
+  local g = cfg()
+  g.size, g.clear, g.x, g.y, g.names, g.fights = nil, nil, nil, nil, nil, nil
+  if V then place() end
+  if opts then opts.Refresh() end
+  GL.Sync()
+end
 function GL.Toggle()
   if not DG.State() and not GL.On() then I:Print("The see-through map shows inside dungeons.") end
   GL.Set(not GL.On())
@@ -377,12 +393,9 @@ local function buildOptions()
   f.note = T.Text(f, 11, T.c.dim); f.note:SetPoint("TOPLEFT", 16, -36); f.note:SetWidth(258)
   f.show = T.Check(f, "Show it in dungeons", GL.On, function(v) GL.Set(v) end)
   f.show:SetPoint("TOPLEFT", 16, -66)
-  f.size = T.Slider(f, "Size", MINS, MAXS, 5, size, function(v)
-    if V then cfg().x, cfg().y = V.x, V.y end
-    cfg().size = v; if V then place(); GL.Draw() end
-  end, "%d%%", "How big it is - or drag its corner.")
+  f.size = T.Slider(f, "Size", MINS, MAXS, 5, size, GL.SetSize, "%d%%", "How big it is - or drag its corner.")
   f.size:SetPoint("TOPLEFT", 16, -96)
-  f.clear = T.Slider(f, "Transparency", 0, 90, 5, clear, function(v) cfg().clear = v; GL.Draw() end, "%d%%", "How much of the game shows through it.")
+  f.clear = T.Slider(f, "Transparency", 0, 90, 5, clear, GL.SetClear, "%d%%", "How much of the game shows through it.")
   f.clear:SetPoint("TOPLEFT", 16, -138)
   local kl = T.Text(f, 12, T.c.text); kl:SetPoint("TOPLEFT", 16, -189); kl:SetText("Its key")
   f.key = T.Button(f, "Not set", 120, 22); f.key:SetPoint("TOPLEFT", 88, -184)
@@ -396,18 +409,13 @@ local function buildOptions()
   f.key.tip = "Click, then press the key that shows or hides the see-through map"
   f.key:SetScript("OnClick", function(b) catchKey(b, keyText) end)
   f.unkey:SetScript("OnClick", function() if GL.ClearKey() then keyText() else keyText("Not in a fight - try again after it.") end end)
-  f.names = T.Check(f, "Boss names", function() return cfg().names ~= false end, function(v) if v then cfg().names = nil else cfg().names = false end; GL.Draw() end)
+  f.names = T.Check(f, "Boss names", function() return cfg().names ~= false end, GL.SetNames)
   f.names:SetPoint("TOPLEFT", 16, -242)
-  f.fights = T.Check(f, "Hide it during fights", function() return cfg().fights == true end, function(v) cfg().fights = v or nil; GL.Sync() end)
+  f.fights = T.Check(f, "Hide it during fights", function() return cfg().fights == true end, GL.SetFights)
   f.fights:SetPoint("TOPLEFT", 16, -266)
   local reset = T.Button(f, "Reset", 76, 22); reset:SetPoint("BOTTOMLEFT", 14, 12)
   reset.tip = "Its size, place and look as at first (its key stays)"
-  reset:SetScript("OnClick", function()
-    local g = cfg()
-    g.size, g.clear, g.x, g.y, g.names, g.fights = nil, nil, nil, nil, nil, nil
-    if V then place() end
-    f.Refresh(); GL.Sync()
-  end)
+  reset:SetScript("OnClick", GL.Reset)
   local done = T.Button(f, "Done", 76, 22); done:SetPoint("BOTTOMRIGHT", -14, 12)
   done:SetScript("OnClick", function() f:Hide() end)
   f.reset, f.done = reset, done

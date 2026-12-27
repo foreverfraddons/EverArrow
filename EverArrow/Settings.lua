@@ -1,8 +1,7 @@
--- EverArrow settings.
---   * How it LOOKS is set in the layout mode (Layout.lua): click the arrow's box or the step card's box
---     and that thing's look settings open beside it - M:ElementOptions(key, box) - and change the real
---     thing under the box while you watch.
---   * The small settings window (/everarrow) only holds how EverArrow leads, and the way into the layout.
+-- EverArrow: the look settings beside each thing in the layout mode.
+--   * The settings window (/everarrow) is Window.lua's.
+--   * Here: the small boxes of the layout mode (Layout.lua). Click the arrow's box or the step card's box and that thing's look settings open beside
+--     it - M:ElementOptions(key, box) - and change the real thing under the box while you watch.
 -- I.Menu keeps the names the layout mode and the Command Center host expect.
 local I = EverArrow
 local T, D = I.T, I.Data
@@ -27,7 +26,6 @@ function M:ApplyLook()
   if TK.RefreshMap then pcall(TK.RefreshMap, TK) end
 end
 
-local settings
 local function labelOf(list, cur)
   for _, e in ipairs(list) do if e.id == cur then return e.label end end
   return list[#list].label
@@ -388,33 +386,7 @@ local function buildPanelOpts()
   panelForm = f
   return f
 end
--- everything that came with the audit of 2026-12-26
-local function buildMore()
-  local f = window("EverArrowMoreOptions", "Waypoints, warnings, flights, maps", 320)
-  local form = newForm(f, 320)
-  local function wide(label, fn)
-    local b = T.Button(f, label, f:GetWidth() - 28, 24, true)
-    b:SetPoint("TOPLEFT", 14, form.y)
-    b:SetScript("OnClick", fn)
-    form.y = form.y - 30
-  end
-  form.head("On the way")
-  wide("My waypoints", function() f:Hide(); I.Points.Toggle() end)
-  wide("Portals of your party's mage", function() f:Hide(); I.Portals.Toggle() end)
-  form.dropdown("Warn before dangerous places", ONOFF, function() return I.db.danger ~= false end, function(id) I.db.danger = id end)
-  form.dropdown("Boat and zeppelin alarm", ONOFF, function() return I.db.shipAlarm ~= false end, function(id) I.db.shipAlarm = id end)
-  form.dropdown("At the flight master", { { id = "button", label = "Button: Fly there" }, { id = "auto", label = "Fly by itself" }, { id = "off", label = "Nothing" } },
-    function() return I.Fly.Mode() end, function(id) I.db.fly = id end)
-  form.dropdown("Follow other guides", ONOFF, function() return I.db.guides ~= false end, function(id) I.db.guides = id end)
-  form.note("Guidelime, OpenXP, Dugi and Zygor: the step their own arrow shows. RestedXP and Questie work as before.", 3)
-  form.head("What is shown")
-  mapRows(form)
-  form.dropdown("Hide it in a fight (bar, dial)", ONOFF, function() return I.Panel.Cfg().fight == true end, function(id) I.Panel.Cfg().fight = id or nil end)
-  form.note("Keys for skipping a step, another way and stopping: the game's Options, Keybindings, AddOns. A controller's buttons can be set there too.", 3)
-  f:SetHeight(-form.y + 6)
-  return f
-end
-local BUILD = { more = buildMore, panel = buildPanelOpts, arrow = buildArrowOpts, guide = buildCardOpts, headsup = buildHudOpts, popup = buildPopupOpts }
+local BUILD = { panel = buildPanelOpts, arrow = buildArrowOpts, guide = buildCardOpts, headsup = buildHudOpts, popup = buildPopupOpts }
 function M:ElementOpen() return elemOpen end
 function M:CloseElementOptions()
   for _, w in pairs(elemWin) do w:Hide() end
@@ -455,93 +427,7 @@ function M:ElementOptions(key, anchor)
   f:Show()
 end
 
--- ------------------------------------------------------------------ the small settings window
-local function buildSettings()
-  local f = window("EverArrowSettings", "EverArrow settings", 300)
-  settings = f
-  f:SetScript("OnHide", function() if dropList then dropList:Hide() end end)
-  if UISpecialFrames then table.insert(UISpecialFrames, "EverArrowSettings") end
-  local form = newForm(f, 300)
-  form.head("Leading")
-  form.dropdown("Follow map pins and quests", ONOFF, function() return I.db.follow ~= false end,
-    function(id) I.db.follow = id; if I.Providers then I.Providers:ReadGame() end end)
-  form.dropdown("Do TomTom's job", ONOFF, function() return I.db.tomtom ~= false end,
-    function(id) I.db.tomtom = id; if id and I.Providers then I.Providers:StandIn() else I:Print("Off after the next /reload.") end end)
-  form.dropdown("How", { { id = "smart", label = "Smart" }, { id = "guide", label = "Always steps" }, { id = "waypoint", label = "Arrow only" } },
-    function() return I.db.mode or "smart" end, function(id) I.db.mode = id end)
-  form.dropdown("Stick to the roads", {
-    { id = "always", label = "Always" }, { id = "ask", label = "Ask on long walks" }, { id = "never", label = "Never" },
-  }, function() return I.db.roads or "ask" end, function(id) I.db.roads = id; if I.Nav and I.Nav.RoadsChanged then I.Nav.RoadsChanged() end end)
-  -- (user 2026-12-25: "Add option to turn off hearthstone in routing")
-  form.dropdown("Use my hearthstone", { { id = true, label = "On" }, { id = "now", label = "Not for 30 min" }, { id = false, label = "Off" } },
-    function() local o = I.Travel:HearthOff(); if o == "now" then return o end return o == nil end,
-    function(id) if id == "now" then I.Travel:HearthNotNow() else I.Travel:SetHearth(id) end end)
-  styleRow(form)
-  local how = T.Button(f, "Its size and look", f:GetWidth() - 28, 24, true)
-  how:SetPoint("TOPLEFT", 14, form.y)
-  how:SetScript("OnClick", function() f:Hide(); M:ElementOptions("panel") end)
-  form.y = form.y - 32
-  -- (only for the three separate windows: the bar and the dial have it all in one)
-  local sep = T.Button(f, "Separate windows: heads up, step card", f:GetWidth() - 28, 24, true)
-  sep:SetPoint("TOPLEFT", 14, form.y)
-  sep:SetScript("OnClick", function() f:Hide(); M:ElementOptions("headsup") end)
-  form.y = form.y - 32
-  local more = T.Button(f, "Waypoints, warnings, flights, maps", f:GetWidth() - 28, 24, true)
-  more:SetPoint("TOPLEFT", 14, form.y)
-  more:SetScript("OnClick", function() f:Hide(); M:ElementOptions("more") end)
-  form.y = form.y - 32
-  form.dropdown("Stairs on the maps", ONOFF, function() return I.db.stairs ~= false end,
-    function(id) I.db.stairs = id; if I.FloorPins then I.FloorPins:Refresh() end end)
-  form.dropdown("Offer to time respawns", ONOFF, function() return I.db.calib ~= false end, function(id) I.db.calib = id end)
-  form.dropdown("Share with ForeverDB", ONOFF, function() return I.db.share ~= false end,
-    function(id) I.db.share = id; if I.Share then I.Share:Hand() end end)
-  -- what you stopped by hand (the arrow's Shift + right-click, the step card's x): lead to it again
-  form.y = form.y - 4
-  local again = T.Button(f, "Lead again", 130, 24, true)
-  again:SetPoint("TOPLEFT", 14, form.y)
-  again:SetScript("OnClick", function()
-    if I:Resume() > 0 then I:Print("Leading again.") else I:Print("Nothing was stopped.") end
-  end)
-  local stop = T.Button(f, "Stop leading", 130, 24, true)
-  stop:SetPoint("LEFT", again, "RIGHT", 12, 0)
-  stop:SetScript("OnClick", function() if I.StopLeading then I:StopLeading() end end)
-  form.y = form.y - 32
-  -- (taken over from Questicus - request R-4: its Options > Highlights page)
-  form.head("Highlights")
-  form.dropdown("Highlights on", ONOFF, function() return I.Glow.cfg().on end, function(id) I.Glow.SetOn(id) end)
-  local hl = T.Button(f, "Highlight settings", f:GetWidth() - 28, 24, true)
-  hl:SetPoint("TOPLEFT", 14, form.y)
-  hl.tip = "Effects, colours, what lights up and when (also /everarrow glow)."
-  hl:SetScript("OnClick", function() f:Hide(); I.Glow.ShowSettings(true) end)
-  form.y = form.y - 32
-  form.head("Dungeon map")
-  form.dropdown("Dungeon map over the minimap", ONOFF, function() return I.DungeonMap.MiniOn() end, function(id) I.DungeonMap.SetMini(id) end)
-  form.dropdown("See-through map in dungeons", ONOFF, function() return I.DungeonGlass.On() end, function(id) I.DungeonGlass.Set(id) end)
-  local gl = T.Button(f, "Size, transparency, its key", f:GetWidth() - 28, 24, true)
-  gl:SetPoint("TOPLEFT", 14, form.y)
-  gl:SetScript("OnClick", function() f:Hide(); I.DungeonGlass.Options(true) end)
-  form.y = form.y - 32
-  form.head("Look")
-  form.note("Move and size everything in the layout: click a box there and its settings open beside it.", 2)
-  local edit = T.Button(f, "Edit layout and look", f:GetWidth() - 28, 26, true)
-  edit:SetPoint("TOPLEFT", 14, form.y)
-  edit:SetScript("OnClick", function() f:Hide(); if I.Layout then I.Layout:Enter() end end)
-  form.y = form.y - 34
-  f:SetHeight(-form.y + 6)
-  f:Hide()
-end
-function M:ToggleSettings()
-  if settings and settings:IsShown() then settings:Hide() return end
-  if not settings then buildSettings(); settings:SetPoint("CENTER") end
-  for _, u in ipairs(settings.updaters) do u() end
-  settings:Show()
-end
-function M:IsOpen() return settings and settings:IsShown() or false end
-function M:Open() if not M:IsOpen() then M:ToggleSettings() end end
-function M:Close() if settings then settings:Hide() end end
-function M:Toggle() M:ToggleSettings() end
 I:On("IN_READY", function() M:ApplyLook() end)
-I:Command("settings", "open the settings", function() M:ToggleSettings() end)
 I:Command("reset", "put the arrow and the step card back where they started", function()
   if I.Layout and I.Layout.Reset then I.Layout:Reset() end
   I:Print("Arrow and step card are back where they started.")
