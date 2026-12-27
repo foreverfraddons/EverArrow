@@ -163,7 +163,7 @@ local function planFully(t, c, name, mode, quick)
     local multi = route and #route.steps > 1
     -- (some steps done meanwhile: the trip goes on, it plans again by itself where it must)
     local going = I.Guide and I.Guide.Step and I.Guide.Step() or 1
-    if (mode == "guide") == (multi and true or false) and (mode ~= "guide" or sameSteps(route, quick)) or going > 1 or not route or I.OnTaxi() and mode == "guide" then
+    if (mode == "guide") == (multi or t.mode == "guide" or not t.mode and I.db.mode == "guide" or false) and (mode ~= "guide" or sameSteps(route, quick)) or going > 1 or not route or I.OnTaxi() and mode == "guide" then
       if c.hold and I.GoSay then c.hold = nil; I:GoSay(c, mode) end
     else lead(t, route) end
   end, { first = true, gone = gone })
@@ -195,8 +195,10 @@ function lead(t, full)
     end
   end
   local later, quick
-  if mode == "smart" then
-    mode = "waypoint"
+  -- (steps always, the setting: planned the same way, the long looking-up in the background - it was all on one frame)
+  local steps = mode == "guide"
+  if mode == "smart" or steps then
+    if not steps then mode = "waypoint" end
     local here = D:PlayerPos()
     if here and TR and TR.Route then
       local bg = not full and I.Nav and I.Nav.bgFrame and not I.InCombat()
@@ -206,7 +208,7 @@ function lead(t, full)
       if ok and route and bg and TR.Guessed() then
         later, quick = true, route
         -- (so near that you'd most likely walk: straight at it till the walk is known, not off to a hearthstone for a second)
-        if mode == "guide" and here.i == c.pt.i and D.Dist(here, c.pt) < 800 and not I.OnTaxi() then mode = "waypoint" end
+        if not steps and mode == "guide" and here.i == c.pt.i and D.Dist(here, c.pt) < 800 and not I.OnTaxi() then mode = "waypoint" end
       end
       if ok and mode == "guide" then c.route = route end
     end

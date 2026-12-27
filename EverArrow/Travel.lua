@@ -799,6 +799,27 @@ local function graph(here, to, opts)
     return m or nil
   end
   local meshT = {}
+  -- (to and from a flight master, a zeppelin's dock too, when the Undercity lies between: its lifts and stairs, not the long way the tables
+  -- have through the sewers. User 2026-12-27, "Ignoring flight path for some reason": from the ruins' gate to the bat handler below was taken as
+  -- 1,640 yd for 285, so he was sent on foot to the Sepulcher, 2,300 yd)
+  local function heightOf(p)
+    if p.z or p.fz or p == here then return end
+    local Mh = I.Mesh
+    return p.npc and Mh.TargetSpawnZ and Mh.TargetSpawnZ(p, "c" .. p.npc) or Mh.SpawnZ and Mh.SpawnZ(p.i, p.x, p.y) or nil
+  end
+  local function cityWalk(a, b, t)
+    local Mh = I.Mesh
+    if not (Mh and Mh.UnderArea and a.i == b.i) then return t end
+    local under = Mh.UnderArea(a.i, a.x, a.y) or Mh.UnderArea(b.i, b.x, b.y)
+    local s = D.Dist(a, b)
+    -- (elsewhere only where the tables say more than twice the straight line, near by: Chillwind Camp, 803 yd taken as 1,834)
+    if s > (under and 1600 or 800) or not under and t * speed < s * 2.3 + 60 then return t end
+    local za, zb = heightOf(a), heightOf(b)
+    local m = meshWalk(za and { i = a.i, x = a.x, y = a.y, z = za } or a, zb and { i = b.i, x = b.x, y = b.y, z = zb } or b)
+    if m then return m * 1.05 / speed end
+    -- (not to be looked up now - a fight, a quick answer: straight, and a lift's way more; never the sewers)
+    return under and math.min(t, (s * 1.3 + 130) / speed) or t
+  end
   -- edges out of vertex u: list of { v, t, how }
   local function edges(u)
     local out = {}
@@ -814,6 +835,8 @@ local function graph(here, to, opts)
               meshT[u] = m and (m * 1.05 / speed) or false
             end
             if meshT[u] then t = meshT[u] end
+          elseif b.kind == "node" and (a.kind == "start" or a.kind == "land") or b.kind == "dock" and a.kind == "start" or b.kind == "goal" and a.kind == "node" then
+            t = cityWalk(a.pt, b.pt, t)
           end
           if b.kind == "node" then t = t + BOARD end
           out[#out + 1] = { v, t, "walk" }
