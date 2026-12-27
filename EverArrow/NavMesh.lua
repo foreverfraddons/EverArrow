@@ -965,6 +965,31 @@ function M.UnderArea(inst, x, y)
     if a.i == inst and x >= a.x0 and x <= a.x1 and y >= a.y0 and y <= a.y1 then return map end
   end
 end
+-- a spot over the city that has a floor up on the ground and none down below anywhere round it: it can only be up there, whatever map
+-- its pin is on. (user 2026-12-26, "its doing the sewer thing again": the Ruins of Lordaeron's door is on the Undercity's map, was taken
+-- to be down below, and with both ends "below" no lift was looked at: 1,340 yd through the sewers for 432 by the lift)
+local onlyUp, onlyUpN = {}, 0
+function M.OnlyUp(inst, x, y)
+  if not (inst and x and y and M.UnderArea(inst, x, y)) then return false end
+  local key = floor(x) * 100003 + floor(y)
+  local r = onlyUp[key]
+  if r == nil then
+    if not M.NearZ(inst, x, y, 980, 12, 1000, 1) then return false end        -- (no map there, or not loaded: nothing said)
+    r = not M.NearZ(inst, x, y, -1020, 20, 1000, 1)
+    -- (a piece's border close by: the floors of the next one count too)
+    if r then
+      local tx, ty = tileOf(inst, x, y)
+      for _, o in ipairs({ { 20, 0 }, { -20, 0 }, { 0, 20 }, { 0, -20 } }) do
+        local nx, ny = tileOf(inst, x + o[1], y + o[2])
+        if nx and (nx ~= tx or ny ~= ty) and M.NearZ(inst, x + o[1], y + o[2], -1020, 20, 1000, 1) then r = false; break end
+      end
+    end
+    if M.noSync then return r end                      -- (a next piece may not be there yet: asked again later)
+    if onlyUpN > 300 then onlyUp, onlyUpN = {}, 0 end
+    onlyUp[key], onlyUpN = r, onlyUpN + 1
+  end
+  return r
+end
 
 -- polygons within r yd of a spot whose height is within dz of z, nearest first (the floor round a lift's shaft:
 -- the lift itself moves, so the mesh has a hole where it stands)

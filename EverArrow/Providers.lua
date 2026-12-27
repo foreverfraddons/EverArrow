@@ -51,9 +51,12 @@ end
 
 -- ------------------------------------------------------------------ points
 -- a world point from what a caller gives: { pt } | { i, wx, wy } | { map, x, y } (0-1, or 0-100)
-local function hintOf(map)
+-- (a map under the ground says "down below" - unless there is no floor down there at that spot: a door up in the ruins)
+local function hintOf(map, p)
   local M = I.Mesh
-  return map and M and M.FloorHint and M.FloorHint(map) or nil
+  local z = map and M and M.FloorHint and M.FloorHint(map) or nil
+  if z and p and M.OnlyUp(p.i, p.x, p.y) then return nil end
+  return z
 end
 local pointOf0
 local function pointOf(t)
@@ -82,7 +85,9 @@ function pointOf0(t)
       local fz, wrongF = I.Heights.Right(t.key, p.i, p.x, p.y, p.fz)
       if wrongF then p.fz = fz end
     end
-    if p.fz == nil then p.fz = tonumber(p.z or t.z) or hintOf(p.m) end
+    -- (written there before the map's piece was loaded: only the guess, taken back)
+    if p.fz and p.z == nil and t.z == nil and I.Mesh and I.Mesh.FloorHint and p.fz == I.Mesh.FloorHint(p.m) and not hintOf(p.m, p) then p.fz = nil end
+    if p.fz == nil then p.fz = tonumber(p.z or t.z) or hintOf(p.m, p) end
     return p
   end
   local function heard(pt) return I.Heights and t.key and I.Heights.At(t.key, pt) or nil end
@@ -101,7 +106,7 @@ function pointOf0(t)
   if not inst then return nil end
   local p = { i = inst, x = wx, y = wy, m = map, mx = x, my = y }
   p.z = heard(p)
-  p.fz = p.z or hintOf(map)
+  p.fz = p.z or hintOf(map, p)
   return p
 end
 P.PointOf = pointOf

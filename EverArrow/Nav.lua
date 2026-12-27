@@ -581,6 +581,8 @@ local function meshPath(from, to, roads)
     if sz and (to.fz or (az and under(to))) then bz = sz
     elseif to.fz then bz, bLoose = to.fz, true
     elseif az and under(to) then bz, bLoose = az, true end
+    -- (only a guess: with no floor down there at that spot it is up on the ground, and a lift goes there)
+    if bLoose and bz < -20 and Mh.OnlyUp and Mh.OnlyUp(inst, to.x, to.y) then bz, bLoose = nil, false end
   end
   local LOW = -20                -- (below this: the level under the ground)
   -- (your level not known over the city - neither down below nor surely up top: taken to be the target's, any floor of it;
