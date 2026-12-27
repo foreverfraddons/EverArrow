@@ -247,7 +247,7 @@ local function buildArrowOpts()
   f.styles = shapes(TK.ARROWS, false, "style")
   form.slider("Size", 0.6, 2.5, 0.05, function() return I.db.arrow.scale or 1 end, function(v) I.db.arrow.scale = v end, pct)
   form.dropdown("Show the arrow", ONOFF, function() return I.db.arrow.shown ~= false end, function(id) I.db.arrow.shown = id end)
-  form.dropdown("Lock it in place", ONOFF, function() return I.db.arrow.locked == true end, function(id) I.db.arrow.locked = id end)
+  form.dropdown("Lock it in place", ONOFF, function() return I.Panel.Locked() end, function(id) I.Panel.SetLocked(nil, id) end)
   form.y = form.y - 4
   form.head("With it")
   mapRows(form)
@@ -310,7 +310,7 @@ local function hudForm(form, redo)
   end
   form.head("Size")
   form.slider("Size", 0.6, 2, 0.05, function() return h().scale or 1 end, function(v) h().scale = v; redo() end, pct)
-  form.dropdown("Lock it in place", ONOFF, function() return h().locked == true end, function(id) h().locked = id end)
+  form.dropdown("Lock it in place", ONOFF, function() return I.Panel.Locked("headsup") end, function(id) I.Panel.SetLocked("headsup", id) end)
 end
 M.HudForm = hudForm
 local function hudReset(form)
@@ -367,7 +367,7 @@ local function buildPanelOpts()
   styleRow(form)
   form.note("One bar, a dial, or the three separate windows from before. Around your feet is a try-out.", 2)
   form.slider("Size (bar, dial)", 0.6, 2, 0.05, function() return I.Panel.Scale() end, function(v) c().scale[c().style] = v end, pct)
-  form.dropdown("Lock it in place", ONOFF, function() return c().locked == true end, function(id) c().locked = id end)
+  form.dropdown("Lock it in place", ONOFF, function() return I.Panel.Locked() end, function(id) I.Panel.SetLocked(nil, id) end)
   form.dropdown("Arrow on the bar", { { id = "left", label = "Left" }, { id = "right", label = "Right" } }, function() return c().side == "right" and "right" or "left" end,
     function(id) c().side = id end)
   form.dropdown("3D arrow (bar, dial)", ONOFF, function() return I.db.arrow.use3d ~= false end, function(id) I.db.arrow.use3d = id end)

@@ -39,6 +39,11 @@ function P.Scale(style)
 end
 function P.Style() return I.db and P.Cfg().style or "classic" end
 function P.On() return I.db ~= nil and P.Style() ~= "classic" end
+-- "Lock it in place" (ticket T-0046): whichever page it's set on, it locks what is on the screen - the bar or the dial; with the separate
+-- windows the arrow and the step card, and the heads up has its own (what = "headsup")
+local function lockOf(what) return P.On() and P.Cfg() or what == "headsup" and I.HeadsUp.Cfg() or I.db.arrow end
+function P.Locked(what) return lockOf(what).locked == true end
+function P.SetLocked(what, on) lockOf(what).locked = on == true end
 
 -- ------------------------------------------------------------------ colours: the design's own, or the theme picked in the settings
 local DESIGN = { bg = { 0.075, 0.071, 0.063, 0.92 }, tile = { 0.165, 0.149, 0.122, 1 }, line = { 0, 0, 0, 1 }, title = { 1, 0.925, 0.47 },
@@ -388,7 +393,8 @@ local function tooltip(s)
     for _, q in ipairs(info.quests or {}) do GameTooltip:AddLine(q, 1, 0.82, 0) end
     for _, l in ipairs(info.objectives or {}) do GameTooltip:AddLine("  " .. trim(l), 0.85, 0.85, 0.85, true) end
   end
-  GameTooltip:AddLine(I.Tr("Drag to move. Right-click: settings. Shift + right-click: stop leading."), 0.7, 0.7, 0.7, true)
+  GameTooltip:AddLine(I.Tr(P.Locked() and "Locked in place. Right-click: settings. Shift + right-click: stop leading."
+    or "Drag to move. Right-click: settings. Shift + right-click: stop leading."), 0.7, 0.7, 0.7, true)
   GameTooltip:Show()
 end
 local function handle(b, root, style)
@@ -397,7 +403,7 @@ local function handle(b, root, style)
   if style ~= "feet" then
     root:SetMovable(true)
     b:RegisterForDrag("LeftButton")
-    b:SetScript("OnDragStart", function() if not P.Cfg().locked then root.moving = true; root:StartMoving() end end)
+    b:SetScript("OnDragStart", function() if not P.Locked() then root.moving = true; root:StartMoving() end end)
     b:SetScript("OnDragStop", function() if root.moving then root.moving = nil; saveSpot(root, style) end end)
   end
   b:SetScript("OnClick", function()

@@ -660,7 +660,7 @@ local function calBuild()
   f:SetScript("OnDragStop", function(s)
     s:StopMovingOrSizing()
     local left, top = s:GetLeft(), s:GetTop()
-    if left and top then O.PopupCfg().at = { "TOPLEFT", left, top - (UIParent:GetHeight() or 900) } end
+    if left and top then O.PopupCfg().at = { "TOPLEFT", left, top - (UIParent:GetHeight() or 900) / (O.PopupCfg().scale or 1) } end
   end)
   T.Panel(f, true)
   f.head = T.Text(f, 12, T.c.gold)

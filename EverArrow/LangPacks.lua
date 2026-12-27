@@ -240,6 +240,7 @@ if loc == "deDE" then P = {
   ["The list is full (%d waypoints)."] = "Die Liste ist voll (%d Wegpunkte).",
   ["%s 45.2 61.0 Some place - lead there. A zone's name or #map number may come first."] = "%s 45.2 61.0 Ein Ort - dorthin führen. Davor darf der Name einer Zone oder #Kartennummer stehen.",
   ["%s list, next, paste, clear - your waypoints."] = "%s list, next, paste, clear - deine Wegpunkte.",
+  ["Locked in place. Right-click: settings. Shift + right-click: stop leading."] = "Fest verankert. Rechtsklick: Einstellungen. Umschalt + Rechtsklick: nicht mehr führen.",
 }
 elseif loc == "esES" then P = {
   ["Go to %s"] = "Ve a %s",
@@ -478,6 +479,7 @@ elseif loc == "esES" then P = {
   ["The list is full (%d waypoints)."] = "La lista está llena (%d puntos).",
   ["%s 45.2 61.0 Some place - lead there. A zone's name or #map number may come first."] = "%s 45.2 61.0 Un lugar - guiar allí. Antes puede ir el nombre de una zona o #número de mapa.",
   ["%s list, next, paste, clear - your waypoints."] = "%s list, next, paste, clear - tus puntos.",
+  ["Locked in place. Right-click: settings. Shift + right-click: stop leading."] = "Bloqueado. Clic derecho: ajustes. Mayús + clic derecho: dejar de guiar.",
 }
 elseif loc == "esMX" then P = {
   ["Go to %s"] = "Ve a %s",
@@ -716,6 +718,7 @@ elseif loc == "esMX" then P = {
   ["The list is full (%d waypoints)."] = "La lista está llena (%d puntos).",
   ["%s 45.2 61.0 Some place - lead there. A zone's name or #map number may come first."] = "%s 45.2 61.0 Un lugar - guiar allí. Antes puede ir el nombre de una zona o #número de mapa.",
   ["%s list, next, paste, clear - your waypoints."] = "%s list, next, paste, clear - tus puntos.",
+  ["Locked in place. Right-click: settings. Shift + right-click: stop leading."] = "Bloqueado. Clic derecho: ajustes. Mayús + clic derecho: dejar de guiar.",
 }
 elseif loc == "frFR" then P = {
   ["Go to %s"] = "Va vers %s",
@@ -954,6 +957,7 @@ elseif loc == "frFR" then P = {
   ["The list is full (%d waypoints)."] = "La liste est pleine (%d points).",
   ["%s 45.2 61.0 Some place - lead there. A zone's name or #map number may come first."] = "%s 45.2 61.0 Un lieu - y guider. Un nom de zone ou #numéro de carte peut précéder.",
   ["%s list, next, paste, clear - your waypoints."] = "%s list, next, paste, clear - tes points.",
+  ["Locked in place. Right-click: settings. Shift + right-click: stop leading."] = "Verrouillé. Clic droit : réglages. Maj + clic droit : ne plus guider.",
 }
 elseif loc == "itIT" then P = {
   ["Go to %s"] = "Vai a %s",
@@ -1192,6 +1196,7 @@ elseif loc == "itIT" then P = {
   ["The list is full (%d waypoints)."] = "L'elenco è pieno (%d punti).",
   ["%s 45.2 61.0 Some place - lead there. A zone's name or #map number may come first."] = "%s 45.2 61.0 Un luogo - guida lì. Prima può stare il nome di una zona o #numero di mappa.",
   ["%s list, next, paste, clear - your waypoints."] = "%s list, next, paste, clear - i tuoi punti.",
+  ["Locked in place. Right-click: settings. Shift + right-click: stop leading."] = "Bloccato. Clic destro: impostazioni. Maiusc + clic destro: non guidare più.",
 }
 elseif loc == "koKR" then P = {
   ["Go to %s"] = "%s(으)로 가세요",
@@ -1430,6 +1435,7 @@ elseif loc == "koKR" then P = {
   ["The list is full (%d waypoints)."] = "목록이 가득 찼습니다 (%d개).",
   ["%s 45.2 61.0 Some place - lead there. A zone's name or #map number may come first."] = "%s 45.2 61.0 장소 - 그곳으로 안내. 앞에 지역 이름이나 #지도 번호 가능.",
   ["%s list, next, paste, clear - your waypoints."] = "%s list, next, paste, clear - 내 목적지.",
+  ["Locked in place. Right-click: settings. Shift + right-click: stop leading."] = "고정됨. 오른쪽 클릭: 설정. Shift + 오른쪽 클릭: 안내 중지.",
 }
 elseif loc == "ptBR" then P = {
   ["Go to %s"] = "Vá até %s",
@@ -1668,6 +1674,7 @@ elseif loc == "ptBR" then P = {
   ["The list is full (%d waypoints)."] = "A lista está cheia (%d pontos).",
   ["%s 45.2 61.0 Some place - lead there. A zone's name or #map number may come first."] = "%s 45.2 61.0 Um lugar - guiar até lá. Antes pode vir o nome de uma zona ou #número do mapa.",
   ["%s list, next, paste, clear - your waypoints."] = "%s list, next, paste, clear - seus pontos.",
+  ["Locked in place. Right-click: settings. Shift + right-click: stop leading."] = "Travado. Clique direito: opções. Shift + clique direito: parar de guiar.",
 }
 elseif loc == "ruRU" then P = {
   ["Go to %s"] = "Идите: %s",
@@ -1906,6 +1913,7 @@ elseif loc == "ruRU" then P = {
   ["The list is full (%d waypoints)."] = "Список заполнен (точек: %d).",
   ["%s 45.2 61.0 Some place - lead there. A zone's name or #map number may come first."] = "%s 45.2 61.0 Место - вести туда. Перед числами можно назвать зону или #номер карты.",
   ["%s list, next, paste, clear - your waypoints."] = "%s list, next, paste, clear - ваши точки.",
+  ["Locked in place. Right-click: settings. Shift + right-click: stop leading."] = "Закреплено. Правый клик: настройки. Shift + правый клик: не вести.",
 }
 elseif loc == "zhCN" then P = {
   ["Go to %s"] = "前往%s",
@@ -2144,6 +2152,7 @@ elseif loc == "zhCN" then P = {
   ["The list is full (%d waypoints)."] = "列表已满（%d个路径点）。",
   ["%s 45.2 61.0 Some place - lead there. A zone's name or #map number may come first."] = "%s 45.2 61.0 某地 - 引导到那里。前面可加区域名或#地图编号。",
   ["%s list, next, paste, clear - your waypoints."] = "%s list, next, paste, clear - 你的路径点。",
+  ["Locked in place. Right-click: settings. Shift + right-click: stop leading."] = "已锁定。右键：设置。Shift+右键：停止引导。",
 }
 elseif loc == "zhTW" then P = {
   ["Go to %s"] = "前往%s",
@@ -2382,6 +2391,7 @@ elseif loc == "zhTW" then P = {
   ["The list is full (%d waypoints)."] = "列表已滿（%d個路徑點）。",
   ["%s 45.2 61.0 Some place - lead there. A zone's name or #map number may come first."] = "%s 45.2 61.0 某地 - 引導到那裡。前面可加區域名或#地圖編號。",
   ["%s list, next, paste, clear - your waypoints."] = "%s list, next, paste, clear - 你的路徑點。",
+  ["Locked in place. Right-click: settings. Shift + right-click: stop leading."] = "已鎖定。右鍵：設定。Shift+右鍵：停止引導。",
 }
 end
 I.Lang.Pack = P

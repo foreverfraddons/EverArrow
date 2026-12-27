@@ -129,8 +129,8 @@ local function buildArrow()
   f:RegisterForDrag("LeftButton")
   f:RegisterForClicks("RightButtonUp")
   T.Place(f, cfg.at, "TOP", 0, -250)
-  f:SetScript("OnDragStart", function(s) if not cfg.locked then s:StartMoving() end end)
-  f:SetScript("OnDragStop", function(s) s:StopMovingOrSizing(); cfg.at = T.SaveSpot(s) end)
+  f:SetScript("OnDragStart", function(s) if not I.Panel.Locked() then s.moving = true; s:StartMoving() end end)
+  f:SetScript("OnDragStop", function(s) if not s.moving then return end s.moving = nil; s:StopMovingOrSizing(); cfg.at = T.SaveSpot(s) end)
   -- right-click: the settings (Shift + right-click stops leading - a plain right-click did, by accident)
   f:SetScript("OnClick", function()
     if IsShiftKeyDown and IsShiftKeyDown() then TK:Stop("you")
@@ -199,7 +199,8 @@ local function buildArrow()
       for _, q in ipairs(info.quests or {}) do GameTooltip:AddLine(q, 1, 0.82, 0) end
       for _, l in ipairs(info.objectives or {}) do GameTooltip:AddLine("  " .. l, 0.85, 0.85, 0.85) end
     end
-    GameTooltip:AddLine("Drag to move. Right-click: settings. Shift + right-click: stop leading.", 0.7, 0.7, 0.7, true)
+    GameTooltip:AddLine(I.Tr(I.Panel.Locked() and "Locked in place. Right-click: settings. Shift + right-click: stop leading."
+      or "Drag to move. Right-click: settings. Shift + right-click: stop leading."), 0.7, 0.7, 0.7, true)
     GameTooltip:Show()
   end)
   f:SetScript("OnLeave", function() GameTooltip:Hide() end)
