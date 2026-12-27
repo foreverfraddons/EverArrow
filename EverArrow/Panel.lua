@@ -2,7 +2,6 @@
 -- we currently have and lets see what 4 is like or if it would even work well"; from the designs of that day).
 --   "bar"     one bar: arrow, what to do, how far, the objectives, the trip along its bottom edge
 --   "dial"    a round dial: the arrow in a ring that fills as you get closer (or with each kill), the words under it
---   "feet"    a try-out: a ring on the ground round your character with the arrow on it
 --   "classic" the three windows as before (Track.lua's arrow, Guide.lua's card, HeadsUp.lua)
 -- What to say comes from Track.lua (TK.st: what the arrow does now), Guide.lua (the trip) and I:TargetInfo() (the objectives).
 local I = EverArrow
@@ -11,11 +10,11 @@ local TK, G, TR = I.Track, I.Guide, I.Travel
 local P = {}
 I.Panel = P
 
-P.STYLES = { { id = "bar", label = "One bar" }, { id = "dial", label = "Dial" }, { id = "feet", label = "Around your feet" }, { id = "classic", label = "Separate windows" } }
+P.STYLES = { { id = "bar", label = "One bar" }, { id = "dial", label = "Dial" }, { id = "classic", label = "Separate windows" } }
 local KNOWN = {}
 for _, s in ipairs(P.STYLES) do KNOWN[s.id] = true end
 
-local CFG_TABS, FEET = { "at", "scale" }, { size = 2.3, up = 1.8, tilt = 20 }
+local CFG_TABS = { "at", "scale" }
 function P.Cfg()
   local c = I.db.panel
   if type(c) ~= "table" then c = {}; I.db.panel = c end
@@ -24,18 +23,55 @@ function P.Cfg()
   for _, k in ipairs(CFG_TABS) do if type(c[k]) ~= "table" then c[k] = {} end end
   -- (a spot counts in the window's own size, and the bar's is another one than in r119)
   if c.barV ~= 2 then c.barV = 2; if not c.scale.bar then c.at.bar = nil end end
-  -- (v 2: measured on a screenshot of the user's - the first numbers were for another lens)
-  if type(c.feet) ~= "table" or c.feet.v ~= 2 then c.feet = { v = 2 } end
-  for k, v in pairs(FEET) do if type(c.feet[k]) ~= "number" then c.feet[k] = v end end
+  c.feet = nil                     -- (the ring round your feet is gone: user 2026-12-26 "remove at feet option")
   return c
 end
--- how large: the size you gave it; the bar else by your screen, so it takes as much of it at any resolution and UI scale
+-- how large: the size you gave it, else 60 % (user 2026-12-26: "set 60% size default for all")
+local SMALL = 0.6
 function P.Scale(style)
   local c = P.Cfg()
   style = style or c.style
   if c.scale[style] then return c.scale[style] end
-  if style == "bar" then return math.max(0.8, math.min(1.6, math.floor((UIParent:GetHeight() or 768) / 1080 * 20 + 0.5) / 20)) end
-  return 1
+  return SMALL
+end
+local WIDE, FACE = { bar = 620, dial = 330 }, 128
+local DEFAULT = { bar = { 0, -14 }, dial = { 0, -14 } }
+-- how much of the window may leave the screen at the sides
+function P.Clamp(f, style)
+  local e = style == "dial" and (WIDE.dial - FACE) / 2 or 0
+  if f.SetClampRectInsets then f:SetClampRectInsets(e, -e, 0, 0) end
+end
+-- the point that stays where it is while the size changes, from the top left corner in the window's own units: the dial's middle; the bar's top
+-- edge, halfway (user 2026-12-26: "Dial resize needs to not move the dial, stay in place while resizing")
+function P.Hold(style)
+  style = style or P.Cfg().style
+  return (WIDE[style] or 0) / 2, style == "dial" and FACE / 2 or 0
+end
+-- a saved spot counts in the window's own size: the same spot for another size -> { "TOPLEFT", x, y }
+local function moved(style, at, s0, s1)
+  local hx, hy = P.Hold(style)
+  local w, h = UIParent:GetWidth() or 1600, UIParent:GetHeight() or 900
+  local x, y
+  if not at then x, y = w / 2 + DEFAULT[style][1] * s0, h + DEFAULT[style][2] * s0 - hy * s0
+  elseif at[1] == "TOPLEFT" then x, y = ((at[2] or 0) + hx) * s0, h + ((at[3] or 0) - hy) * s0
+  else return { at[1], (at[2] or 0) * s0 / s1, (at[3] or 0) * s0 / s1 } end
+  return { "TOPLEFT", x / s1 - hx, (y - h) / s1 + hy }
+end
+function P.SetScale(v, style)
+  local c = P.Cfg()
+  style = style or c.style
+  local s0 = P.Scale(style)
+  if type(v) ~= "number" or v <= 0 or not WIDE[style] or math.abs(v - s0) < 0.0001 then return end
+  c.at[style] = moved(style, c.at[style], s0, v)
+  c.scale[style] = v
+end
+-- (once: who had put it somewhere without choosing a size keeps the spot, now that it's smaller)
+local function shrink()
+  local c = P.Cfg()
+  if c.small then return end
+  c.small = true
+  local was = { dial = 1, bar = math.max(0.8, math.min(1.6, math.floor((UIParent:GetHeight() or 768) / 1080 * 20 + 0.5) / 20)) }
+  for k, s0 in pairs(was) do if c.at[k] and not c.scale[k] then c.at[k] = moved(k, c.at[k], s0, SMALL) end end
 end
 function P.Style() return I.db and P.Cfg().style or "classic" end
 function P.On() return I.db ~= nil and P.Style() ~= "classic" end
@@ -400,12 +436,10 @@ end
 local function handle(b, root, style)
   b:EnableMouse(true)
   b:RegisterForClicks("RightButtonUp")
-  if style ~= "feet" then
-    root:SetMovable(true)
-    b:RegisterForDrag("LeftButton")
-    b:SetScript("OnDragStart", function() if not P.Locked() then root.moving = true; root:StartMoving() end end)
-    b:SetScript("OnDragStop", function() if root.moving then root.moving = nil; saveSpot(root, style) end end)
-  end
+  root:SetMovable(true)
+  b:RegisterForDrag("LeftButton")
+  b:SetScript("OnDragStart", function() if not P.Locked() then root.moving = true; root:StartMoving() end end)
+  b:SetScript("OnDragStop", function() if root.moving then root.moving = nil; saveSpot(root, style) end end)
   b:SetScript("OnClick", function()
     if IsShiftKeyDown and IsShiftKeyDown() then TK:Stop("you") elseif I.Menu and I.Menu.Open then I.Menu:Open() end
   end)
@@ -422,7 +456,7 @@ end
 -- ------------------------------------------------------------------ 1. one bar
 -- (user 2026-12-26: "round it out slightly and make it match questicus's look": Questicus' own colours, font and corners while it's there - they
 -- follow when its look is changed - else the same look built in)
-local BW, HEAD, ROW, PAD = 620, 76, 30, 8
+local BW, HEAD, ROW, PAD = WIDE.bar, 76, 30, 8
 local OWN = { bg = { 0.075, 0.071, 0.063, 0.95 }, bg2 = { 0.114, 0.118, 0.125, 0.97 }, line = { 0, 0, 0, 0 }, accent = { 0.878, 0.659, 0.498 }, gold = { 0.941, 0.753, 0.376 },
   text = { 1, 1, 1 }, dim = { 0.651, 0.651, 0.651 }, good = { 0.251, 1, 0.349 } }
 local INK = { 0.09, 0.071, 0.051 }
@@ -803,12 +837,14 @@ local function drawBar(o)
 end
 
 -- ------------------------------------------------------------------ 2. the dial
-local DW, DS, SEGS = 330, 128, 72
+local DW, DS, SEGS = WIDE.dial, FACE, 72
 local dial
 local function buildDial()
   local f = CreateFrame("Frame", "EverArrowPanelDial", UIParent)
   dial = f
   f:SetSize(DW, DS); f:SetFrameStrata("MEDIUM"); f:SetClampedToScreen(true)
+  -- (only the dial itself is kept on the screen, not the wide empty room for the words beside it: at the edge that room pushed it away as it grew)
+  P.Clamp(f, "dial")
   local b = CreateFrame("Button", nil, f)
   f.face = b
   b:SetSize(DS, DS); b:SetPoint("TOP")
@@ -892,190 +928,9 @@ local function drawDial(o)
   return f
 end
 
--- ------------------------------------------------------------------ 4. around your feet (a try-out)
--- An addon isn't told where your character stands on the screen, nor how the camera is tilted: worked out from the camera's distance
--- (GetCameraZoom) and its angle of view, with your height and the tilt as sliders. Which way the camera looks is taken from the game's own
--- marker while that is on the screen (its place there against the way to it), else the camera is taken to be behind you.
-local feet
-local function cvar(n)
-  local f = (C_CVar and C_CVar.GetCVar) or GetCVar
-  local ok, v = pcall(f or function() end, n)
-  return ok and not I.Secret(v) and tonumber(v) or nil
-end
--- the lens: how many UI units one unit sideways is, one unit away (the angle of view is the width of a 16:9 screen; a screenshot of
--- 2026-12-26 agrees: a night elf's feet and height at a known camera distance)
-function P.Lens()
-  local w, h = UIParent:GetWidth() or 1365, UIParent:GetHeight() or 768
-  local fov = cvar("cameraFov") or 90
-  if fov < 30 or fov > 120 then fov = 90 end
-  return (h / 2) * (16 / 9) / math.tan(math.rad(fov) / 2), w, h
-end
--- -> middle of the ring under the screen's middle, half its width, half its height, from your feet to your head; nil in first person
-function P.Ground()
-  local c = P.Cfg().feet
-  local zoom = GetCameraZoom and GetCameraZoom()
-  if type(zoom) ~= "number" or I.Secret(zoom) or zoom ~= zoom then zoom = 12 end
-  if zoom < 2 then return nil end
-  local f, _, h = P.Lens()
-  local a = math.rad(c.tilt)
-  -- (your feet are a little further from the camera than the point it turns about, at your head)
-  local far = zoom + c.up * math.sin(a)
-  local rx = math.max(40, math.min(h * 0.42, c.size / far * f))
-  local y = math.min(h * 0.45, c.up * math.cos(a) / far * f)
-  return y, rx, math.max(12, rx * math.sin(a)), c.up * math.cos(a) / far * f
-end
-local yaw, yawAt = 0, nil
-local function wrap(a) return ((a + math.pi) % (2 * math.pi)) - math.pi end
--- how far the camera is turned from the way you face (radians, left positive)
-function P.CameraTurn()
-  local now = GetTime()
-  local want
-  local st, at = TK.st, I.Waypoint and I.Waypoint.At and I.Waypoint:At()
-  local here = D:PlayerPos()
-  local face = GetPlayerFacing and GetPlayerFacing()
-  if at and here and here.i == at.i and type(face) == "number" and not I.Secret(face) and C_Navigation and C_Navigation.GetFrame then
-    local dx, dy = at.x - here.x, at.y - here.y
-    local d = math.sqrt(dx * dx + dy * dy)
-    if d > 40 then
-      local ok, x = pcall(function()
-        local nav = C_Navigation.GetFrame()
-        if not nav or (nav.IsForbidden and nav:IsForbidden()) or (C_Navigation.WasClampedToScreen and C_Navigation.WasClampedToScreen()) then return nil end
-        local cx = nav:GetCenter()
-        if type(cx) ~= "number" or I.Secret(cx) then return nil end
-        return cx * nav:GetEffectiveScale() / UIParent:GetEffectiveScale()
-      end)
-      if ok and x then
-        local f, w = P.Lens()
-        local side = math.atan((x - w / 2) / f * math.cos(math.rad(P.Cfg().feet.tilt)))        -- (right of the middle: positive)
-        want = wrap((math.atan2 or math.atan)(dy, dx) + side - face)
-      end
-    end
-  end
-  local dt = yawAt and math.min(0.5, now - yawAt) or 0.5
-  yawAt = now
-  if not want then
-    -- (not on the screen: as it was, until you walk - the camera swings back behind you then)
-    local ok, sp = pcall(GetUnitSpeed or function() end, "player")
-    want = (ok and type(sp) == "number" and not I.Secret(sp) and sp > 0) and 0 or yaw
-  end
-  yaw = wrap(yaw + wrap(want - yaw) * math.min(1, dt * 8))
-  return yaw
-end
-local function buildFeet()
-  local f = CreateFrame("Frame", "EverArrowPanelFeet", UIParent)
-  feet = f
-  f:SetSize(10, 10); f:SetPoint("CENTER"); f:SetFrameStrata("BACKGROUND")
-  f.ring = f:CreateTexture(nil, "ARTWORK", nil, 1); f.ring:SetTexture(I.MEDIA .. "pn_ground")
-  f.tip = f:CreateTexture(nil, "ARTWORK", nil, 3)
-  -- (user 2026-12-26: "make it so the arrow doesn't go over my character and layers under it". An addon's drawing always lies over the world:
-  -- a figure as large as yours is cut out of the ring and the arrow instead)
-  if f.CreateMaskTexture and f.ring.AddMaskTexture then
-    f.body = f:CreateMaskTexture()
-    f.body:SetTexture(I.MEDIA .. "pn_body", "CLAMPTOWHITE", "CLAMPTOWHITE")
-    f.ring:AddMaskTexture(f.body); f.tip:AddMaskTexture(f.body)
-  end
-  f.r = CreateFrame("Button", nil, f); f.r:SetSize(290, 34); f.r:SetFrameStrata("MEDIUM")
-  -- (it stands beside your character, where you click on the world: only its buttons take the mouse)
-  f.r:EnableMouse(false)
-  f.icon = f.r:CreateTexture(nil, "ARTWORK"); f.icon:SetSize(28, 28)
-  f.big = text(f.r, 22, "text", "LEFT", true)
-  f.small = text(f.r, 12, "dim", "LEFT", true); f.small:SetPoint("BOTTOMLEFT", f.big, "BOTTOMRIGHT", 8, 2)
-  f.title = text(f.r, 15, "title", "LEFT", true); f.title:SetWidth(290); f.title:SetWordWrap(true)
-  f.line = text(f.r, 12, "text", "LEFT", true); f.line:SetWidth(290); f.line:SetWordWrap(true)
-  f.obj = text(f.r, 12, "text", "LEFT", true); f.obj:SetWidth(290); f.obj:SetWordWrap(true)
-  f.hs = hearthButtons(f.r)
-  f.ctl = controls(f.r)
-  f:Hide()
-  return f
-end
--- the arrow laid flat on the ground: its picture's corners moved to where they'd be (the game's own vertex offsets); long = half its length,
--- broad = half its width (a short and broad one, pressed flat, seemed to point where one of its tails did - the user's screenshot of 2026-12-26)
-local function layFlat(tex, a, flat, size, long, broad)
-  if not tex.SetVertexOffset then return false end
-  local s, c, h = math.sin(a), math.cos(a), size / 2
-  local ux, uy, rx, ry = -s * long, c * long * flat, c * broad, s * broad * flat
-  tex:SetVertexOffset(1, ux - rx + h, uy - ry - h)
-  tex:SetVertexOffset(2, -ux - rx + h, -uy - ry + h)
-  tex:SetVertexOffset(3, ux + rx - h, uy + ry - h)
-  tex:SetVertexOffset(4, -ux + rx - h, -uy + ry + h)
-  return true
-end
-local function drawFeet(o)
-  local f = feet or buildFeet()
-  local y, rx, ry, tall = P.Ground()
-  local st = o.st
-  local r, g, b = o.color[1], o.color[2], o.color[3]
-  if o.arrow and st.r then r, g, b = st.r, st.g, st.b end
-  f.ring:SetShown(y ~= nil)
-  -- (first person: no ground under you to draw on - the words stay)
-  local cy = -(y or 190)
-  rx, ry = rx or 150, ry or 50
-  if y then
-    f.ring:ClearAllPoints(); f.ring:SetPoint("CENTER", f, "CENTER", 0, cy); f.ring:SetSize(rx * 2, ry * 2)
-    f.ring:SetVertexColor(r, g, b, 0.75)
-    if f.body then
-      -- (the figure is 88% of its picture, 6% free at each end; on a mount there is more to go behind)
-      local up = IsMounted and IsMounted() and 1.45 or 1.1
-      local h = tall * up / 0.88
-      f.body:ClearAllPoints(); f.body:SetSize(h * (up > 1.2 and 0.72 or 0.6), h); f.body:SetPoint("BOTTOM", f, "CENTER", 0, cy - h * 0.06 - ry * 0.12)
-    end
-  end
-  local on = o.arrow and y ~= nil
-  f.tip:SetShown(on and true or false)
-  if on then
-    local a = (st.rel or 0) - (P.preview and 0 or P.CameraTurn())
-    f.tip:ClearAllPoints()
-    if f.tip.SetVertexOffset then
-      -- (on the outside of the ring, behind your character where the way is ahead - user 2026-12-26: "I wanted the arrow the way it was before but I
-      -- didn't want the arrow to pass over my character ... the arrow on the outside circle was way better")
-      local size = math.max(44, rx * 0.75)
-      local flat = math.max(0.5, ry / rx)
-      f.tip:SetTexture(I.MEDIA .. "pn_arrow"); f.tip:SetSize(size, size)
-      -- (straight ahead you'd hide it: from 42 degrees on it rises round you, at 20 it's over your head)
-      local off = math.deg(math.abs(wrap(a)))
-      local up = math.max(0, math.min(1, (42 - off) / 22)); up = up * up * (3 - 2 * up)
-      local ground = math.cos(a) * ry * 1.3
-      local head = (tall or 0) * (IsMounted and IsMounted() and 1.45 or 1.1) + size * 0.32
-      f.tip:SetPoint("CENTER", f, "CENTER", -math.sin(a) * rx * 1.2, cy + ground + math.max(0, head - ground) * up)
-      layFlat(f.tip, a, flat, size, size * 0.62, size * 0.38)
-    else
-      local size = math.max(44, rx * 0.62)
-      f.tip:SetSize(size, size); f.tip:SetPoint("CENTER", f, "CENTER", -math.sin(a) * rx * 1.2, cy + math.cos(a) * ry * 1.35)
-      TK.Point(f.tip, a, 0, false)
-    end
-    f.tip:SetVertexColor(r, g, b)
-  end
-  f.icon:SetShown(o.icon ~= nil and not o.arrow)
-  if o.icon and not o.arrow then f.icon:SetTexture(I.MEDIA .. o.icon); f.icon:SetVertexColor(r, g, b) end
-  local v = P.BarWords(o)
-  put(f.big, v.big); put(f.small, v.small); put(f.title, v.title); put(f.line, v.line)
-  local left = objText({ objs = o.objs, tips = v.tips }, "\n")
-  put(f.obj, left)
-  f.hs:SetShown(o.hearth and true or false)
-  put(f.hs.use.label, o.spell and "Cast it" or "Hearthstone")
-  local over = hovered(f, { f.r, f.ctl })
-  local x, top = math.floor(rx * 1.25 + 20), math.floor(cy + 44)
-  local sig = table.concat({ v.title, v.line, left, x, top, v.big and 1 or 0, f.icon:IsShown() and 1 or 0, over and 1 or 0, o.skip and 1 or 0, o.redo and 1 or 0, o.hearth and 1 or 0 }, "\1")
-  if sig ~= f.sig then
-    f.sig = sig
-    f.r:ClearAllPoints(); f.r:SetPoint("TOPLEFT", f, "CENTER", x, top)
-    f.icon:ClearAllPoints(); f.icon:SetPoint("TOPLEFT", 0, 0)
-    f.big:ClearAllPoints(); f.big:SetPoint("TOPLEFT", f.icon:IsShown() and 36 or 0, -2)
-    local h = (v.big or f.icon:IsShown()) and 30 or 0
-    f.title:ClearAllPoints(); f.title:SetPoint("TOPLEFT", 0, -h); h = h + (f.title:GetStringHeight() or 18) + 3
-    f.line:ClearAllPoints(); f.line:SetPoint("TOPLEFT", 0, -h); if v.line ~= "" then h = h + (f.line:GetStringHeight() or 13) + 5 end
-    f.obj:ClearAllPoints(); f.obj:SetPoint("TOPLEFT", 0, -h); if left ~= "" then h = h + (f.obj:GetStringHeight() or 13) + 5 end
-    if o.hearth then f.hs:ClearAllPoints(); f.hs:SetPoint("TOPLEFT", 0, -h); h = h + 40 end
-    f.ctl:SetShown(over)
-    if over then f.ctl.set(o); f.ctl:ClearAllPoints(); f.ctl:SetPoint("TOPLEFT", 0, -h) end
-    f.hearthSig = nil
-  end
-  return f
-end
-
 -- ------------------------------------------------------------------ all of them
-local DRAW = { bar = drawBar, dial = drawDial, feet = drawFeet }
-local function frames() return { bar = bar, dial = dial, feet = feet } end
+local DRAW = { bar = drawBar, dial = drawDial }
+local function frames() return { bar = bar, dial = dial } end
 -- the colours again (a theme, the transparency)
 function P.Paint()
   for _, e in ipairs(P.tinted) do
@@ -1088,18 +943,16 @@ function P.Paint()
 end
 function P.Frame(style)
   style = style or P.Style()
-  if style == "bar" then return bar or buildBar() elseif style == "dial" then return dial or buildDial() elseif style == "feet" then return feet or buildFeet() end
+  if style == "bar" then return bar or buildBar() elseif style == "dial" then return dial or buildDial() end
 end
-local DEFAULT = { bar = { 0, -14 }, dial = { 0, -14 } }
 function P:Apply()
   P.Paint()
+  shrink()
   if bar then dress() end
   local c = P.Cfg()
   for k, f in pairs(frames()) do
-    if k ~= "feet" then
-      f:SetScale(P.Scale(k))
-      if not P.preview then T.Place(f, c.at[k], "TOP", DEFAULT[k][1], DEFAULT[k][2]) end
-    end
+    f:SetScale(P.Scale(k))
+    if not P.preview then T.Place(f, c.at[k], "TOP", DEFAULT[k][1], DEFAULT[k][2]) end
     f.sig = nil
   end
 end
@@ -1167,18 +1020,18 @@ function P:Preview(on)
     for _, f in pairs(frames()) do local m = f.face or f; m:EnableMouse(false) end
   elseif P.preview then
     P.preview = nil
-    for _, f in pairs(frames()) do local m = f.face or f; m:EnableMouse(f ~= feet) end
+    for _, f in pairs(frames()) do local m = f.face or f; m:EnableMouse(true) end
     P:Hide()
     if P.On() then P:Apply() end
     if TK.UpdateArrow then pcall(TK.UpdateArrow) end
   end
 end
 function P.Size()
-  local f = P.On() and P.Style() ~= "feet" and P.Frame()
+  local f = P.On() and P.Frame()
   if not f then return 200, 60 end
   return f:GetWidth() or BW, f:GetHeight() or HEAD
 end
--- another of the four
+-- another of the three
 function P.SetStyle(id)
   if not KNOWN[id] then return false end
   local L = I.Layout
@@ -1196,16 +1049,16 @@ function P.SetStyle(id)
   end
   return true
 end
-I:Command("look", "how the way is shown: bar, dial, feet (a try-out) or windows (the three separate ones)", function(rest)
+I:Command("look", "how the way is shown: bar, dial or windows (the three separate ones)", function(rest)
   rest = trim(rest):lower()
-  if rest == "windows" or rest == "old" then rest = "classic" elseif rest == "ground" then rest = "feet" end
+  if rest == "windows" or rest == "old" then rest = "classic" end
   if rest == "" then
     -- (on its own: the next one)
     local at = 1
     for k, s in ipairs(P.STYLES) do if s.id == P.Style() then at = k end end
     rest = P.STYLES[at % #P.STYLES + 1].id
   end
-  if not P.SetStyle(rest) then I:Print("/everarrow look bar, dial, feet or windows") return end
+  if not P.SetStyle(rest) then I:Print("/everarrow look bar, dial or windows") return end
   for _, s in ipairs(P.STYLES) do if s.id == rest then I:Print("Shown as: " .. s.label .. ".") end end
 end)
 -- (Questicus' look was changed: its colours, corners or font)

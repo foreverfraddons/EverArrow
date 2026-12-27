@@ -357,7 +357,7 @@ local function buildPopupOpts()
   f:SetHeight(-form.y + 6)
   return f
 end
--- the bar / the dial / the ring round your feet (Panel.lua)
+-- the bar / the dial (Panel.lua)
 local panelForm
 local function styleRow(form) form.dropdown("Arrow and steps", I.Panel.STYLES, function() return I.Panel.Style() end, function(id) I.Panel.SetStyle(id) end) end
 local function buildPanelOpts()
@@ -365,8 +365,8 @@ local function buildPanelOpts()
   local form = newForm(f, 300)
   local c, lk = I.Panel.Cfg, look
   styleRow(form)
-  form.note("One bar, a dial, or the three separate windows from before. Around your feet is a try-out.", 2)
-  form.slider("Size (bar, dial)", 0.6, 2, 0.05, function() return I.Panel.Scale() end, function(v) c().scale[c().style] = v end, pct)
+  form.note("One bar, a dial, or the three separate windows from before.", 2)
+  form.slider("Size (bar, dial)", 0.6, 2, 0.05, function() return I.Panel.Scale() end, function(v) I.Panel.SetScale(v) end, pct)
   form.dropdown("Lock it in place", ONOFF, function() return I.Panel.Locked() end, function(id) I.Panel.SetLocked(nil, id) end)
   form.dropdown("Arrow on the bar", { { id = "left", label = "Left" }, { id = "right", label = "Right" } }, function() return c().side == "right" and "right" or "left" end,
     function(id) c().side = id end)
@@ -374,17 +374,11 @@ local function buildPanelOpts()
   form.dropdown("Theme (dial)", T.THEMES, function() return lk().theme or "classic" end, function(id) lk().theme = id end)
   form.slider("Transparency (dial)", 0, 0.8, 0.05, function() return 1 - (lk().alpha or 1) end, function(v) lk().alpha = 1 - v end, pct)
   form.y = form.y - 4
-  form.head("Around your feet")
-  local yd = function(v) return ("%.1f yd"):format(v) end
-  form.slider("Ring size", 1, 5, 0.1, function() return c().feet.size end, function(v) c().feet.size = v end, yd)
-  form.slider("Down to your feet", 0, 5, 0.1, function() return c().feet.up end, function(v) c().feet.up = v end, yd)
-  form.slider("Tilt", 5, 80, 1, function() return c().feet.tilt end, function(v) c().feet.tilt = v end, function(v) return math.floor(v + 0.5) .. " deg" end)
-  form.note("Set these once to fit your character and how you hold the camera; the ring follows the camera's distance by itself.", 3)
   local reset = T.Button(f, "Reset", 150, 24, true)
   reset:SetPoint("TOPLEFT", 14, form.y)
   reset:SetScript("OnClick", function()
     local p = c()
-    p.at, p.scale, p.feet, p.locked, p.side = {}, {}, {}, nil, nil
+    p.at, p.scale, p.locked, p.side = {}, {}, nil, nil
     if I.Layout and I.Layout.AsReset then I.Layout:AsReset(function() M:ApplyLook() end) else M:ApplyLook() end
     form.refresh()
     if I.Layout and I.Layout.Replace then I.Layout:Replace() end
@@ -483,7 +477,7 @@ local function buildSettings()
     function() local o = I.Travel:HearthOff(); if o == "now" then return o end return o == nil end,
     function(id) if id == "now" then I.Travel:HearthNotNow() else I.Travel:SetHearth(id) end end)
   styleRow(form)
-  local how = T.Button(f, "Its size, look and the ring", f:GetWidth() - 28, 24, true)
+  local how = T.Button(f, "Its size and look", f:GetWidth() - 28, 24, true)
   how:SetPoint("TOPLEFT", 14, form.y)
   how:SetScript("OnClick", function() f:Hide(); M:ElementOptions("panel") end)
   form.y = form.y - 32

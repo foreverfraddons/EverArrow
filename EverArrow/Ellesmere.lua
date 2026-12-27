@@ -17,7 +17,7 @@ function E.On() return EUI() ~= nil end
 
 -- the real frame of each element, built when it isn't there yet
 local FRAMES = {
-  panel = function() return I.Panel.On() and I.Panel.Style() ~= "feet" and I.Panel.Frame() or nil end,
+  panel = function() return I.Panel.On() and I.Panel.Frame() or nil end,
   arrow = function() return I.Track.Frame and I.Track.Frame() or _G.EverArrowArrow end,
   guide = function() return I.Guide.Frame and I.Guide.Frame() or _G.EverArrowGuide end,
   headsup = function() return I.HeadsUp.Frame() end,

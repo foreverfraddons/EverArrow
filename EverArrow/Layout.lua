@@ -19,13 +19,15 @@ local function look() return I.db.look end
 -- store() = the saved spot { point, x, y } (nil = the default), scale get / set, the size it has at
 -- scale 1, and how to put the change on the real thing
 local function split() return not (I.Panel and I.Panel.On()) end
-local function panelBox() return I.Panel and I.Panel.On() and I.Panel.Style() ~= "feet" end
+local function panelBox() return I.Panel and I.Panel.On() end
 local ELEMS = {
   -- the arrow, the steps and the heads up in one (Panel.lua): then the three below have no box
   { key = "panel", label = "Arrow and steps", point = "TOP", x = 0, y = -14, min = 0.6, max = 2,
     size = function() return I.Panel.Size() end,
     get = function() local c = I.Panel.Cfg(); return c.at[c.style] end, set = function(v) local c = I.Panel.Cfg(); c.at[c.style] = v end,
-    scale = function() return I.Panel.Scale() end, clear = function() local c = I.Panel.Cfg(); c.scale[c.style] = nil end, setScale = function(s) local c = I.Panel.Cfg(); c.scale[c.style] = s end,
+    scale = function() return I.Panel.Scale() end, clear = function() local c = I.Panel.Cfg(); c.scale[c.style], c.at[c.style] = nil, nil end, setScale = function(s) I.Panel.SetScale(s) end,
+    hold = function() return I.Panel.Hold() end,
+    clamp = function(m) I.Panel.Clamp(m, I.Panel.Style()) end,
     frame = function() return panelBox() and I.Panel.Frame() or nil end,
     gone = function() return not panelBox() end },
   { key = "arrow", label = "Arrow", w = 56, h = 56, point = "TOP", x = 0, y = -250, min = 0.6, max = 2.5,
@@ -136,6 +138,7 @@ local function paintMover(m)
   local w, h = sizeOf(e)
   m:SetSize(w, h)
   m:SetScale(e.scale())
+  if e.clamp then e.clamp(m) end
   if L.previewing then local f = e.frame(); if f then pcall(f.SetScale, f, e.scale()) end end
   m.label:SetText(e.label)
   m.pct:SetText(math.floor(e.scale() * 100 + 0.5) .. "%")
@@ -230,7 +233,7 @@ local function makeMover(e)
     GameTooltip:Show()
   end)
   m:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  -- the grip: drag it to resize (the top left corner stays put)
+  -- the grip: drag it to resize (the top left corner stays put; a thing with a `hold`, the dial and the bar: that point of it)
   local g = CreateFrame("Button", nil, m)
   m.grip = g
   g:SetSize(18, 18)
@@ -247,8 +250,12 @@ local function makeMover(e)
     local left, top = corner(m)
     local cx, cy = GetCursorPosition()
     local us = UIParent:GetEffectiveScale()
-    s.left, s.top = left, top
     s.s0 = e.scale()
+    if e.hold then
+      local hx, hy = e.hold()
+      left, top = left + hx * s.s0, top - hy * s.s0
+    end
+    s.left, s.top = left, top
     -- how far the cursor is from that corner now = the size it has now
     s.d0 = math.max(20, math.sqrt((cx / us - left) ^ 2 + (cy / us - top) ^ 2))
     s:SetScript("OnUpdate", function(self)
@@ -259,7 +266,7 @@ local function makeMover(e)
       if sc ~= e.scale() then
         e.setScale(sc)
         local sh = UIParent:GetHeight() or 900
-        e.set({ "TOPLEFT", self.left / sc, (self.top - sh) / sc })
+        if not e.hold then e.set({ "TOPLEFT", self.left / sc, (self.top - sh) / sc }) end
         placeMover(m)
       end
     end)
@@ -525,7 +532,8 @@ function L:Refresh()
       if math.abs((m:GetScale() or 1) - sc) > 0.001 then
         -- a new size (the Size slider): the top left corner stays where it is
         -- (a reset: to where it belongs, not where it was)
-        if not L.resetting then
+        -- (the dial and the bar have kept their own point already: Panel.lua SetScale)
+        if not L.resetting and not e.hold then
           local left, top = corner(m)
           e.set({ "TOPLEFT", left / sc, (top - sh) / sc })
         end
