@@ -861,19 +861,69 @@ local function drawBar(o)
 end
 
 -- ------------------------------------------------------------------ 2. the dial
-local DW, DS, SEGS = WIDE.dial, FACE, 72
+local DW, DS = WIDE.dial, FACE
 local dial
+-- (user 2026-12-27: "Clean the circle up ... so it looks more solid and the lines look cleaner". It was 72 small pieces side by side: hairlines
+-- between them, and one big picture shrunk to a third: jagged. Now the ring is whole; what is filled is half a ring turned behind each half of
+-- the dial, and the pictures come in three sizes, the one nearest above the size on the screen)
 local function roundFace(b)
-  b.rim = b:CreateTexture(nil, "BACKGROUND", nil, 0); b.rim:SetTexture(I.MEDIA .. "disc"); b.rim:SetAllPoints(); b.rim:SetVertexColor(0, 0, 0, 0.9)
-  b.disc = b:CreateTexture(nil, "BACKGROUND", nil, 1); b.disc:SetTexture(I.MEDIA .. "disc"); b.disc:SetPoint("CENTER"); b.disc:SetSize(DS - 4, DS - 4)
-  b.disc.key = "bg"; P.tinted[#P.tinted + 1] = b.disc
-  b.seg = {}
-  for k = 1, SEGS do
-    local t = b:CreateTexture(nil, "ARTWORK", nil, 1)
-    t:SetTexture(I.MEDIA .. "pn_seg"); t:SetAllPoints()
-    t:SetRotation(-math.rad((k - 0.5) * 360 / SEGS))
-    b.seg[k] = t
+  b.art = {}
+  local function pic(parent, layer, sub, name)
+    local t = parent:CreateTexture(nil, layer, nil, sub)
+    b.art[#b.art + 1] = { t = t, name = name }
+    return t
   end
+  b.pic = pic
+  b.rim = pic(b, "BACKGROUND", 0, "disc"); b.rim:SetAllPoints(); b.rim:SetVertexColor(0, 0, 0, 0.95)
+  b.disc = pic(b, "BACKGROUND", 1, "disc"); b.disc:SetPoint("CENTER"); b.disc:SetSize(DS - 4, DS - 4)
+  b.disc.key = "bg"; P.tinted[#P.tinted + 1] = b.disc
+  b.track = pic(b, "ARTWORK", 1, "ring"); b.track:SetAllPoints()
+  b.fill = {}
+  for k, side in ipairs({ "RIGHT", "LEFT" }) do
+    local c = CreateFrame("Frame", nil, b)
+    c:SetSize(DS / 2, DS); c:SetPoint(side)
+    c:SetFrameLevel(b:GetFrameLevel() + 1)
+    if c.SetClipsChildren then c:SetClipsChildren(true) end
+    local h = pic(c, "ARTWORK", 2, "half"); h:SetSize(DS, DS); h:SetPoint("CENTER", b, "CENTER")
+    local w = pic(c, "ARTWORK", 2, "ring"); w:SetSize(DS, DS); w:SetPoint("CENTER", b, "CENTER")
+    b.fill[k] = { half = h, whole = w }
+  end
+  -- (what stands over the ring: the cuts between its pieces, the arrow, the words)
+  b.over = CreateFrame("Frame", nil, b); b.over:SetAllPoints(); b.over:SetFrameLevel(b:GetFrameLevel() + 2)
+  b.cuts = {}
+end
+-- the pictures' size for the size on the screen
+local function sharpen(b)
+  local sc = b.GetEffectiveScale and b:GetEffectiveScale() or 1
+  if type(sc) ~= "number" or sc <= 0 then sc = 1 end
+  if sc == b.sharpAt and #b.art == b.sharpN then return end
+  b.sharpAt, b.sharpN = sc, #b.art
+  local high = 768
+  if GetPhysicalScreenSize then local _, h = GetPhysicalScreenSize(); if type(h) == "number" and h > 0 then high = h end end
+  local px = DS * sc * high / 768
+  local z = px <= 66 and 64 or px <= 134 and 128 or 256
+  for _, a in ipairs(b.art) do
+    if a.z ~= z then a.z = z; a.t:SetTexture(I.MEDIA .. "dl_" .. a.name .. z) end
+  end
+end
+-- lit: how much of it is filled (0 to 1); n: in how many pieces (nil: one)
+local function drawRing(b, lit, n, c)
+  lit = math.max(0, math.min(1, lit == lit and lit or 0))
+  b.track:SetVertexColor(col("track"))
+  for k, f in ipairs(b.fill) do
+    local from, to = (k - 1) / 2, k / 2
+    f.whole:SetShown(lit >= to - 1e-6); f.half:SetShown(lit > from + 1e-6 and lit < to - 1e-6)
+    f.half:SetRotation(math.pi - lit * 2 * math.pi)
+    f.whole:SetVertexColor(c[1], c[2], c[3], 1); f.half:SetVertexColor(c[1], c[2], c[3], 1)
+  end
+  local cuts = n and n > 1 and n or 0
+  for k = 1, math.max(cuts, #b.cuts) do
+    local t = b.cuts[k]
+    if not t then t = b.pic(b.over, "BACKGROUND", 0, "cut"); t:SetAllPoints(); t:SetVertexColor(0.02, 0.025, 0.03, 1); b.cuts[k] = t end
+    t:SetShown(k <= cuts)
+    if k <= cuts then t:SetRotation(-2 * math.pi * (k - 1) / cuts) end
+  end
+  sharpen(b)
 end
 local function buildDial()
   local f = CreateFrame("Frame", "EverArrowPanelDial", UIParent)
@@ -886,8 +936,9 @@ local function buildDial()
   b:SetSize(DS, DS); b:SetPoint("TOP")
   handle(b, f, "dial")
   roundFace(b)
-  f.ptr = pointer(b, 50); f.ptr.at("CENTER", b, "CENTER", 0, 11)
-  f.big = text(b, 16, "text", "CENTER"); f.big:SetPoint("CENTER", b, "CENTER", 0, -28)
+  if hooksecurefunc then hooksecurefunc(f, "SetScale", function() sharpen(b) end) end          -- (also while it is dragged larger)
+  f.ptr = pointer(b.over, 50); f.ptr.at("CENTER", b, "CENTER", 0, 11)
+  f.big = text(b.over, 16, "text", "CENTER"); f.big:SetPoint("CENTER", b, "CENTER", 0, -28)
   f.title = text(f, 16, "title", "CENTER", true); f.title:SetWidth(DW); f.title:SetWordWrap(true); f.title:SetPoint("TOP", b, "BOTTOM", 0, -7)
   f.line = text(f, 12, "text", "CENTER", true); f.line:SetWidth(DW); f.line:SetWordWrap(true)
   f.obj = text(f, 12, "text", "CENTER", true); f.obj:SetWidth(DW + 60); f.obj:SetWordWrap(true)
@@ -937,21 +988,8 @@ local function drawDial(o)
   -- the ring: by distance, or one piece for each kill / item
   local n = o.need and o.need <= 24 and o.need or nil
   local lit = n and o.have / n or o.done or o.p
-  local rs = table.concat({ n or 0, math.floor(lit * SEGS + 0.5), o.color[1], o.color[2] }, " ")
-  if rs ~= f.ring then
-    f.ring = rs
-    local tr, tg, tb = col("track")
-    for k, t in ipairs(f.face.seg) do
-      local on, gap
-      if n and n > 1 then
-        local a, b = math.floor((k - 1) * n / SEGS), math.floor((k - 2) * n / SEGS)
-        gap = a ~= b
-        on = a < o.have
-      else on = (k - 0.5) / SEGS <= lit end
-      t:SetShown(not gap)
-      if on then t:SetVertexColor(o.color[1], o.color[2], o.color[3], 1) else t:SetVertexColor(tr, tg, tb, 1) end
-    end
-  end
+  local rs = table.concat({ n or 0, math.floor(lit * 500 + 0.5), o.color[1], o.color[2] }, " ")
+  if rs ~= f.ring then f.ring = rs; drawRing(f.face, lit, n, o.color) else sharpen(f.face) end
   return f
 end
 
@@ -1086,8 +1124,8 @@ function P.Sample(host)
   local d = CreateFrame("Frame", nil, host); s.dial = d
   d:SetSize(DS, DS)
   roundFace(d)
-  d.ptr = pointer(d, 50); d.ptr.at("CENTER", d, "CENTER", 0, 11)
-  d.big = text(d, 16, "text", "CENTER"); d.big:SetPoint("CENTER", d, "CENTER", 0, -28); d.big:SetText("128 yd")
+  d.ptr = pointer(d.over, 50); d.ptr.at("CENTER", d, "CENTER", 0, 11)
+  d.big = text(d.over, 16, "text", "CENTER"); d.big:SetPoint("CENTER", d, "CENTER", 0, -28); d.big:SetText("128 yd")
   s.title = text(host, 14, "title", "CENTER"); s.title:SetWidth(190); s.title:SetWordWrap(true)
   s.line = text(host, 12, "text", "CENTER"); s.line:SetWidth(190); s.line:SetWordWrap(true)
   s.title:SetText("Your target"); s.line:SetText("1 of 3 done")
@@ -1129,8 +1167,7 @@ function P.Sample(host)
       local k = math.min(v, 1.4)
       d:SetScale(k); d:ClearAllPoints(); d:SetPoint("TOP", host, "TOP", 0, -(165 - DS * k / 2 - 22) / k)
       showPointer(d.ptr, { arrow = true, st = { rel = 0.5, pitch = d3 and 0.35 or 0, d3 = d3, r = green[1], g = green[2], b = green[3] } })
-      local r, g, bl = col("track")
-      for n, t in ipairs(d.seg) do if n <= SEGS * 0.4 then t:SetVertexColor(green[1], green[2], green[3], 1) else t:SetVertexColor(r, g, bl, 1) end end
+      drawRing(d, 0.4, nil, green)
       s.title:ClearAllPoints(); s.title:SetPoint("TOP", d, "BOTTOM", 0, -8)
       s.line:ClearAllPoints(); s.line:SetPoint("TOP", s.title, "BOTTOM", 0, -4)
     elseif style == "bar" then

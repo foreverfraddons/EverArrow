@@ -165,10 +165,9 @@ local function styles(f)
       part(124, 32, 0, 0, "track", 4); arrow(22, -46, 0); part(46, 5, -6, 5, "gold"); part(32, 4, -13, -5, "dim"); part(18, 6, 46, 0, "text")
     elseif st.id == "dial" then
       local d = CreateFrame("Frame", nil, b); d:SetSize(50, 50); d:SetPoint("CENTER", b, "TOP", 0, -36); d:EnableMouse(false)
-      for n = 1, 24 do
-        local t = d:CreateTexture(nil, "ARTWORK"); t:SetTexture(I.MEDIA .. "pn_seg"); t:SetAllPoints(); t:SetRotation(-math.rad((n - 0.5) * 15))
-        if n <= 9 then t:SetVertexColor(0.373, 0.878, 0.478) else K.wear(t, "track") end
-      end
+      local t = d:CreateTexture(nil, "ARTWORK", nil, 0); t:SetTexture(I.MEDIA .. "dl_ring64"); t:SetAllPoints(); K.wear(t, "track")
+      local c = CreateFrame("Frame", nil, d); c:SetSize(25, 50); c:SetPoint("RIGHT"); c:EnableMouse(false); if c.SetClipsChildren then c:SetClipsChildren(true) end
+      local g = c:CreateTexture(nil, "ARTWORK", nil, 1); g:SetTexture(I.MEDIA .. "dl_half64"); g:SetSize(50, 50); g:SetPoint("CENTER", d, "CENTER"); g:SetRotation(math.rad(45)); g:SetVertexColor(0.373, 0.878, 0.478)
       arrow(26, 0, 1)
     else
       arrow(24, -48, 0); part(78, 20, 22, 14, "track", 3); part(48, 4, 12, 14, "gold"); part(78, 20, 22, -12, "track", 3); part(36, 4, 6, -12, "dim")
