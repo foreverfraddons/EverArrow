@@ -81,6 +81,21 @@ local function dressStair(b, a)
   if up then b.dir:SetVertexColor(0.45, 1, 0.4) else b.dir:SetVertexColor(1, 0.75, 0.3) end
   b.dir:SetShown(a.way and true or false)
 end
+-- (user 2026-12-27: "Hide stairs on map smaller then 10 yards up": the whole staircase from its lowest foot to its top, as the tip says it -
+-- on the world map and the minimap, on your way or not; the arrow and its steps still tell you of them)
+FP.LEAST = 10
+local tall = {}
+function FP:Forget() tall = {} end                 -- (tests: another height)
+local allCases
+local function big(i, g)
+  local t = tall[i]
+  if not t then
+    t = {}
+    for _, c in ipairs(allCases(i)) do t[c.g] = math.floor(c.rise + 0.5) >= FP.LEAST and c.rise or nil end
+    tall[i] = t
+  end
+  return t[g]                     -- (its whole height)
+end
 -- the ones on your way, first: { x, y, rise, way, up }, one for each staircase, at the end you come to
 local function onWay(here)
   local out, by = {}, {}
@@ -91,16 +106,19 @@ local function onWay(here)
     local p = a.s.p
     local k = a.up and 1 or #p - 2
     local last = out[#out]
+    local whole = big(here.i, a.s.g)
+    if whole then
     -- (the next flight of the same stairs, the same way: one icon)
-    if last and last.g == a.s.g and last.up == a.up then last.rise = last.rise + a.s.rise
-    else out[#out + 1] = { x = p[k], y = p[k + 1], rise = a.s.rise, way = true, up = a.up, g = a.s.g, u = a.s.u } end
+    if last and last.g == a.s.g and last.up == a.up then last.rise = whole
+    else out[#out + 1] = { x = p[k], y = p[k + 1], rise = whole, way = true, up = a.up, g = a.s.g, u = a.s.u } end
+    end
     by[a.s.g] = true
   end
   return out, by
 end
 -- all of a continent, one for each staircase: at its lowest foot
 local cases = {}
-local function allCases(i)
+function allCases(i)
   if cases[i] then return cases[i] end
   local out, by = {}, {}
   for _, s in ipairs(I.Stairways and I.Stairways.List(i) or {}) do
@@ -195,7 +213,7 @@ function FP:RefreshMap()
     local ax, bx, ay, by2 = math.min(x1, x2), math.max(x1, x2), math.min(y1, y2), math.max(y1, y2)
     local n = 0
     for _, a in ipairs(allCases(inst)) do
-      if not by[a.g] and a.x >= ax and a.x <= bx and a.y >= ay and a.y <= by2 then
+      if not by[a.g] and big(inst, a.g) and a.x >= ax and a.x <= bx and a.y >= ay and a.y <= by2 then
         stair(a, 16, 18)
         n = n + 1
         if n > 300 then break end
@@ -289,7 +307,7 @@ local function updateMini()
   if TK.Lined("mini") then way, by = onWay(here) end
   for _, a in ipairs(way) do stair(a, 16, 8) end
   for _, a in ipairs(#stairs > 0 and allCases(here.i) or {}) do
-    if not by[a.g] and math.abs(a.x - here.x) < 60 and math.abs(a.y - here.y) < 60 then stair(a, 12, 13) end
+    if not by[a.g] and big(here.i, a.g) and math.abs(a.x - here.x) < 60 and math.abs(a.y - here.y) < 60 then stair(a, 12, 13) end
   end
   -- (the map is open: its icons follow the way)
   local sig = ""
