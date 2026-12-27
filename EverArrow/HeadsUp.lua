@@ -148,7 +148,7 @@ function H:Sync(arrow, aim)
   local icon
   if I.OnTaxi and I.OnTaxi() then icon = FLIGHT
   elseif arrow.skull then icon = SKULL
-  elseif arrow.lift and arrow.lift:IsShown() then icon = I.MEDIA .. "lift"   -- (riding a lift)
+  elseif arrow.lift and arrow.lift:IsShown() then icon = I.MEDIA .. (arrow.liftArt or "lift")   -- (riding a lift, on stairs)
   else icon = (info and info.icon) or aim.icon or I.MEDIA .. "icon" end
   local step = info and info.text
   if step == (aim.label or "") or info and info.todo then step = nil end

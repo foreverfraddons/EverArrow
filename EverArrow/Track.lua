@@ -294,8 +294,11 @@ function TK.Tilt(here, p, wp)
   return tiltNow, words, true
 end
 -- the lift car in place of the arrow (down = the chevrons run down)
-local function showLift(down)
+-- (stairs: the same with a picture of stairs)
+local function showLift(down, stairs)
   arrow.tex:Hide(); arrow.here:Hide()
+  local art = stairs and "stairs" or "lift"
+  if arrow.liftArt ~= art then arrow.liftArt = art; arrow.lift:SetTexture(I.MEDIA .. art) end
   arrow.lift:Show()
   for n, c in ipairs(arrow.chev) do
     if c.down ~= down or not c.g:IsPlaying() then
@@ -432,7 +435,8 @@ local function updateArrowCore(here)
   if not aim or not (I.db.arrow.shown or hudOn()) then arrow:Hide(); return end
   -- (only when not riding: hidden and shown again every frame the chevrons' animation restarted each time - one
   -- faded chevron standing still)
-  if not (TK.lift and TK.lift.state == "on") then hideLift() end
+  if not (TK.lift and TK.lift.state == "on" or TK.stairs) then hideLift() end
+  TK.stairs = nil
   -- (the arrow itself can be off while the heads up shows what it says)
   arrow:SetShown(I.db.arrow.shown ~= false and not panelOn())
   local hud = hudOn() and not TK.preview
@@ -559,6 +563,23 @@ local function updateArrowCore(here)
     return
   end
   local facing = GetPlayerFacing and GetPlayerFacing()
+  -- on a flight of stairs the way goes along: its sign, as on a lift - unless you face the other way: then the arrow turns you round
+  local SW = I.Stairways
+  local flight, upstairs
+  if SW and not walking and ls ~= "off" then
+    local okS, a, b = pcall(SW.Sign, here, p)
+    if okS then flight, upstairs = a, b else I:Debug(a) end
+  end
+  if flight then
+    local off = facing and not I.Secret(facing) and math.abs(((atan2(wp.y - here.y, wp.x - here.x) - facing + math.pi) % (2 * math.pi)) - math.pi) or 0
+    if off < 0.8 then
+      TK.stairs = flight
+      showLift(not upstairs, true)
+      arrow.dist:SetText(I.Yards(d) .. "\n" .. (upstairs and "On the stairs, going up" or "On the stairs, going down"))
+      st.k, st.d, st.down = "stairs", d, not upstairs
+      return
+    end
+  end
   local pitch, updown, d3 = TK.Tilt(here, p, wp)
   local patrol = PA and PA.Text(here, aim.pt)
   local far = patrol or (I.Yards(d) .. updown)
@@ -568,7 +589,9 @@ local function updateArrowCore(here)
   local fnote = I.Floors and I.Floors.Note and I.Floors.Note(here, aim.pt)
   if fnote then far = far .. "\n" .. fnote end
   st.fnote = fnote
-  st.hint = not walking and I.Floors and I.Floors.Hint() or nil
+  local stairs
+  if SW and not walking and ls ~= "off" then local okS, a = pcall(SW.Hint, here, p); if okS then stairs = a else I:Debug(a) end end
+  st.hint = not walking and I.Floors and I.Floors.Hint() or stairs or nil
   if not facing or I.Secret(facing) then
     TK.Point(arrow.tex, 0, pitch, d3)
     arrow.dist:SetText(ls == "off" and "Exit lift" or far)
@@ -584,7 +607,7 @@ local function updateArrowCore(here)
   else st.r, st.g, st.b = 1, 1 - (k - 0.5) * 1.4, 0.2 end
   arrow.tex:SetVertexColor(st.r, st.g, st.b)
   if ls == "off" then arrow.dist:SetText("Exit lift"); return end
-  local hint = I.Floors and I.Floors.Hint()
+  local hint = I.Floors and I.Floors.Hint() or stairs
   arrow.dist:SetText(hint and not walking and (I.Yards(d) .. "\n" .. hint) or far)
 end
 
@@ -592,7 +615,7 @@ end
 local function updateArrow(here)
   if arrow then arrow.skull = nil end
   updateArrowCore(here)
-  if arrow and st.k ~= "lift" then hideLift() end
+  if arrow and st.k ~= "lift" and st.k ~= "stairs" then hideLift() end
   -- (/everarrow z show: your height under the arrow - the floor followed, a lift's car, a fall)
   if arrow then
     if I.db.showZ and I.Nav and I.Nav.ZTrend then

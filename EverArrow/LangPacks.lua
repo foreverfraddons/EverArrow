@@ -301,6 +301,12 @@ if loc == "deDE" then P = {
   ["Dart"] = "Dart",
   ["Off after the next /reload."] = "Aus nach dem nächsten /reload.",
   ["and %d more"] = "und %d weitere",
+  ["Up the stairs"] = "Die Treppe hinauf",
+  ["Down the stairs"] = "Die Treppe hinunter",
+  ["On the stairs, going up"] = "Auf der Treppe nach oben",
+  ["On the stairs, going down"] = "Auf der Treppe nach unten",
+  ["Stairs"] = "Treppe",
+  ["On your way"] = "Auf deinem Weg",
 }
 elseif loc == "esES" then P = {
   ["Go to %s"] = "Ve a %s",
@@ -600,6 +606,12 @@ elseif loc == "esES" then P = {
   ["Dart"] = "Dardo",
   ["Off after the next /reload."] = "Desactivado tras el próximo /reload.",
   ["and %d more"] = "y %d más",
+  ["Up the stairs"] = "Sube las escaleras",
+  ["Down the stairs"] = "Baja las escaleras",
+  ["On the stairs, going up"] = "En las escaleras, subiendo",
+  ["On the stairs, going down"] = "En las escaleras, bajando",
+  ["Stairs"] = "Escaleras",
+  ["On your way"] = "En tu camino",
 }
 elseif loc == "esMX" then P = {
   ["Go to %s"] = "Ve a %s",
@@ -899,6 +911,12 @@ elseif loc == "esMX" then P = {
   ["Dart"] = "Dardo",
   ["Off after the next /reload."] = "Desactivado tras el próximo /reload.",
   ["and %d more"] = "y %d más",
+  ["Up the stairs"] = "Sube las escaleras",
+  ["Down the stairs"] = "Baja las escaleras",
+  ["On the stairs, going up"] = "En las escaleras, subiendo",
+  ["On the stairs, going down"] = "En las escaleras, bajando",
+  ["Stairs"] = "Escaleras",
+  ["On your way"] = "En tu camino",
 }
 elseif loc == "frFR" then P = {
   ["Go to %s"] = "Va vers %s",
@@ -1198,6 +1216,12 @@ elseif loc == "frFR" then P = {
   ["Dart"] = "Fléchette",
   ["Off after the next /reload."] = "Désactivé après le prochain /reload.",
   ["and %d more"] = "et %d de plus",
+  ["Up the stairs"] = "Monte l'escalier",
+  ["Down the stairs"] = "Descends l'escalier",
+  ["On the stairs, going up"] = "Dans l'escalier, en montée",
+  ["On the stairs, going down"] = "Dans l'escalier, en descente",
+  ["Stairs"] = "Escalier",
+  ["On your way"] = "Sur ton chemin",
 }
 elseif loc == "itIT" then P = {
   ["Go to %s"] = "Vai a %s",
@@ -1497,6 +1521,12 @@ elseif loc == "itIT" then P = {
   ["Dart"] = "Dardo",
   ["Off after the next /reload."] = "Disattivato dopo il prossimo /reload.",
   ["and %d more"] = "e altri %d",
+  ["Up the stairs"] = "Sali le scale",
+  ["Down the stairs"] = "Scendi le scale",
+  ["On the stairs, going up"] = "Sulle scale, in salita",
+  ["On the stairs, going down"] = "Sulle scale, in discesa",
+  ["Stairs"] = "Scale",
+  ["On your way"] = "Sul tuo percorso",
 }
 elseif loc == "koKR" then P = {
   ["Go to %s"] = "%s(으)로 가세요",
@@ -1796,6 +1826,12 @@ elseif loc == "koKR" then P = {
   ["Dart"] = "다트",
   ["Off after the next /reload."] = "다음 /reload 후에 꺼집니다.",
   ["and %d more"] = "외 %d개",
+  ["Up the stairs"] = "계단 위로",
+  ["Down the stairs"] = "계단 아래로",
+  ["On the stairs, going up"] = "계단을 올라가는 중",
+  ["On the stairs, going down"] = "계단을 내려가는 중",
+  ["Stairs"] = "계단",
+  ["On your way"] = "가는 길에 있음",
 }
 elseif loc == "ptBR" then P = {
   ["Go to %s"] = "Vá até %s",
@@ -2095,6 +2131,12 @@ elseif loc == "ptBR" then P = {
   ["Dart"] = "Dardo",
   ["Off after the next /reload."] = "Desligado após o próximo /reload.",
   ["and %d more"] = "e mais %d",
+  ["Up the stairs"] = "Suba as escadas",
+  ["Down the stairs"] = "Desça as escadas",
+  ["On the stairs, going up"] = "Nas escadas, subindo",
+  ["On the stairs, going down"] = "Nas escadas, descendo",
+  ["Stairs"] = "Escadas",
+  ["On your way"] = "No seu caminho",
 }
 elseif loc == "ruRU" then P = {
   ["Go to %s"] = "Идите: %s",
@@ -2394,6 +2436,12 @@ elseif loc == "ruRU" then P = {
   ["Dart"] = "Дротик",
   ["Off after the next /reload."] = "Выключится после следующего /reload.",
   ["and %d more"] = "и ещё %d",
+  ["Up the stairs"] = "Вверх по лестнице",
+  ["Down the stairs"] = "Вниз по лестнице",
+  ["On the stairs, going up"] = "На лестнице, вверх",
+  ["On the stairs, going down"] = "На лестнице, вниз",
+  ["Stairs"] = "Лестница",
+  ["On your way"] = "На вашем пути",
 }
 elseif loc == "zhCN" then P = {
   ["Go to %s"] = "前往%s",
@@ -2693,6 +2741,12 @@ elseif loc == "zhCN" then P = {
   ["Dart"] = "飞镖",
   ["Off after the next /reload."] = "下次 /reload 后关闭。",
   ["and %d more"] = "还有 %d 个",
+  ["Up the stairs"] = "走楼梯上去",
+  ["Down the stairs"] = "走楼梯下去",
+  ["On the stairs, going up"] = "在楼梯上，向上",
+  ["On the stairs, going down"] = "在楼梯上，向下",
+  ["Stairs"] = "楼梯",
+  ["On your way"] = "在你的路线上",
 }
 elseif loc == "zhTW" then P = {
   ["Go to %s"] = "前往%s",
@@ -2992,6 +3046,12 @@ elseif loc == "zhTW" then P = {
   ["Dart"] = "飛鏢",
   ["Off after the next /reload."] = "下次 /reload 後關閉。",
   ["and %d more"] = "還有 %d 個",
+  ["Up the stairs"] = "走樓梯上去",
+  ["Down the stairs"] = "走樓梯下去",
+  ["On the stairs, going up"] = "在樓梯上，向上",
+  ["On the stairs, going down"] = "在樓梯上，向下",
+  ["Stairs"] = "樓梯",
+  ["On your way"] = "在你的路線上",
 }
 end
 I.Lang.Pack = P

@@ -169,6 +169,10 @@ function P.State()
   elseif st.k == "lift" then
     o.icon, o.color, o.title = "lift", KIND.blue, st.down and "On the lift, going down" or "On the lift, going up"
     if st.waiting then say("Waiting for it to leave") end
+  elseif st.k == "stairs" then
+    o.icon, o.color, o.title, o.p = "stairs", KIND.blue, st.down and "On the stairs, going down" or "On the stairs, going up", part(st, aim)
+    if st.d then o.big, o.small = I.Yards(st.d), "about " .. clock(st.d * 1.25 / TR.Speed()) end
+    say(aim.label)
   elseif st.k == "words" then
     -- (in a dungeon: the way in words)
     o.icon, o.words = "pn_way", st.text

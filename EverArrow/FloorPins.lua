@@ -1,6 +1,8 @@
 -- EverArrow: the ways between floors (Floors.lua) shown to everyone - a small stairs or ladder icon on
 -- the world map and on the minimap at each end of a way. Point at one and it says what it is:
 -- "Stairs up to Floor 2" and the place's name. Settings: "Stairs on the maps".
+-- And the stairs of the whole world (StairWays.lua): the ones on your way always, larger and in green; the others where the map shows a place
+-- closely enough (a city, or zoomed in), one icon for a staircase, none over another.
 local I = EverArrow
 local D, T, F, TK = I.Data, I.T, I.Floors, I.Track
 local FP = {}
@@ -19,6 +21,15 @@ local function describe(i, l, upEnd, lift)
   return kind .. (upEnd and " up" or " down"), "to " .. F.FloorName(i, l.a, upEnd and l.hi or l.lo), a and a.name
 end
 local function showTip(s)
+  if s.stair then
+    local a = s.stair
+    GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(I.Tr(a.way and (a.up and "Up the stairs" or "Down the stairs") or "Stairs"), T.c.gold[1], T.c.gold[2], T.c.gold[3])
+    GameTooltip:AddLine(I.Tr(("%s yd up"):format(math.floor(a.rise + 0.5))), 1, 1, 1)
+    if a.way then GameTooltip:AddLine(I.Tr("On your way"), 0.45, 1, 0.4) end
+    GameTooltip:Show()
+    return
+  end
   if not (s.i and s.link) then return end
   local l = F.Links(s.i)[s.link]
   if not l then return end
@@ -47,7 +58,8 @@ local function newPin(parent, size)
   return b
 end
 local function dress(b, i, id, l, upEnd, lift)
-  b.i, b.link, b.upEnd, b.lift = i, id, upEnd, lift
+  b.i, b.link, b.upEnd, b.lift, b.stair = i, id, upEnd, lift, nil
+  b.tex:SetVertexColor(1, 1, 1)
   b.tex:SetTexture(I.MEDIA .. (ICON[F.Kind(l)] or "stairs"))
   if lift then
     b.dir:Hide()
@@ -59,8 +71,52 @@ local function dress(b, i, id, l, upEnd, lift)
 end
 local function isLift(l) local n = l.n; return math.abs(n[1] - n[3]) <= 8 and math.abs(n[2] - n[4]) <= 8 end
 
+-- a staircase of the world (a = { x, y, rise, way = on your way, up })
+local function dressStair(b, a)
+  b.stair, b.link = a, nil
+  b.tex:SetTexture(I.MEDIA .. "stairs")
+  local up = not a.way or a.up
+  if a.way then b.tex:SetVertexColor(0.45, 1, 0.55) else b.tex:SetVertexColor(1, 1, 1) end
+  b.dir:SetRotation(up and 0 or math.pi)
+  if up then b.dir:SetVertexColor(0.45, 1, 0.4) else b.dir:SetVertexColor(1, 0.75, 0.3) end
+  b.dir:SetShown(a.way and true or false)
+end
+-- the ones on your way, first: { x, y, rise, way, up }, one for each staircase, at the end you come to
+local function onWay(here)
+  local out, by = {}, {}
+  local SW = I.Stairways
+  if not (SW and here and TK:Current()) or I.OnTaxi() then return out, by end
+  local ok, list = pcall(SW.Ahead, here, TK:Path(here))
+  for _, a in ipairs(ok and list or {}) do
+    local p = a.s.p
+    local k = a.up and 1 or #p - 2
+    local last = out[#out]
+    -- (the next flight of the same stairs, the same way: one icon)
+    if last and last.g == a.s.g and last.up == a.up then last.rise = last.rise + a.s.rise
+    else out[#out + 1] = { x = p[k], y = p[k + 1], rise = a.s.rise, way = true, up = a.up, g = a.s.g, u = a.s.u } end
+    by[a.s.g] = true
+  end
+  return out, by
+end
+-- all of a continent, one for each staircase: at its lowest foot
+local cases = {}
+local function allCases(i)
+  if cases[i] then return cases[i] end
+  local out, by = {}, {}
+  for _, s in ipairs(I.Stairways and I.Stairways.List(i) or {}) do
+    local c = by[s.g]
+    if not c then c = { x = s.p[1], y = s.p[2], lo = s.p[3], hi = s.p[#s.p], g = s.g, u = s.u }; by[s.g] = c; out[#out + 1] = c end
+    if s.p[3] < c.lo then c.x, c.y, c.lo = s.p[1], s.p[2], s.p[3] end
+    c.hi = math.max(c.hi, s.p[#s.p])
+    c.rise = c.hi - c.lo
+  end
+  cases[i] = out
+  return out
+end
+
 -- ------------------------------------------------------------------ the world map
 local wm = { pins = {}, n = 0 }
+local UNDERCITY = 1458
 local function overlay()
   local QQ = rawget(_G, "Questicus")
   return QQ and QQ.Pins and QQ.Pins.overlay or nil
@@ -76,7 +132,6 @@ function FP:RefreshMap()
   local inst = D:WorldPos(map, 0.5, 0.5)
   if not inst then return end
   local links = F.Links(inst)
-  if next(links) == nil then return end
   local parent = overlay() or c
   if not wm.frame then
     wm.frame = CreateFrame("Frame", nil, parent)
@@ -97,6 +152,7 @@ function FP:RefreshMap()
     local b = wm.pins[wm.n]
     if not b then b = newPin(wm.frame, 18); wm.pins[wm.n] = b end
     dress(b, inst, id, l, upEnd, lift)
+    b:SetSize(18, 18)
     b:SetScale(1 / cs)
     b:ClearAllPoints()
     b:SetPoint("CENTER", c, "TOPLEFT", mx * cw * cs, -my * ch * cs)
@@ -109,7 +165,45 @@ function FP:RefreshMap()
       if not lift then put(id, l, l.n[3], l.n[4], false, false) end
     end
   end
+  -- the stairs of the world
+  local spots = {}
+  local function stair(a, size, gap)
+    if a.u ~= (map == UNDERCITY) then return end          -- (the Undercity lies under Tirisfal: each on its own map)
+    local mx, my = TK.MapXY({ i = inst, x = a.x, y = a.y }, map)
+    if not mx or mx < 0 or mx > 1 or my < 0 or my > 1 then return end
+    local px, py = mx * cw * cs, my * ch * cs
+    for _, q in ipairs(spots) do if math.abs(q[1] - px) < gap and math.abs(q[2] - py) < gap then return end end
+    spots[#spots + 1] = { px, py }
+    wm.n = wm.n + 1
+    local b = wm.pins[wm.n]
+    if not b then b = newPin(wm.frame, 18); wm.pins[wm.n] = b end
+    dressStair(b, a)
+    b:SetSize(size, size)
+    b:SetScale(1 / cs)
+    b:ClearAllPoints()
+    b:SetPoint("CENTER", c, "TOPLEFT", px, -py)
+    b:Show()
+  end
+  local here = D:PlayerPos()
+  local way, by = {}, {}
+  if here and here.i == inst and TK.Lined("map") then way, by = onWay(here) end
+  for _, a in ipairs(way) do stair(a, 22, 10) end
+  -- (how close the map is: pixels a yard, from its two corners)
+  local i1, x1, y1 = D:WorldPos(map, 0, 0)
+  local i2, x2, y2 = D:WorldPos(map, 1, 1)
+  if i1 == inst and i2 == inst and x1 and x2 and math.abs(y1 - y2) > 1 and cw * cs / math.abs(y1 - y2) >= FP.CLOSE then
+    local ax, bx, ay, by2 = math.min(x1, x2), math.max(x1, x2), math.min(y1, y2), math.max(y1, y2)
+    local n = 0
+    for _, a in ipairs(allCases(inst)) do
+      if not by[a.g] and a.x >= ax and a.x <= bx and a.y >= ay and a.y <= by2 then
+        stair(a, 16, 18)
+        n = n + 1
+        if n > 300 then break end
+      end
+    end
+  end
 end
+FP.CLOSE = 0.5
 local hooked
 local function hook()
   if hooked or not WorldMapFrame then return end
@@ -135,7 +229,8 @@ local function updateMini()
   local here = D:PlayerPos()
   if not here or not here.i then if mm.n > 0 then hideMini() end return end
   local links = F.Links(here.i)
-  if next(links) == nil then if mm.n > 0 then hideMini() end return end
+  local stairs = I.Stairways and I.Stairways.List(here.i) or {}
+  if next(links) == nil and #stairs == 0 then if mm.n > 0 then hideMini() end return end
   if not mm.frame then
     mm.frame = CreateFrame("Frame", nil, Minimap)
     mm.frame:SetAllPoints(Minimap)
@@ -160,7 +255,7 @@ local function updateMini()
           used = used + 1
           local b = mm.pins[used]
           if not b then b = newPin(mm.frame, 13); mm.pins[used] = b end
-          if b.link ~= id or b.upEnd ~= (e == 1) or b.i ~= here.i then dress(b, here.i, id, l, e == 1, lift) end
+          if b.stair or b.link ~= id or b.upEnd ~= (e == 1) or b.i ~= here.i then dress(b, here.i, id, l, e == 1, lift) end
           b:ClearAllPoints()
           b:SetPoint("CENTER", Minimap, "CENTER", ex, ny)
           b:Show()
@@ -168,6 +263,35 @@ local function updateMini()
       end
     end
   end
+  -- the stairs of the world: the ones on your way, and what is near you
+  local below = here.fz ~= nil
+  local spots = {}
+  local function stair(a, size, gap)
+    if a.u ~= below then return end
+    local ex, ny = -(a.y - here.y) * k, (a.x - here.x) * k
+    if rot then ex, ny = ex * cs + ny * sn, ny * cs - ex * sn end
+    if ex * ex + ny * ny >= half * half then return end
+    for _, q in ipairs(spots) do if math.abs(q[1] - ex) < gap and math.abs(q[2] - ny) < gap then return end end
+    spots[#spots + 1] = { ex, ny }
+    used = used + 1
+    local b = mm.pins[used]
+    if not b then b = newPin(mm.frame, 13); mm.pins[used] = b end
+    dressStair(b, a)
+    b:SetSize(size, size)
+    b:ClearAllPoints()
+    b:SetPoint("CENTER", Minimap, "CENTER", ex, ny)
+    b:Show()
+  end
+  local way, by = {}, {}
+  if TK.Lined("mini") then way, by = onWay(here) end
+  for _, a in ipairs(way) do stair(a, 16, 8) end
+  for _, a in ipairs(#stairs > 0 and allCases(here.i) or {}) do
+    if not by[a.g] and math.abs(a.x - here.x) < 60 and math.abs(a.y - here.y) < 60 then stair(a, 12, 13) end
+  end
+  -- (the map is open: its icons follow the way)
+  local sig = ""
+  for _, a in ipairs(way) do sig = sig .. a.g .. (a.up and "u" or "d") end
+  if sig ~= mm.sig then mm.sig = sig; if WorldMapFrame and WorldMapFrame:IsShown() then pcall(FP.RefreshMap, FP) end end
   for j = used + 1, #mm.pins do mm.pins[j]:Hide() end
   mm.n = used
 end
