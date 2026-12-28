@@ -27,6 +27,8 @@ I.Dungeon = DG
 DG.ARRIVE = {
   -- (the portal stands at 1804, 159, its way in from the west shut: you step out on its east side; r: how sure)
   [2999] = { { 1804, 148, 71, 4.712, "Ruins of Lordaeron Entrance", r = 20 } },
+  -- (the portal's model in the game's own files: -3704, -2371, among the dwarves' tents)
+  [2998] = { { -3704, -2371, 168, 1.571, "Excavation Site: Wetlands Entrance", r = 20 } },
   [33] = { { -229.13, 2109.18, 76.89, 1.267, "Shadowfang Keep Entrance" } },
   [34] = { { 54.23, 0.28, -18.34, 6.260, "Stormwind Stockades Entrance" } },
   [36] = { { -16.40, -383.07, 61.78, 1.860, "DeadMines Entrance" } },
@@ -1411,7 +1413,7 @@ local function boss(id, name)
   if list and #list > 0 then sure(list, 25, "fighting " .. n, "n:" .. n) elseif b and b.about then
     -- (only about right: a surer spot of yours stays; with the floor's height, or the way from here goes through the city below)
     local e, g = DG.Estimate(), DG.RoomAt(S.inst, b.x, b.y)
-    if not (e and e.r < 45 and dist(e, b) < 120) then DG.Offer(b.x, b.y, floorZ(b.x, b.y, g and g.z0 + 1), 45, "fighting " .. n) end
+    if not (e and e.r < 45 and dist(e, b) < 120) then DG.Offer(b.x, b.y, floorZ(b.x, b.y, g and g.z0 + 1), b.far or 45, "fighting " .. n) end
   else landmark(n, { "c" }, 25, "fighting") end
 end
 I:On("ENCOUNTER_START", function(id, name) if not S then return end; boss(id, name); local n = encounter(id, name); if n and DG.Alive then DG.Alive(n) end end)
@@ -1447,7 +1449,7 @@ function DG.Bosses()
       if list and list[1] then r.x, r.y, r.spots = list[1].x, list[1].y, #list end
       -- (nobody's data has him: about where he is - Bosses.lua)
       local at = not r.x and I.DBOSSAT and I.DBOSSAT[S.inst] and I.DBOSSAT[S.inst][r.name]
-      if at then r.x, r.y, r.about, r.hint, r.part = at[1], at[2], at[3], at.hint, at.part end
+      if at then r.x, r.y, r.about, r.hint, r.part, r.far = at[1], at[2], at[3], at.hint, at.part, at.far end
       -- (or where he stood when a fight with him began, from combat logs - ForeverDB's cseen: { map, x, y, times }. A few yards off, so still "about")
       local seen = not (list and list[1]) and r.key and db and type(db.cseen) == "table" and db.cseen[r.key]
       if type(seen) == "table" then
@@ -1455,7 +1457,7 @@ function DG.Bosses()
         for _, p in ipairs(seen) do
           if type(p) == "table" and p[1] == S.inst and type(p[2]) == "number" and type(p[3]) == "number" and (not best or (tonumber(p[4]) or 0) > (tonumber(best[4]) or 0)) then best = p end
         end
-        if best then r.x, r.y, r.about, r.hint = best[2], best[3], true, nil end
+        if best then r.x, r.y, r.about, r.hint, r.far = best[2], best[3], true, nil, nil end
       end
       out[#out + 1] = r
     end

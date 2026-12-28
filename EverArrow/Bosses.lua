@@ -55,4 +55,11 @@ I.DBOSSAT = {
     ["Bjork"] = { 1720, 430, "Market Street" }, ["Rath'mael"] = { 1588, 315, "Lordaeron Graveyard" },
     ["Lordaeron Captain"] = { hint = "Rare: west side of the ruins", part = "Rare" },
   },
+  -- Excavation Site: Wetlands: the guides agree on the areas (Saltspine goes round the marsh's lake, Shadetooth up and down the Thicket's path, the
+  -- Guardian stands in the arena of his site); the middle of each area, far: how far off he may be. The Highland Horror: no spot two of them agree on.
+  [2998] = {
+    ["Saltspine"] = { -3815, -2115, "Lost Marsh", far = 100 }, ["Shadetooth"] = { -3870, -1850, "Stalker's Thicket", far = 110 },
+    ["Highland Horror"] = { hint = "Alliance quest: by the Lost Dig Site", part = "Quest" },
+    ["Relic Guardian"] = { -4015, -1870, "Site of the Guardian", far = 60 },
+  },
 }
