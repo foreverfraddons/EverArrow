@@ -18,11 +18,18 @@ jobs:
         with:
           fetch-depth: 0
       - name: Ready for CurseForge?
+        id: ready
         run: |
           [ -n "$CF_API_KEY" ] || { echo "::error::Add the repository secret CF_API_KEY first."; exit 1; }
           grep -q '^## X-Curse-Project-ID:' EverArrow/EverArrow.toc || { echo "::error::Add '## X-Curse-Project-ID: <id>' to EverArrow/EverArrow.toc first."; exit 1; }
+          # (spaces and line breaks pasted along with the key are dropped)
+          key=$(printf %s "$CF_API_KEY" | tr -d '[:space:]"')
+          echo "::add-mask::$key"
+          [ "$key" = "$CF_API_KEY" ] || echo "The secret had spaces, quotes or line breaks around the key: dropped."
+          echo "$key" | grep -Eq '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' && echo "Shape: an upload token." || echo "Shape: not an upload token (8-4-4-4-12 letters and digits)."
+          echo "key=$key" >> "$GITHUB_OUTPUT"
           # does CurseForge take the key? (asked before the version is bumped; the key itself is never printed)
-          code=$(curl -s -o /tmp/versions.json -w '%{http_code}' --retry 4 --retry-delay 5 -H "X-Api-Token: $CF_API_KEY" https://wow.curseforge.com/api/game/versions)
+          code=$(curl -s -o /tmp/versions.json -w '%{http_code}' --retry 4 --retry-delay 5 -H "X-Api-Token: $key" https://wow.curseforge.com/api/game/versions)
           echo "CurseForge answered $code"
           [ "$code" = 200 ] || { echo "::error::CurseForge answered $code to the key in the secret CF_API_KEY (401 / 403: not a valid key, 5xx: CurseForge has trouble)."; exit 1; }
       - name: Lua syntax
@@ -45,5 +52,7 @@ jobs:
           git push --atomic origin HEAD:main "refs/tags/v$new-beta"
           echo "tag=v$new-beta" >> "$GITHUB_OUTPUT"
       - uses: BigWigsMods/packager@v2
+        env:
+          CF_API_KEY: ${{ steps.ready.outputs.key }}
         with:
           args: -g 1.60.1
