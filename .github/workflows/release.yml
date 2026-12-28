@@ -21,6 +21,10 @@ jobs:
         run: |
           [ -n "$CF_API_KEY" ] || { echo "::error::Add the repository secret CF_API_KEY first."; exit 1; }
           grep -q '^## X-Curse-Project-ID:' EverArrow/EverArrow.toc || { echo "::error::Add '## X-Curse-Project-ID: <id>' to EverArrow/EverArrow.toc first."; exit 1; }
+          # does CurseForge take the key? (asked before the version is bumped; the key itself is never printed)
+          code=$(curl -s -o /tmp/versions.json -w '%{http_code}' --retry 4 --retry-delay 5 -H "X-Api-Token: $CF_API_KEY" https://wow.curseforge.com/api/game/versions)
+          echo "CurseForge answered $code"
+          [ "$code" = 200 ] || { echo "::error::CurseForge answered $code to the key in the secret CF_API_KEY (401 / 403: not a valid key, 5xx: CurseForge has trouble)."; exit 1; }
       - name: Lua syntax
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1 > /dev/null
