@@ -663,6 +663,24 @@ local askFrame
 local function askRoads(text, onYes, onNo)
   local T = Q.T
   if not (T and T.Button and T.Text and CreateFrame) then return end
+  -- (user 2026-12-28: "when asking for shorest/safest(walking paths) make sure that menu is using the right look": it was still the old window)
+  if Q.Card then
+    if not askFrame then
+      askFrame = Q.Card("EverArrowRoadsAsk", 400)
+      askFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+      askFrame:SetPoint("CENTER", 0, 160)
+      if UISpecialFrames then table.insert(UISpecialFrames, "EverArrowRoadsAsk") end
+      Q.Panel.Kit.Use()
+    end
+    local f = askFrame
+    local head, rest = text:match("^(.-)%.?\n(.*)$")
+    f.Set({ head = head or "Stick to the roads?", text = rest or text,
+      rows = { { { "Roads", function() f:Hide(); onYes() end, true }, { "Shortest way", function() f:Hide(); onNo() end } } } })
+    f.yes, f.no = f.b[1], f.b[2]
+    f.key = nil
+    f:Show()
+    return
+  end
   if not askFrame then
     local f
     if T.Window then
@@ -729,8 +747,17 @@ function N.AskRoads(key, from, to)
   local txt = ("A long walk: about %s.\nStick to the roads? That way is %s longer (about %s), %d%% of it on roads."):format(
     Q.Yards and Q.Yards(l1) or math.floor(l1) .. " yd", Q.Yards and Q.Yards(math.max(0, extra)) or math.floor(extra) .. " yd",
     Q.Time and Q.Time(math.max(0, secs)) or math.floor(secs) .. " s", math.floor(s2 * 100 + 0.5))
-  askRoads(txt, function() roadChoice[key] = true; N.ForgetRoutes() end, function() roadChoice[key] = false end)
-  if askFrame then askFrame.key = key end
+  local function ask()
+    askRoads(txt, function() roadChoice[key] = true; N.ForgetRoutes() end, function() roadChoice[key] = false end)
+    if askFrame then askFrame.key = key end
+  end
+  -- (the first time: what the question is about, and whether to be asked at all - Intro.lua)
+  -- closed without an answer (a fight, a flight): this walk is asked about again, once nothing is in the way
+  local function again()
+    if Q.InCombat() or upInTheAir() or Q.Intro.Active() or Q.Intro.Tip() then Q.After(2, again) return end
+    roadAsked[key] = nil; N.ForgetRoutes()
+  end
+  if not (Q.Intro and Q.Intro.RoadsTip(ask, function() Q.After(1, again) end)) then ask() end
 end
 
 function N:Path(from, to, oneLeg)

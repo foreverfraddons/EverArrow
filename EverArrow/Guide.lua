@@ -132,11 +132,13 @@ local function build()
   close.x:SetText("x")
   close:SetScript("OnEnter", function(s) s.x:SetTextColor(1, 0.4, 0.35) end)
   close:SetScript("OnLeave", function(s) s.x:SetTextColor(T.rgba(T.c.dim)) end)
-  close:SetScript("OnClick", function() TK:Stop("you") end)
+  -- (the first walk shows an example: its buttons do nothing to what really leads)
+  local function example() return I.Panel and I.Panel.guiding end
+  close:SetScript("OnClick", function() if not example() then TK:Stop("you") end end)
   f.skip = T.Button(f, "Skip step", 62, 18)
   f.skip:SetPoint("BOTTOMRIGHT", -8, 7)
   f.skip.tip = SKIP_TIP
-  f.skip:SetScript("OnClick", function() G:Next(true) end)
+  f.skip:SetScript("OnClick", function() if not example() then G:Next(true) end end)
   -- the flight's progress (only while in the air)
   f.bar = CreateFrame("Frame", nil, f)
   f.bar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 64, 30)
@@ -153,7 +155,7 @@ local function build()
   f.redo = T.Button(f, "Re-route", 58, 18)
   f.redo:SetPoint("RIGHT", f.skip, "LEFT", -4, 0)
   f.redo.tip = "Work the way out again from where you are now."
-  f.redo:SetScript("OnClick", function() G:Replan(true) end)
+  f.redo:SetScript("OnClick", function() if not example() then G:Replan(true) end end)
   f:Hide()
 end
 

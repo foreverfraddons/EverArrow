@@ -395,13 +395,13 @@ local function controls(f)
   local c = CreateFrame("Frame", nil, f)
   c:SetSize(310, 26)
   c.skip = button(c, "Skip step", 78, 26); c.skip.tip = SKIP_TIP
-  c.skip:SetScript("OnClick", function() G:Next(true) end)
+  c.skip:SetScript("OnClick", function() if not P.guiding then G:Next(true) end end)
   c.redo = button(c, "New way", 78, 26); c.redo.tip = "Work the way out again from where you are now."
-  c.redo:SetScript("OnClick", function() G:Replan(true) end)
+  c.redo:SetScript("OnClick", function() if not P.guiding then G:Replan(true) end end)
   c.stop = button(c, "Stop", 66, 26); c.stop.tip = "Stop leading here."
-  c.stop:SetScript("OnClick", function() TK:Stop("you") end)
+  c.stop:SetScript("OnClick", function() if not P.guiding then TK:Stop("you") end end)
   c.wrong = button(c, "Wrong?", 66, 26); c.wrong.tip = WRONG_TIP
-  c.wrong:SetScript("OnClick", function() I.Keys.Wrong() end)
+  c.wrong:SetScript("OnClick", function() if not P.guiding then I.Keys.Wrong() end end)
   c.set = function(o, center)
     local list, w = {}, 0
     for _, e in ipairs({ { c.skip, o.skip and not o.hearth }, { c.redo, o.redo and not o.hearth }, { c.wrong, not o.hearth }, { c.stop, true } }) do
@@ -445,6 +445,7 @@ local function handle(b, root, style)
   b:SetScript("OnDragStart", function() if not P.Locked() then root.moving = true; root:StartMoving() end end)
   b:SetScript("OnDragStop", function() if root.moving then root.moving = nil; saveSpot(root, style) end end)
   b:SetScript("OnClick", function()
+    if P.guiding then return end
     if IsShiftKeyDown and IsShiftKeyDown() then TK:Stop("you") elseif I.Menu and I.Menu.Open then I.Menu:Open() end
   end)
   b:SetScript("OnEnter", tooltip)
@@ -454,7 +455,7 @@ end
 local function hovered(f, spots)
   local now = GetTime()
   for _, s in ipairs(spots) do if s:IsShown() and s.IsMouseOver and s:IsMouseOver() then f.over = now end end
-  return f.over ~= nil and now - f.over < 0.8 and not P.preview
+  return f.over ~= nil and now - f.over < 0.8 and (P.guiding or not P.preview) and true or false
 end
 
 -- ------------------------------------------------------------------ 1. one bar
@@ -640,15 +641,15 @@ local function buildBar()
   c:SetSize(BW, 28)
   c.next = word(c, 13, "dim")
   c.skip = barButton(c, "Skip", 54, 28); c.skip.tip = SKIP_TIP
-  c.skip:SetScript("OnClick", function() G:Next(true) end)
+  c.skip:SetScript("OnClick", function() if not P.guiding then G:Next(true) end end)
   c.redo = barButton(c, "New way", 78, 28); c.redo.tip = "Work the way out again from where you are now."
-  c.redo:SetScript("OnClick", function() G:Replan(true) end)
+  c.redo:SetScript("OnClick", function() if not P.guiding then G:Replan(true) end end)
   c.map = barButton(c, "Map", 54, 28); c.map.tip = "Open the world map."
   c.map:SetScript("OnClick", function() if ToggleWorldMap and not I.InCombat() then pcall(ToggleWorldMap) end end)
   c.stop = barButton(c, "Stop", 54, 28); c.stop.tip = "Stop leading here."
-  c.stop:SetScript("OnClick", function() TK:Stop("you") end)
+  c.stop:SetScript("OnClick", function() if not P.guiding then TK:Stop("you") end end)
   c.wrong = barButton(c, "Wrong way?", 92, 28); c.wrong.tip = WRONG_TIP
-  c.wrong:SetScript("OnClick", function() I.Keys.Wrong() end)
+  c.wrong:SetScript("OnClick", function() if not P.guiding then I.Keys.Wrong() end end)
   c:Hide()
   dress()
   f:Hide()
@@ -1090,6 +1091,30 @@ function P:Preview(on)
     if P.On() then P:Apply() end
     if TK.UpdateArrow then pcall(TK.UpdateArrow) end
   end
+end
+-- the first walk (Intro.lua): the example as in the layout mode, but it can be pointed at and dragged; its buttons do nothing
+function P:Guide(on)
+  local L = I.Layout and I.Layout.Active and I.Layout:Active()
+  if on then
+    P.guiding = true
+    if P.On() then
+      P:Preview(true)
+      for _, f in pairs(frames()) do local m = f.face or f; m:EnableMouse(true); f.over = nil end
+    else pcall(TK.Preview, TK, true); pcall(G.Preview, G, true); pcall(I.HeadsUp.Preview, I.HeadsUp, true) end
+  elseif P.guiding then
+    P.guiding = nil
+    -- (the layout mode was opened meanwhile: the example is its own now)
+    if L then return end
+    P:Preview(false)
+    pcall(TK.Preview, TK, false); pcall(G.Preview, G, false); pcall(I.HeadsUp.Preview, I.HeadsUp, false)
+  end
+end
+-- (its buttons come and go as you point at it) -> it has been pointed at
+function P.GuideDraw()
+  local f = P.guiding and P.preview and frames()[P.Style()]
+  if not f then return false end
+  pcall(draw, EXAMPLE)
+  return f.over ~= nil
 end
 function P.Size()
   local f = P.On() and P.Frame()

@@ -1,5 +1,9 @@
 package-as: EverArrow
 
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
 move-folders:
   EverArrow/EverArrow: EverArrow
 

@@ -1,0 +1,18 @@
+# EverArrow
+
+## First release on CurseForge (beta)
+
+One arrow for everything you track in WoW: Forever, and it finds the real way there.
+
+**New in this version**
+- **A first walk for new players.** Follow the arrow once, see what its buttons do, pick how it looks. It takes about a minute and can be skipped.
+- **Tips when they matter.** Flights, hearthstone, ships, stairs, herbs, roads and dungeon maps are each explained with one question, the first time they come up. Never in a fight, never two in a row.
+- **One setup at a time.** If another addon is still setting itself up, EverArrow waits until it is done.
+- **Settings > Guide and tips:** play the walk again, turn tips on or off, or open any of them. Also `/everarrow guide`.
+- The question about staying on the roads has the same look as everything else.
+- Maps for eight more dungeons, and every dungeon map checked again.
+
+**Good to know**
+- Needs ForeverDB. The CurseForge app installs it for you.
+- Eight of WoW: Forever's own dungeons have a map with their bosses, but no route is drawn inside them yet.
+- Used EverArrow before? Your settings stay as they are, and the first walk doesn't start by itself.

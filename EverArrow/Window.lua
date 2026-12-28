@@ -352,6 +352,28 @@ local function define()
       sw("Do TomTom's job", flag("tomtom", function(on) if on and I.Providers then I.Providers:StandIn() elseif not on then I:Print("Off after the next /reload.") end end)) } },
     { title = "Sharing", rows = { sw("Share with ForeverDB", flag("share", function() if I.Share then I.Share:Hand() end end)) } },
   } })
+  -- (Intro.lua: the first walk again, and the cards that explain a thing the first time it comes up)
+  local IN = I.Intro
+  local list = {}
+  for k, d in ipairs(IN.TIPS) do
+    list[k] = { t = "own", l = d.name, inline = true, find = "Guide, Tips", build = function(f)
+      local h = CreateFrame("Frame", nil, f)
+      h:SetSize(360, 30)
+      h.show = button(h, "Show", 70, 28); h.show:SetPoint("RIGHT")
+      h.show:SetScript("OnClick", function() S.Close(); IN.ShowTip(d.id, true) end)
+      h.said = K.word(h, 13, "dim", false, "RIGHT"); h.said:SetPoint("RIGHT", h.show, "LEFT", -14, 0); h.said:SetWidth(270)
+      function h.Refresh()
+        if IN.Store().seen[d.id] then h.said:SetText(IN.Now(d.id)); tint(h.said, "text")
+        else h.said:SetText("Comes up when you get there"); tint(h.said, "dim") end
+      end
+      return h
+    end }
+  end
+  add("tips", "Guide and tips", { cards = {
+    { rows = { { t = "button", l = "The first walk", n = "How the arrow works, and how it looks", b = "Walk it again", fn = function() IN.Start() end } } },
+    { title = "The first time something comes up", rows = { sw("Explain new things as I play", IN.TipsOn, function(on) IN.SetTips(on) end) } },
+    { title = "What it explains", rows = list },
+  } })
   S.pages.guides.cards[1].rows[2].n = "Guidelime, OpenXP, Dugi and Zygor: the step their own arrow shows. RestedXP and Questie work as before."
 end
 

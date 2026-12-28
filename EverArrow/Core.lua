@@ -7,8 +7,8 @@ local ADDON = ...
 local I = {}
 _G.EverArrow = I
 I.name = ADDON or "EverArrow"
-I.version = "0.6.115"
-I.REV = 137
+I.version = "0.6.116"
+I.REV = 138
 I.MEDIA = "Interface\\AddOns\\EverArrow\\Media\\"
 
 -- WoW 12 "secret" values (GUIDs / names in some situations): never touch them as strings
@@ -185,7 +185,10 @@ end
 I.ReadPlayer = readPlayer
 
 function I:InitDB()
+  local new = type(EverArrowDB) ~= "table" or next(EverArrowDB) == nil
   EverArrowDB = fill(EverArrowDB or {}, DEFAULT_GLOBAL)
+  -- (Intro.lua: the first walk and the cards are for new accounts; who had EverArrow before finds them in the settings)
+  if type(EverArrowDB.intro) ~= "table" then EverArrowDB.intro = new and { seen = {} } or { done = true, tips = false, seen = {} } end
   EverArrowChar = fill(EverArrowChar or {}, DEFAULT_CHAR)
   -- (r90, T-0023: before this, the world map's word was taken for which flight paths are yours, and it calls every one of
   -- them found - the list is worthless and starts again from the flight maps you open)
