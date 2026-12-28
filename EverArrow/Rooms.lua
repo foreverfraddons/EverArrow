@@ -2641,6 +2641,18 @@ I.DROOMS = {
   [2959] = { -- City of Dalaran
     names = { "The Violet Hold", "The Underbelly", "Cantrips & Crows", "Sewer", "Dalaran", "Dalaran Orphanage", "A Hero's Welcome", "Presage Plaza", "Talismanic Textiles", "First to your Aid", "The Silver Enclave", "Sisters Sorcerous", "Trade District", "Forge of Fate", "Cartier & Co. Fine Jewelry", "The Agronomical Apothecary", "The Scribes' Sacellum", "Violet Plates and Framing", "The Wonder Works", "The Threads of Fate", "Runeweaver Lounge", "Tempered Tomes", "The Militant Mystic", "Langrom's Leather", "Glorious Goods", "The Arsenal Absolute", "Eclipse with Shears", "Archival Exhibit", "Dalaran Visitor Center", "Curiosities & Moore", "One More Glass", "The Dalaran Charter", "The Violet Gate", "Dalaran Merchant's Bank", "Magical Menagerie", "City of Dalaran", "The Linguist's Lounge", "Antonidas' Antiquities", "The Violet Citadel", "The Sky Enclave", "The Purple Parlor" },
     open = true,
+    -- (user 2026-12-28: "City of dalaran missing different floors and ways to detect which floor your on") Its floors, from the ground up: a room is on
+    -- the one that has its name (names) or its height (z0), else on the city's (rest). z: the height that stands for it; lo: from which height a
+    -- spot is on it, top: up to which (its rooms' pictures reach higher: the street over them); sky: open to the sky, the land is its map. soft: the game's own
+    -- pictures have flat white patches there, toned down. links: where one goes over into another { x, y, floor, floor }, from the walking map:
+    -- the pipe's mouth by the landing, the stairs by the Citadel, the stairs by the Violet Gate.
+    floors = {
+      { "The Violet Hold", z = -83, lo = -1000, z0 = { -200, -50 }, soft = true },
+      { "The Underbelly", z = 44, lo = -20, names = { "The Underbelly", "Sewer", "Cantrips & Crows" }, top = 88, soft = true },
+      { "Dalaran", z = 105, lo = 78, rest = true, sky = true },
+      { "The Purple Parlor", z = 295, lo = 250, z0 = { 250, 400 } },
+      links = { { 20, 224, 2, 3 }, { 332, 358, 2, 3 }, { 141, 283, 2, 3 } },
+    },
     -- (tools/dungeons/land59.py, with ticket T-0047: the rooms and the land of the dungeon itself, no longer all of Hillsbrad and Alterac round it)
     ground = { 6982326, 800, 800, 6982332, 266.7, 800, 6982439, -266.7, 800, 6982445, -800, 800, 6982322, 800, 266.7, 6982328, 266.7, 266.7, 6982441, -266.7, 266.7, 6982447, -800, 266.7, 6982391, 800, -266.7, 6982395, 266.7, -266.7, 6982489, -266.7, -266.7, 6982485, -800, -266.7 },
     { -108.5, 32.1, 1, 8112893, -63, 449.7, 128, 128, -0.262, 8280029, -96.2, 326, 128, 128, -0.262, 8280031, 60.6, 416.6, 128, 128, -0.262, 8280033, 27.5, 292.9, 128, 128, -0.262 },

@@ -43,8 +43,9 @@ local function outline(S, vz)
   local n = 0
   local src = I.DOUTLINE and I.DOUTLINE[S.inst]
   local many = #DG.Levels(S.inst) >= 2
+  local F, fk = DM.FloorShown(V)
   for _, l in ipairs(src or {}) do
-    local mine = not many or not vz or math.abs(l[1] - vz) <= 14
+    local mine = not many or not vz or (F and DG.LevelAt(S.inst, l[1]) == fk) or (not F and math.abs(l[1] - vz) <= 14)
     local px, py = DM.ToPx(V, l[#l - 1], l[#l])
     for j = 2, #l - 1, 2 do
       local x, y = DM.ToPx(V, l[j], l[j + 1])
@@ -107,7 +108,7 @@ function GL.Draw()
   V.canvas:SetAlpha(1 - clear() / 100)
   V.over:SetAlpha(math.max(0.3, 1 - clear() / 140))
   local z = math.max(0.62, math.min(1.15, size() / 100))
-  outline(S, e and e.z)
+  outline(S, (select(2, DG.FloorNow())))
   -- your way
   local n = 0
   local route = DG.Route()

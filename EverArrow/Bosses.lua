@@ -84,4 +84,15 @@ I.DBOSSAT = {
     ["Highland Horror"] = { hint = "Alliance quest: by the Lost Dig Site", part = "Quest" },
     ["Relic Guardian"] = { -4015, -1870, "Site of the Guardian", far = 60 },
   },
+  -- City of Dalaran: the floor each is on and where, as the published guides agree (wowf.io, WoW-Pro, Warcraft Tavern, 2026-12-28); no exact spots known.
+  -- (floor: Rooms.lua. The Mana Devourer: at the Violet Hold's entrance or inside it, the guides differ - no floor. Mana Elemental, Mana Wraith: nothing)
+  [2959] = {
+    ["Atrexis the Grave Knight"] = { hint = "The big ritual circle", part = "Underbelly", floor = 2 },
+    ["Lyn the Ignored"] = { hint = "Secret: a summoning circle", part = "Underbelly", floor = 2 },
+    ["Arcane Anomaly"] = { hint = "The landing outside the sewers", part = "Dalaran", floor = 3 },
+    ["Mana Devourer"] = { hint = "The Violet Hold", part = "Violet Hold" },
+    ["Fel Ancient"] = { hint = "The square in the middle", part = "Dalaran", floor = 3 },
+    ["Unstable Sentinel"] = { hint = "The shopping streets in the west", part = "Dalaran", floor = 3 },
+    ["Shade of the Archmage"] = { hint = "Top of the Citadel: Modera's portal", part = "Purple Parlor", floor = 4 },
+  },
 }

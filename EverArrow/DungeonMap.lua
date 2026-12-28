@@ -136,10 +136,20 @@ local function bounds(inst)
   end
   return R.box
 end
+-- the floors with names of their own (Rooms.lua), the one shown in this view, yours; nil: none here
+function DM.FloorShown(V)
+  local S = DG.State()
+  local R = S and DG.Rooms and DG.Rooms(S.inst)
+  if not (R and R.floors) then return nil end
+  local mine = DG.FloorNow()
+  return R.floors, V.vz and DG.LevelAt(S.inst, V.vz) or mine, mine
+end
 local function fit(V)
   local S = DG.State()
   local k, P = partOf(V, S)
-  local b = P and P[k] or S and bounds(S.inst)
+  -- (a place with floors of its own: the one shown)
+  local F, fk = DM.FloorShown(V)
+  local b = P and P[k] or F and fk and F[fk].box or S and bounds(S.inst)
   if not b then return false end
   local w, h = sizeOf(V)
   local cw = DM.CardWidth and DM.CardWidth(V) or 0
@@ -233,10 +243,11 @@ end
 -- one picture: its texture box is the turned picture's upright bounding box, and its 4 corners' texture coords put the
 -- picture in it turned (affine SetTexCoord - no SetRotation, which only turns the image inside an upright box, scaled
 -- down); what falls outside the picture is clamped to clear
--- st: land (dark) / open (the land when it is the map) / other (another floor, over or under yours) / street / near / mine
+-- st: soft (a floor whose pictures are toned down) / deep (the land over or under a closed floor) / land (dark) / open (the land when it is the map) / other (another floor, over or under yours) / street / near / mine
 local LOOK = {
   land = { "BACKGROUND", 3, 0.42, 0.42, 0.42, 1 }, open = { "BACKGROUND", 3, 0.92, 0.92, 0.92, 1 },
   other = { "BORDER", 0, 0.55, 0.55, 0.62, 0.2, true }, street = { "BORDER", 1, 1, 1, 1, 1 },
+  soft = { "BORDER", 3, 0.74, 0.8, 0.88, 1 }, deep = { "BACKGROUND", 3, 0.2, 0.2, 0.23, 1 },
   near = { "BORDER", 2, 0.86, 0.86, 0.86, 1 }, mine = { "BORDER", 3, 1, 1, 1, 1 },
 }
 local function pic(V, p, px, py, s, st)
@@ -289,6 +300,16 @@ local function looks(inst, R, vz)
   if lookCache.key == key then return lookCache.t end
   local out, floor = {}, {}
   local levels = DG.Levels and #DG.Levels(inst) or 0
+  -- (floors with names of their own: a room is on one of them; the others faint, and nothing of what's under the open city)
+  if R.floors and vz then
+    local k = DG.LevelAt(inst, vz)
+    for _, g in ipairs(R.groups) do
+      if g.fl == k then out[g] = R.floors[k].soft and "soft" or g.out and "street" or "mine"
+      elseif not R.floors[k].sky and not g.out then out[g] = "other" end
+    end
+    lookCache.key, lookCache.t = key, out
+    return out
+  end
   for _, g in ipairs(R.groups) do
     if g.out then out[g] = "street"
     elseif levels < 2 or not vz or onFloor(vz, g.z0, g.z1) then out[g] = vz and "mine" or "near"; floor[#floor + 1] = g end
@@ -305,17 +326,19 @@ local function looks(inst, R, vz)
   lookCache.key, lookCache.t = key, out
   return out
 end
-local ORDER = { "mine", "near", "street", "other" }
+local ORDER = { "mine", "soft", "near", "street", "other" }
 local function drawRooms(V, S, vz)
   local R = DG.Rooms and DG.Rooms(S.inst)
   if not R then return false end
   if V.mini and not V.full then return true end
   local s = scaleOf(V)
   local L = looks(S.inst, R, vz)
+  local under = R.open and "open" or "land"
+  if R.floors and vz and not R.floors[DG.LevelAt(S.inst, vz)].sky then under = "deep" end
   if shown("land") or R.open then
     for _, p in ipairs(R.ground or {}) do
       local px, py = toPx(V, p.x, p.y)
-      if inView(V, px, py, p.w / s / 2) then pic(V, p, px, py, s, R.open and "open" or "land") end
+      if inView(V, px, py, p.w / s / 2) then pic(V, p, px, py, s, under) end
     end
   end
   -- (the floor shown first: when the pictures run out, it's the others that go)
@@ -526,6 +549,16 @@ local function floorOf(V, x, y)
   local S = DG.State()
   local R = S and DG.Rooms(S.inst)
   local z = S and I.Mesh and I.Mesh.SpawnZ and I.Mesh.SpawnZ(S.inst, x, y)
+  if R and R.floors then
+    local k = z and DG.FloorAt(S.inst, x, y, z)
+    if not z then
+      for _, g in ipairs(R.groups) do
+        if x >= g.x0 and x <= g.x1 and y >= g.y0 and y <= g.y1 then if k and k ~= g.fl then return end k = g.fl end
+      end
+    end
+    if k then V.vz = R.floors[k].z end
+    return
+  end
   if z then if #DG.Levels(S.inst) >= 2 then V.vz = z end return end
   local one, many = nil, false
   for _, g in ipairs(R and R.groups or {}) do
@@ -953,6 +986,10 @@ function DM.ShowBoss(b, px, py, V, keep)
       V.card:Show()
       frameOn(V, { { x = x, y = y } }, math.min(V.s or 1, 1))
       if b.x then floorOf(V, x, y) end
+    elseif b.floor then
+      -- (no spot known, but his floor is)
+      local F = DM.FloorShown(V)
+      if F and F[b.floor] then V.vz = F[b.floor].z; fit(V) end
     end
   end
   draw(V)
@@ -1166,7 +1203,7 @@ local function stairMarker(V, c, px, py, vz)
   btn.stair = c
   local goes = up and c.hi or c.lo
   btn.onEnter = function(self)
-    tip(self, { { up and down and "Stairs up and down" or (up and "Stairs up" or "Stairs down") }, { "Click to see that floor", 0.5, 0.9, 0.5 } })
+    tip(self, { { up and down and "Stairs up and down" or c.to and ((up and "Up to " or "Down to ") .. c.to) or (up and "Stairs up" or "Stairs down") }, { "Click to see that floor", 0.5, 0.9, 0.5 } })
   end
   btn.onClick = function() untip(); V.vz = goes; DM.Draw() end
 end
@@ -1648,7 +1685,18 @@ function draw(V)
       if fit(V) then V.follow, V.fitted = true, S.inst .. ":" .. math.floor(V.w) .. ":" .. cardWidth(V) elseif t then V.cx, V.cy = t.pt.x, t.pt.y end
     end
     -- the floor shown: yours, unless you looked at another
-    local myZ = e and e.z
+    -- (another dungeon: a floor picked in the last one says nothing here)
+    if V.inst ~= S.inst then if V.inst then V.vz = nil end V.inst, V.myFloor = S.inst, nil end
+    local F, _, myFloor = DM.FloorShown(V)
+    -- (you went to another floor: the map goes with you)
+    if F and V.myFloor ~= myFloor then
+      if V.myFloor and myFloor then V.vz, V.fitted = nil, nil end
+      V.myFloor = myFloor
+      -- (following you, and your spot is known: on you; else all of that floor)
+      if not V.mini and not (V.follow and e) then local was = V.follow; fit(V); V.follow = was end
+    end
+    local _, floorZ = DG.FloorNow()
+    local myZ = floorZ
     local vz = V.vz or myZ
     local hasRooms = drawRooms(V, S, vz)
     local levels = DG.Levels and DG.Levels(S.inst) or {}
@@ -1726,7 +1774,15 @@ function draw(V)
       end
     end
     -- stairs and ramps from the floor shown (a dungeon with floors over each other; not zoomed far out)
-    if shown("stairs") and vz and #levels >= 2 and scaleOf(V) <= 2.2 and DG.Transitions then
+    if F and shown("stairs") and vz then
+      -- (where a floor with a name goes over into another)
+      local k = DG.LevelAt(S.inst, vz)
+      for _, l in ipairs(F.links) do
+        local to = l[3] == k and l[4] or l[4] == k and l[3]
+        local px, py = toPx(V, l[1], l[2])
+        if to and inView(V, px, py, 0) then V.nt = V.nt + 1; stairMarker(V, { x = l[1], y = l[2], lo = F[math.min(k, to)].z, hi = F[math.max(k, to)].z, to = F[to].name }, px, py, vz) end
+      end
+    elseif shown("stairs") and vz and #levels >= 2 and scaleOf(V) <= 2.2 and DG.Transitions then
       local kept = {}
       for _, tr in ipairs(DG.Transitions(S.inst)) do
         if tr.lo <= vz + 5 and tr.hi >= vz - 5 then
@@ -1862,7 +1918,8 @@ function draw(V)
     if shown("names") and not V.mini then
       local R = DG.Rooms(S.inst)
       for name, nm in pairs(R and R.byName or {}) do
-        if nm.useful and name ~= S.name then
+        local fk = F and vz and DG.LevelAt(S.inst, vz)
+        if nm.useful and name ~= S.name and not (fk and not (nm.fl and nm.fl[fk])) then
           n.names = (n.names or 0) + 1
           -- (on the room of that name nearest the middle of them all)
           local mx, my = (nm.x0 + nm.x1) / 2, (nm.y0 + nm.y1) / 2
@@ -1870,7 +1927,7 @@ function draw(V)
           for _, g in ipairs(nm.groups) do
             local gx, gy = (g.x0 + g.x1) / 2, (g.y0 + g.y1) / 2
             local d = (gx - mx) ^ 2 + (gy - my) ^ 2
-            if not bd or d < bd then bx, by, bd = gx, gy, d end
+            if (not fk or g.fl == fk) and (not bd or d < bd) then bx, by, bd = gx, gy, d end
           end
           local px, py = toPx(V, bx, by)
           -- (not when the area is smaller on the screen than its own name)
@@ -1911,7 +1968,7 @@ function draw(V)
       else
         local k = DG.LevelAt(S.inst, vz)
         local mine = DG.LevelAt(S.inst, myZ)
-        V.floorText:SetText(k and ("Floor " .. k .. " of " .. #levels .. ((mine and mine == k) and " (you)" or "")) or "All floors")
+        V.floorText:SetText(F and k and (F[k].name .. " (" .. k .. " of " .. #F .. (mine == k and ", you" or "") .. ")") or k and ("Floor " .. k .. " of " .. #levels .. ((mine and mine == k) and " (you)" or "")) or "All floors")
       end
     end
     if V.title and V.title.SetText and S.name then V.title:SetText(S.name) end
@@ -2025,6 +2082,13 @@ local function controls(V, bar, top)
     end
     local L = DG.Levels(S.inst)
     if #L == 0 then return end
+    local F, fk = DM.FloorShown(V)
+    if F then
+      -- (all of that floor in view)
+      fk = fk and fk + dir or (dir > 0 and 1 or #F)
+      if F[fk] then V.vz = F[fk].z; fit(V); draw(V) end
+      return
+    end
     local e = DG.Estimate()
     local k = DG.LevelAt(S.inst, V.vz or (e and e.z))
     k = k and k + dir or (dir > 0 and 1 or #L)

@@ -130,7 +130,7 @@ local function save()
   -- (followed by a ping: where you are now, not where it began)
   local a, p = S.anchor, I.Ping and I.Ping.At()
   if a and p then a = { x = p.x, y = p.y, z = p.z or a.z, r = p.r, why = a.why, t = a.t } end
-  I.char.dgState = { inst = S.inst, anchor = a, moved = S.moved, at = time and time() or 0 }
+  I.char.dgState = { inst = S.inst, anchor = a, moved = S.moved, floor = S.floor, at = time and time() or 0 }
 end
 
 local function spawnZ(x, y)
@@ -926,6 +926,39 @@ function DG.Rooms(inst)
     end
     n.area = true
   end
+  -- (a place with floors of its own names: which one each room is on, and each name; a floor's box: its named rooms)
+  if src.floors then
+    local F = { links = src.floors.links or {} }
+    out.floors = F
+    for k, f in ipairs(src.floors) do if f.sky then F.city = k end end
+    local byName, rest = {}, nil
+    for k, f in ipairs(src.floors) do
+      F[k] = { name = f[1], z = f.z, lo = f.lo, sky = f.sky, soft = f.soft, z0 = f.z0, top = f.top }
+      for _, nm in ipairs(f.names or {}) do byName[nm] = k end
+      if f.rest then rest = k end
+    end
+    for _, g in ipairs(out.groups) do
+      local k = g.name and byName[g.name]
+      for j, f in ipairs(F) do if not k and f.z0 and g.z0 >= f.z0[1] and g.z0 <= f.z0[2] then k = j end end
+      g.fl = k or rest
+      if g.out then F[g.fl].opens = true end
+      if g.name then
+        local f, n = F[g.fl], out.byName[g.name]
+        f.box = f.box or { 1e9, -1e9, 1e9, -1e9 }
+        f.box[1], f.box[2], f.box[3], f.box[4] = math.min(f.box[1], g.x0), math.max(f.box[2], g.x1), math.min(f.box[3], g.y0), math.max(f.box[4], g.y1)
+        n.fl = n.fl or {}
+        n.fl[g.fl] = (n.fl[g.fl] or 0) + 1
+        -- (the name's rooms on this floor alone: the Violet Hold's gate, not its cells)
+        n.on = n.on or {}
+        local o = n.on[g.fl] or { groups = {}, x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9 }
+        n.on[g.fl] = o
+        o.groups[#o.groups + 1] = g
+        o.x0, o.x1, o.y0, o.y1 = math.min(o.x0, g.x0), math.max(o.x1, g.x1), math.min(o.y0, g.y0), math.max(o.y1, g.y1)
+        local span = math.max(o.x1 - o.x0, o.y1 - o.y0)
+        o.r, o.useful = math.max(8, span / 2), span <= 420 and #o.groups <= 3
+      end
+    end
+  end
   for name, n in pairs(out.byName) do
     -- (a name over the whole place - "The Deadmines" on 25 rooms - says nothing about where in it you are; a big one -
     -- Stratholme's Gauntlet, 350 yd - says what it says: somewhere in it. r85: up to 420 yd, its margin its real half)
@@ -1060,6 +1093,70 @@ local function floorZ(x, y, hint)
 end
 DG.FloorZ = floorZ
 
+-- the floor you're on in a place whose floors have names of their own (Rooms.lua: floors): the game's name for where you are is true wherever that
+-- room is, also a name too wide to say more ("The Underbelly", 8 rooms). A name two floors have ("Dalaran": streets, and a room by the Parlor): the
+-- one of them you were on; out under the sky, only the rooms open to it count, and the other way round.
+local function setFloor(k, why)
+  if not (S and k) or S.floor == k then return end
+  S.floor = k
+  local F = DG.Rooms(S.inst).floors
+  note("floor " .. k .. ", " .. F[k].name .. ": " .. tostring(why))
+  -- (the last spot you were known at was on another: its height isn't yours any more)
+  local a = S.anchor
+  if a and not (I.Ping and I.Ping.At()) and (not a.z or DG.FloorAt(S.inst, a.x, a.y, a.z) ~= k) then
+    local z = floorZ(a.x, a.y, F[k].z)
+    if z and DG.FloorAt(S.inst, a.x, a.y, z) == k then a.z = z
+    else
+      -- (nothing of this floor there: you came another way, a portal. The floor is known, the spot isn't)
+      S.anchor, S.moved, S.base, S.baseOdo, S.hyp, S.hypOdo = nil, 0, nil, nil, nil, nil
+    end
+    S.route, S.routeKey = nil, nil
+  end
+  save()
+  I:Fire("IN_DUNGEON", S.anchor)
+end
+local function nameFloor(sub)
+  local R = S and DG.Rooms(S.inst)
+  if not (R and R.floors and type(sub) == "string") then return end
+  local ok, ind = pcall(IsIndoors)
+  if not ok or secret(ind) or type(ind) ~= "boolean" then ind = nil end
+  -- (no name, but the sky over you: not on a floor that is closed all over)
+  if sub == "" and ind == false and S.floor and not R.floors[S.floor].opens then setFloor(R.floors.city, "under the sky") return end
+  local n = R.byName[sub]
+  if not (n and n.fl) then return end
+  local can, some = {}, false
+  for _, g in ipairs(n.groups) do
+    if ind == nil or (g.out == true) ~= ind then can[g.fl] = (can[g.fl] or 0) + 1; some = true end
+  end
+  if not some then can = n.fl end
+  if S.floor and can[S.floor] then return end
+  local best
+  for k = 1, #R.floors do if can[k] and (not best or can[k] > can[best]) then best = k end end
+  setFloor(best, "in " .. sub)
+end
+-- the floor a spot is on (z: its height); nil: no floors here, or not known
+function DG.FloorAt(inst, x, y, z)
+  local R = DG.Rooms(inst)
+  if not (R and R.floors) then return DG.LevelAt(inst, z) end
+  local F, g = R.floors, x and y and z and DG.RoomAt(inst, x, y, z)
+  local k = g and g.fl or DG.LevelAt(inst, z)
+  if k and x and z and F[k].top then
+    -- (higher than its rooms are walked, or no room of it anywhere near: the city, or the land round it)
+    local b = F[k].box
+    if z >= F[k].top or not g and (x < b[1] or x > b[2] or y < b[3] or y > b[4]) then return F.city end
+  end
+  return k
+end
+-- your floor, and the height that stands for it on the map
+function DG.FloorNow()
+  if not S then return nil end
+  local e = DG.Estimate()
+  local R = DG.Rooms(S.inst)
+  if not (R and R.floors) then return DG.LevelAt(S.inst, e and e.z), e and e.z end
+  local k = S.floor or (e and e.z and DG.FloorAt(S.inst, e.x, e.y, e.z)) or nil
+  return k, k and R.floors[k].z
+end
+
 -- the room you walked into, by the name the game gives it
 local BIGROOM = 60                            -- yd: from here on a room's middle says too little
 local function roomName(why)
@@ -1068,6 +1165,10 @@ local function roomName(why)
   if okS and secret(sub) then sig("room name: hidden") return end
   sub = okS and plain(sub) or nil
   if type(sub) == "string" then sub = sub:gsub("%s+$", "") end   -- (the client's own names have a blank at the end here and there: "The Coven ")
+  local was = S.floor
+  if type(sub) == "string" then nameFloor(sub) end
+  -- (another floor under the same name: walked into anew)
+  if S.floor ~= was then S.sub = nil end
   if type(sub) ~= "string" or sub == S.sub then return end
   do
     local R0 = DG.Rooms(S.inst)
@@ -1095,6 +1196,7 @@ local function roomName(why)
   if sub == "" then return end
   local R = DG.Rooms(S.inst)
   local n = R and R.byName[sub]
+  if n and n.on and S.floor and n.on[S.floor] and not (n.useful and #n.groups == #n.on[S.floor].groups) then n = n.on[S.floor] end
   if not (n and n.useful) then return end
   local e = DG.Estimate()
   if e then
@@ -1386,6 +1488,10 @@ local function enter(isLogin, isReload)
   end
   local saved = I.char and I.char.dgState
   local nowT = time and time() or 0
+  if (isLogin or isReload) and type(saved) == "table" and saved.inst == inst and nowT - (tonumber(saved.at) or 0) < 1800 then
+    local F = (DG.Rooms(inst) or {}).floors
+    S.floor = F and type(saved.floor) == "number" and F[saved.floor] and saved.floor or nil
+  end
   if (isLogin or isReload) and type(saved) == "table" and saved.inst == inst and type(saved.anchor) == "table"
     and nowT - (saved.at or 0) < 1800 then
     S.anchor, S.moved = saved.anchor, tonumber(saved.moved) or 0
@@ -1423,6 +1529,7 @@ local function boss(id, name)
   -- (where it stands: its own creature's spawn - Balnazzar is fought as Dathrohan)
   local b = DG.BossNamed and DG.BossNamed(n)
   local list = b and b.key and index(S.inst).keys[b.key]
+  if b and b.floor then setFloor(b.floor, "fighting " .. n) end
   if list and #list > 0 then sure(list, 25, "fighting " .. n, "n:" .. n) elseif b and b.about then
     -- (only about right: a surer spot of yours stays; with the floor's height, or the way from here goes through the city below)
     local e, g = DG.Estimate(), DG.RoomAt(S.inst, b.x, b.y)
@@ -1463,6 +1570,8 @@ function DG.Bosses()
       -- (nobody's data has him: about where he is - Bosses.lua)
       local at = not r.x and I.DBOSSAT and I.DBOSSAT[S.inst] and I.DBOSSAT[S.inst][r.name]
       if at then r.x, r.y, r.about, r.hint, r.part, r.far = at[1], at[2], at[3], at.hint, at.part, at.far end
+      local fl = I.DBOSSAT and I.DBOSSAT[S.inst] and I.DBOSSAT[S.inst][r.name]
+      if fl and fl.floor then r.floor = fl.floor end
       -- (or where he stood when a fight with him began, from combat logs - ForeverDB's cseen: { map, x, y, times }. A few yards off, so still "about")
       local seen = not (list and list[1]) and r.key and db and type(db.cseen) == "table" and db.cseen[r.key]
       if type(seen) == "table" then
@@ -1826,6 +1935,13 @@ DG.StackedOver = stackedOver
 function DG.Levels(inst)
   if levelCache[inst] then return levelCache[inst] end
   local R = DG.Rooms(inst)
+  -- (floors with names of their own: those)
+  if R and R.floors then
+    local out = {}
+    for k, f in ipairs(R.floors) do out[k] = f.z end
+    levelCache[inst] = out
+    return out
+  end
   local G = R and R.groups or {}
   local zs, st = {}, {}
   for i = 1, #G do
@@ -1858,6 +1974,8 @@ function DG.LevelAt(inst, z)
   local L, k = DG.Levels(inst), nil
   if #L == 0 or not z then return nil, #L end
   k = 1
+  local F = DG.Rooms(inst).floors
+  if F then for i, f in ipairs(F) do if z >= f.lo then k = i end end return k, #L end
   for i, lz in ipairs(L) do if z >= lz - 4 then k = i end end
   return k, #L
 end

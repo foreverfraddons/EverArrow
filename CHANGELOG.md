@@ -1,5 +1,12 @@
 # EverArrow
 
+## Unreleased
+
+- **City of Dalaran has its floors:** the Violet Hold's cells, the Underbelly, the city and the Purple Parlor, each on a map of its own. Up and Down go through them.
+- **It knows which one you are on,** by the area the game names, whether you are indoors, and the boss you fight. The map changes floor with you.
+- The three ways between the sewers and the city are marked. Click one to see the floor it leads to.
+- Each boss says which part he is in, as far as the published guides agree.
+
 ## First release on CurseForge (beta)
 
 One arrow for everything you track in WoW: Forever, and it finds the real way there.
