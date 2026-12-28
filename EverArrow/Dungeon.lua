@@ -28,6 +28,9 @@ DG.ARRIVE = {
   -- (the portal stands at 1804, 159, its way in from the west shut: you step out on its east side; r: how sure)
   [2999] = { { 1804, 148, 71, 4.712, "Ruins of Lordaeron Entrance", r = 20 } },
   -- (the portal's model in the game's own files: -3704, -2371, among the dwarves' tents)
+  -- (the same model in the other new dungeons that have one inside: in the Sunken Hollow's cave, and by the Ruby Spring)
+  [2970] = { { -13286.8, 2193.1, -48.4, 0, "The Drowned City Entrance", r = 20 } },
+  [3001] = { { -5924, -970.1, 66, 0, "The Shaper's Terrace Entrance", r = 25 } },
   [2998] = { { -3704, -2371, 168, 1.571, "Excavation Site: Wetlands Entrance", r = 20 } },
   [33] = { { -229.13, 2109.18, 76.89, 1.267, "Shadowfang Keep Entrance" } },
   [34] = { { 54.23, 0.28, -18.34, 6.260, "Stormwind Stockades Entrance" } },
@@ -931,6 +934,13 @@ function DG.Rooms(inst)
     n.useful = span <= 420 and (n.area or #n.groups <= 3 or #n.groups <= #out.groups * 0.6)
   end
   out.ground, out.open = {}, src.open == true
+  -- (what "the whole map" shows, worked out with the rest: the dungeon's own land and buildings)
+  if src.box then out.box = { src.box[1], src.box[2], src.box[3], src.box[4] } end
+  -- (a place made of pieces of the world far from each other - Nightmare Grove's four: shown one at a time)
+  if src.parts then
+    out.parts = {}
+    for i, p in ipairs(src.parts) do out.parts[i] = { name = p[1], p[2], p[3], p[4], p[5] } end
+  end
   for j = 1, #(src.ground or {}) - 2, 3 do
     out.ground[#out.ground + 1] = { f = src.ground[j], x = src.ground[j + 1], y = src.ground[j + 2], w = 1600 / 3, h = 1600 / 3, a = 0 }
   end
@@ -1013,7 +1023,7 @@ end
 function DG.RoomAt(inst, x, y, z)
   local R = DG.Rooms(inst)
   if not (R and x and y) then return nil end
-  local best, bs
+  local best, bs, bd
   for _, g in ipairs(R.groups) do
     if inBox(g, x, y) and (not z or (z >= g.z0 - 4 and z <= g.z1 + 2)) then
       -- (inside the picture itself, not just its box)
@@ -1028,7 +1038,9 @@ function DG.RoomAt(inst, x, y, z)
       end
       if hit then
         local s = (g.x1 - g.x0) * (g.y1 - g.y0)
-        if not bs or s < bs then best, bs = g, s end
+        -- (two of one size over each other: the one whose middle is nearer. Anub'Rekhan's room and the Construct Quarter's hall under it)
+        local d = ((g.x0 + g.x1) / 2 - x) ^ 2 + ((g.y0 + g.y1) / 2 - y) ^ 2
+        if not bs or s < bs - 1 or (s <= bs + 1 and d < bd) then best, bs, bd = g, s, d end
       end
     end
   end
@@ -1055,6 +1067,7 @@ local function roomName(why)
   local okS, sub = pcall(GetSubZoneText)
   if okS and secret(sub) then sig("room name: hidden") return end
   sub = okS and plain(sub) or nil
+  if type(sub) == "string" then sub = sub:gsub("%s+$", "") end   -- (the client's own names have a blank at the end here and there: "The Coven ")
   if type(sub) ~= "string" or sub == S.sub then return end
   do
     local R0 = DG.Rooms(S.inst)
@@ -1484,7 +1497,7 @@ function DG.BossSpot(b)
   local best, bn
   for room, seen in pairs(R and type(d) == "table" and type(d.at) == "table" and d.at or {}) do
     local c = type(seen) == "table" and tonumber(seen["n:" .. b.name])
-    local n = R.byName[room]
+    local n = type(room) == "string" and R.byName[(room:gsub("%s+$", ""))]
     if c and n and n.useful and (not bn or c > bn or (c == bn and room < best)) then best, bn = room, c end
   end
   if not best then
@@ -1496,7 +1509,7 @@ function DG.BossSpot(b)
     local g = DG.RoomAt(S.inst, p.x, p.y)
     return p.x, p.y, g and g.name or S.name or "here"
   end
-  local n = R.byName[best]
+  local n = R.byName[(best:gsub("%s+$", ""))]
   return (n.x0 + n.x1) / 2, (n.y0 + n.y1) / 2, best
 end
 local bossByName = function(name)

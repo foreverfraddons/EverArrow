@@ -99,9 +99,30 @@ local function masked(V, region)
 end
 local function clampS(s) return math.max(MIN_S, math.min(MAX_S, s)) end
 -- the whole dungeon in view: its middle, and the scale that fits it
+-- (a place in pieces: the one a spot lies in, or the nearest)
+local function partAt(P, x, y)
+  local best, bd
+  for i, p in ipairs(P) do
+    local dx, dy = math.max(p[1] - x, 0, x - p[2]), math.max(p[3] - y, 0, y - p[4])
+    local d = dx * dx + dy * dy
+    if not bd or d < bd then best, bd = i, d end
+  end
+  return best
+end
+-- the piece in view (you, while the map follows you; the first while nobody knows where you are) -> its number, all of them, yours
+local function partOf(V, S)
+  local R = S and DG.Rooms and DG.Rooms(S.inst)
+  local P = R and R.parts
+  if not P then return nil end
+  local e = DG.Estimate()
+  local mine = e and partAt(P, e.x, e.y) or nil
+  if V.follow or not V.cx then return mine or 1, P, mine end
+  return partAt(P, V.cx, V.cy), P, mine
+end
+DM.PartOf = partOf
 local function bounds(inst)
   local R = DG.Rooms and DG.Rooms(inst)
-  if not R or #R.groups == 0 then return nil end
+  if not R or (#R.groups == 0 and not R.box) then return nil end
   if not R.box then
     local b = { 1e9, -1e9, 1e9, -1e9 }
     for _, g in ipairs(R.groups) do b[1], b[2] = math.min(b[1], g.x0), math.max(b[2], g.x1); b[3], b[4] = math.min(b[3], g.y0), math.max(b[4], g.y1) end
@@ -117,7 +138,8 @@ local function bounds(inst)
 end
 local function fit(V)
   local S = DG.State()
-  local b = S and bounds(S.inst)
+  local k, P = partOf(V, S)
+  local b = P and P[k] or S and bounds(S.inst)
   if not b then return false end
   local w, h = sizeOf(V)
   local cw = DM.CardWidth and DM.CardWidth(V) or 0
@@ -309,7 +331,7 @@ local function drawRooms(V, S, vz)
       end
     end
   end
-  return #R.groups > 0
+  return #R.groups > 0 or #R.ground > 0
 end
 
 -- ------------------------------------------------------------------ clickable markers
@@ -460,7 +482,7 @@ local SHORT = { ["Hurley Blackbreath"] = "Hurley", ["Ribbly Screwspigot"] = "Rib
   ["The Four Horsemen"] = "Horsemen", ["Three Little Wolves"] = "Wolves", ["Silithid Royalty"] = "Royalty", ["Doctor Theolen Krastinov"] = "Krastinov" }
 local function short(name)
   if SHORT[name] then return SHORT[name] end
-  local s = name:match("^(.-) the ") or name
+  local s = name:match("^(.-) of the ") or name:match("^(.-) the ") or name
   if #s <= 11 then return s end
   local last = s:match("(%S+)$") or s
   if last:find("%d") then last = s:match("(%S+)%s+%S+$") or last end
@@ -1238,6 +1260,9 @@ local function areaOf(S, b)
     local R = DG.Rooms(S.inst)
     local n = g and g.name and g.name ~= S.name and R and R.byName[g.name]
     AREA[b] = n and n.useful and (g.name:gsub("^The ", "")) or b.part or false
+    -- (about in a part too wide to place you by its name: still where he is. No room of a name, no spot known: "", he isn't put into his neighbour's part)
+    if not AREA[b] and type(b.about) == "string" then AREA[b] = b.about end
+    if not AREA[b] then AREA[b] = "" end
   end
   return AREA[b]
 end
@@ -1343,7 +1368,7 @@ local function drawStrip(V, S)
   while k < #groups do
     local g, o = groups[k], groups[k + 1]
     -- (two too narrow for their names share a box; a wide one stays by itself, its name is true for all in it)
-    if g.n * step < 72 and o.n * step < 72 then
+    if g.n * step < 72 and o.n * step < 72 and g.title ~= "" and o.title ~= "" then
       if o.title ~= "" and not (", " .. g.title .. ","):find(", " .. o.title .. ",", 1, true) then g.title = g.title ~= "" and (g.title .. ", " .. o.title) or o.title; g.mixed = true end
       g.n = g.n + o.n
       table.remove(groups, k + 1)
@@ -1874,9 +1899,15 @@ function draw(V)
     if not foot then foot = "Finding you - the map fills in as you play" end
     -- the floor shown, in words
     if V.floorText then
-      local many = #levels >= 2
+      local part, parts, mypart = partOf(V, S)
+      local many = parts ~= nil or #levels >= 2
       for _, k in ipairs({ "up", "down" }) do V.ctl[k]:SetShown(many) end
-      if not many then V.floorText:SetText("")
+      if V.inParts ~= (parts ~= nil) then
+        V.inParts = parts ~= nil
+        V.ctl.up:SetText(parts and "Next" or "Up"); V.ctl.down:SetText(parts and "Back" or "Down")
+      end
+      if parts then V.floorText:SetText(parts[part].name .. " (" .. part .. " of " .. #parts .. (mypart == part and ", you" or "") .. ")")
+      elseif not many then V.floorText:SetText("")
       else
         local k = DG.LevelAt(S.inst, vz)
         local mine = DG.LevelAt(S.inst, myZ)
@@ -1985,6 +2016,13 @@ local function controls(V, bar, top)
   local function step(dir)
     local S = DG.State()
     if not S then return end
+    local part, parts = partOf(V, S)
+    if parts then
+      local p = parts[(part - 1 + dir) % #parts + 1]
+      V.cx, V.cy, V.follow, V.vz = (p[1] + p[2]) / 2, (p[3] + p[4]) / 2, false, nil
+      if fit(V) then draw(V) end
+      return
+    end
     local L = DG.Levels(S.inst)
     if #L == 0 then return end
     local e = DG.Estimate()

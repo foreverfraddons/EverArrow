@@ -39,16 +39,38 @@ I.DBOSSES = {
   [2875] = { { "Harbinger of Sin", 237964, 3141 }, { "Creeping Malison", 238024, 3146 }, { "Three Little Wolves", 0, 3144 }, { "Dark Rider", 218931, 3145 }, { "Kharon", 237374, 3143 }, { "Unk'omon", 238678, 3152 }, { "Hans and Greta", 0, 3168 }, { "The Ugly Goblin", 0, 3169 }, { "Kaigy Maryla", 238233, 3170 }, { "Sairuh Maryla", 238213, 3171 }, { "Barian Maryla", 238234, 3172 } },
   [2921] = { { "Spirit of Mograine", 16775, 3296 } },
   [2959] = { { "Arcane Anomaly", 245999, 3298 }, { "Fel Ancient", 246003, 3299 }, { "Mana Devourer", 246008, 3300 }, { "Mana Elemental", 14689, 3301 }, { "Unstable Sentinel", 246017, 3302 }, { "Shade of the Archmage", 246020, 3303 }, { "Lyn the Ignored", 247032, 3310 }, { "Atrexis the Grave Knight", 247126, 3311 }, { "Mana Wraith", 246931, 3312 } },
+  [2970] = { { "Zul'Alai", 258905, 3474 }, { "Var'Taka", 258924, 3475 }, { "Captain Dreadrise", 260042, 3476 }, { "Deathless Guardians", 260213, 3478 }, { "Primeval Elemental", 263886, 3511 }, { "Min'loth the Serpent", 260243, 3479 } },
+  -- (in the order the guides go)
+  [2974] = { { "Impaan the Imprisoner", 247206, 3316 }, { "Withermaw", 247195, 3315 }, { "Bonesnout the Unbroken", 247198, 3322 }, { "Unbound Spirit", 247231, 3336 }, { "Elder Shaman Bloodmane", 247209, 3327 }, { "Blackmaw Behemoth", 247207, 3323 }, { "Varrox Bleakhoof", 247234, 3334 } },
+  [2981] = { { "Bandalar, Summit Guardian", 249790, 3337 }, { "Old Gloomlurker", 250070, 3338 }, { "Time-Lost Battalion", 250081, 3339 }, { "Sylvestris and Stormwraith", 257638, 3340 }, { "Priestess of the Eclipse", 249787, 3341 }, { "The Restoration of Ala'ro", 0, 3342 }, { "Tracker Stillwind", 250074, 3343 }, { "Ancient of Decay", 250076, 3344 }, { "Gharalis the Abyssal", 250075, 3345 }, { "Kathris the Haunted", 250077, 3346 }, { "Council of Thorns", 250080, 3347 }, { "Nythus the Dreambound", 250078, 3348 }, { "The Wild King", 250079, 3349 } },
+  [2994] = { { "Overseer Wrex", 255391, 3403 }, { "Tidemistress Ca'zass", 255997, 3410 }, { "Katerina the Cleaner", 257016, 3418 }, { "The Questioner", 256236, 3415 }, { "Blazeroar", 255702, 3409 } },
   [2998] = { { "Saltspine", 260322, 3480 }, { "Shadetooth", 260325, 3481 }, { "Highland Horror", 260808, 3644 }, { "Relic Guardian", 260326, 3482 } },
   -- (in the order of the way through; the Butcher's id from ForeverDB)
   [2999] = { { "Witherfang", 250483, 3353 }, { "The Butcher", 250660, 3355 }, { "Viktor the Vile", 256035, 3411 }, { "The Abandoned", 250631, 3357 }, { "Bjork", 256097, 3412 }, { "Rath'mael", 250657, 3354 }, { "Lordaeron Captain", 255699, 3408 } },
+  [3001] = { { "Titanosaur", 253201, 3498 }, { "Ravasaur Hunters", 261811, 3499 }, { "Thunderhoof", 261812, 3500 }, { "Venomridge", 261813, 3501 }, { "Direhorn Matriarch", 262127, 3507 }, { "Cinder", 261974, 3503 }, { "King Op", 261993, 3504 }, { "Snowtalon", 262297, 3597 }, { "Bolt", 262081, 3505 }, { "Vitrix", 272561, 3600 }, { "Nanaya", 261809, 3502 } },
   [3002] = { { "Deathulus", 251615, 3369 }, { "Crushfist Bloodbreaker", 251618, 3371 } },
+  [3039] = { { "Slavecrusher Grox", 258966, 3450 }, { "Twilight Commander Zarmok", 258972, 3452 }, { "Handler Ashka", 259281, 3453 }, { "Nar'gurk", 258964, 3449 }, { "Overseer Mugg", 258968, 3451 } },
+  [3049] = { { "Archimonde's Fall", 0, 3462 } },
+  [3052] = { { "Chillhowl", 0, 3491 }, { "Well of Sorrow", 0, 3483 }, { "Amethrax", 0, 3484 }, { "Khalith the Dreadspinner", 0, 3489 }, { "Elder Tangleclaw", 0, 3486 }, { "Torment of the Sayaad", 259906, 3485 }, { "Del'lynar Songwood", 0, 3487 }, { "Sonya Darkhallow", 0, 3490 }, { "Umbrinoth", 0, 3488 } },
   [3065] = { { "Faldrim Anvilmar", 261306, 3493 }, { "Infurnus", 0, 3495 }, { "Plunder", 261311, 3494 }, { "Durgen Dirgehammer", 261319, 3496 } },
 }
 -- Bosses nobody's spawn data has yet: about where they are, by hand. { x, y, the area's name } or { hint, part = its place in the row of bosses }: no spot known.
 -- Ruins of Lordaeron: the places the published guides describe, found again among the things the game puts there (the hall full of spider
 -- eggs, the burned house with the hearth, the statue with candles, the fenced graves); all of them only about right.
 I.DBOSSAT = {
+  -- the other new dungeons: only where independent guides name the same part of the place (its middle, far: to its edge); the rest: no spot
+  [2970] = {
+    ["Var'Taka"] = { -13583, 2717, "Deep Archives", far = 180 }, ["Captain Dreadrise"] = { -13050, 2717, "Altar of the Serpent", far = 160 },
+    ["Deathless Guardians"] = { -13317, 3150, "Eternal Amphitheater", far = 160 }, ["Min'loth the Serpent"] = { -13317, 3350, "Abyssal Dais", far = 180 },
+  },
+  [2974] = {
+    ["Impaan the Imprisoner"] = { 3350, 3550, "Defiled Peak", far = 160 }, ["Withermaw"] = { 3717, 3383, "Festering Grotto", far = 250 },
+    ["Bonesnout the Unbroken"] = { 3383, 3350, "Bonesnout's Thicket", far = 210 },
+  },
+  [3052] = {
+    ["Chillhowl"] = { hint = "In the Shimmering Cavern", part = "Shimmering Cavern" }, ["Well of Sorrow"] = { hint = "In the Fungi Forest", part = "Fungi Forest" },
+    ["Amethrax"] = { hint = "In the Lucent Grotto", part = "Lucent Grotto" }, ["Khalith the Dreadspinner"] = { hint = "In the Silken Hollow", part = "Silken Hollow" },
+  },
   [2999] = {
     ["Witherfang"] = { 1690, 110, "King's Alley" }, ["The Butcher"] = { 1545, 185, "King's Alley" },
     ["Viktor the Vile"] = { 1497, 376, "Lordamere Overlook" }, ["The Abandoned"] = { 1614, 372, "Market Street" },
