@@ -1,6 +1,6 @@
 # EverArrow
 
-## Unreleased
+## 0.6.121 (beta)
 
 - **Blackrock Spire: up the chain.** The arrow takes the shortcut now: up the chain, along the ledge and down onto the balcony, and tells you where to jump. 174 yards from the ring road instead of 442.
 - **Upper Blackrock Spire** leads to the real portal, the one Lower and Upper share, and no longer to the mountain's outer gate.
@@ -10,7 +10,7 @@
 - The three ways between the sewers and the city are marked. Click one to see the floor it leads to.
 - Each boss says which part he is in, as far as the published guides agree.
 
-## First release on CurseForge (beta)
+## 0.6.118 (beta): first release on CurseForge
 
 One arrow for everything you track in WoW: Forever, and it finds the real way there.
 
