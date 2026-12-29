@@ -359,7 +359,7 @@ IN.TIPS = {
   { id = "ship", name = "Boats, zeppelins", head = "It knows the timetable", text = "The time counts down to the next one. Want a sound just before it comes and leaves?",
     opts = { "Yes, warn me", "No sound" }, ids = { true, false },
     get = function() return I.db.shipAlarm ~= false end, set = function(v) I.db.shipAlarm = v end,
-    when = function() local s = step(); return s ~= nil and s.type == "ride" and s.ship ~= nil and I.Ships ~= nil and I.Ships.At(s.ship.id, s.ship.from) ~= nil end },
+    when = function() local s = step(); return s ~= nil and s.type == "ride" and s.ship ~= nil and I.Ships ~= nil and (I.Ships.At(s.ship.id, s.ship.from) or {}).sure == true end },
   { id = "stairs", name = "Stairs and lifts", head = "This place has floors", text = "Stairs and lifts are steps of their own. They are on your maps too.",
     opts = { "Got it", "Hide them on maps" }, ids = { true, false },
     get = function() return I.db.stairs ~= false end, set = function(v) I.db.stairs = v; if I.FloorPins then I.FloorPins:Refresh() end end,

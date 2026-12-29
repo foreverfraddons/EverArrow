@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **New: Public Transportation.** A button, on the screen or on the minimap, that shows where every boat, zeppelin and the Deeprun Tram is and when it comes and leaves. Point at it for the timetable, click to keep it open, click a dock to be led there. At a dock and on board the button counts down by itself. Off at first: Settings > Public Transportation, or `/everarrow transport`.
+- Most times are there without riding first, worked out from the server's clock ("~"). One ride makes that ship exact, for you and your guild.
+- Ship times you learned are kept now. On WoW: Forever they were lost, because its realms have no name.
 - **Blackrock Depths leads to the real portal:** over the chain to the middle, down through the tomb and the second chain, and through the quarry. It used to lead out of the mountain, to its outer gate or onto the hill above the portal. The same for Molten Core and Blackwing Lair.
 - **Portals under the ground:** the arrow knows how deep the entrances of the old dungeons lie, so it no longer leads onto the hill or roof above them. Gnomeregan goes down the lift, the Stockade to its door.
 - **Wailing Caverns** has a way in: through the skull's mouth, down the cave, round the broken ramp's hole and on to the portal.

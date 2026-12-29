@@ -9,6 +9,10 @@
 -- Kept per realm: EverArrowDB.ships[realm][route] = { s = a round's start (server ms), w = give or take (ms),
 --   P = the round's length (ms), uP = how sure that is, src, at (when seen), held = still right after a weekly restart }.
 -- An older look says less (a small error in P adds up round by round): first "2:10", then "about 2 min", then nothing.
+-- Without a look (user 2026-12-29: "detect when on boats and zepplins and provide timers for arrivals/departures ... tram included"): every round
+-- starts anew when the server's clock, in ms, reaches a multiple of 2^32 (each 49.7 days), and goes on from there. Found in the author's own combat
+-- logs: two crossings on Orgrimmar - Grom'gol, 14.5 h apart, 10,356 and 10,528 rounds after 2026-11-21, 0.06 s and -0.05 s off; his five timed lift
+-- rides fit it too. What stays unsure is a round's length to the ms, times the rounds since. Such a time is never "sure": "~2:10".
 local I = EverArrow
 local D, TR, N = I.Data, I.Travel, I.Nav
 local SH = {}
@@ -19,6 +23,13 @@ local WEEK = 7 * 86400
 -- the skycutters to Zephras Isle: timed in the game by NauticusClassicResurrected (MIT licence), 347 and 353 s a round -
 -- ForeverDB's worked out ones are 5 s too long (on the way back over the sea, where the round starts anew)
 local TIMED = { [11457] = 347000, [11398] = 353000 }
+-- the rounds as timed over many days by the same addon, to a fraction of a ms: the table's are 2 to 7 ms short, 40 s after 10,000 rounds
+-- ({ length, give or take }; Forever's ships, whose table is all there is: as much longer as the others are on average)
+local MEASURED = { [302] = { 356288.36, 0.5 }, [285] = { 303467.135, 0.2 }, [241] = { 350823.33, 0.5 }, [295] = { 295581.06, 0.5 }, [292] = { 329316.3, 0.5 },
+  [293] = { 316254.2, 0.5 }, [303] = { 317045.2, 0.5 }, [176080] = { 143333.3, 0.3 }, [176082] = { 143333.3, 0.3 } }
+local LONGER, LONGER_BY = 4.2, 2.5
+local WRAP = 2 ^ 32
+SH.CLOCK = true                                -- (false: only what was seen, for the tests)
 -- who calls out an arrival: npc = { route, the stop's dock } (the names in English, as ForeverDB has them)
 local CALLERS = {
   { 9564, 302, 13 }, { 9566, 302, 14 }, { 12136, 285, 4 }, { 3149, 285, 3 }, { 3150, 301, 12 }, { 12137, 301, 11 },
@@ -37,8 +48,10 @@ local function load()
   if not list or not next(list) then return {} end
   routes = {}
   for id, rt in pairs(list) do
-    if (rt.kind == "boat" or rt.kind == "zeppelin") and (rt.period or 0) > 0 then
-      local r = { id = id, kind = rt.kind, P = TIMED[id] or rt.period, uP = TIMED[id] and 500 or 30, stops = {}, nodes = {}, line = {} }
+    if (rt.kind == "boat" or rt.kind == "zeppelin" or rt.kind == "tram") and (rt.period or 0) > 0 then
+      local m = MEASURED[id]
+      local r = { id = id, kind = rt.kind, faction = rt.faction, P = TIMED[id] or m and m[1] or rt.period + LONGER, uP = TIMED[id] and 500 or m and m[2] or LONGER_BY,
+        stops = {}, nodes = {}, line = {} }
       for k, st in ipairs(rt.stops) do r.stops[k] = { dock = st.dock, a = st.arrive or 0, d = st.depart or 0, pt = TR.StopPoint(rt, st) } end
       local fr = rt.frames or {}
       for k, f in ipairs(fr) do
@@ -47,7 +60,10 @@ local function load()
         -- With a round timed shorter than its marks say, none near where it starts anew)
         local jump = f[6] or (fr[k - 1] and fr[k - 1][6]) or k == 1 or k == #fr
         local near0 = TIMED[id] and (f[1] < 20000 or f[1] > rt.period - 25000)
-        if f[1] == f[2] and not jump and not near0 then r.nodes[#r.nodes + 1] = { t = f[1], i = f[3], x = f[4], y = f[5], k = k } end
+        if f[1] == f[2] and not jump and not near0 then 
+          local u, v = fr[k - 1], fr[k + 1]
+          r.nodes[#r.nodes + 1] = { t = f[1], i = f[3], x = f[4], y = f[5], k = k, dx = v[4] - u[4], dy = v[5] - u[5] }
+        end
       end
       routes[id] = r
     end
@@ -59,8 +75,11 @@ SH.Routes = load
 -- ------------------------------------------------------------------ what's known
 local function realm()
   local r = GetNormalizedRealmName and GetNormalizedRealmName() or (GetRealmName and GetRealmName())
-  if type(r) ~= "string" or r == "" or I.Secret(r) then return nil end
-  return (r:gsub("[%s;]", ""))
+  if type(r) == "string" and not I.Secret(r) and r ~= "" then return (r:gsub("[%s;]", "")) end
+  -- (WoW Forever's realms have no name: "" - nothing was ever kept or passed on, r92 to r142. The number in your character's id says which)
+  local g = UnitGUID and UnitGUID("player")
+  local n = type(g) == "string" and not I.Secret(g) and g:match("^Player%-(%d+)%-")
+  return n and "id" .. n or nil
 end
 local function store()
   local r = realm()
@@ -89,14 +108,30 @@ local function fits(id, e)
   return r and type(e) == "table" and type(e.s) == "number" and type(e.P) == "number" and type(e.w) == "number" and type(e.uP) == "number"
     and type(e.at) == "number" and math.abs(e.P - r.P) <= math.max(200, r.uP * 4) and r or nil
 end
+-- worked out from the server's clock alone
+local function byClock(id, now)
+  local r = SH.CLOCK and load()[id]
+  if not r then return nil end
+  local base = math.floor(now / WRAP) * WRAP
+  local er = 2500 + (now - base) / r.P * r.uP
+  if er > ROUGH then return nil end
+  return { s = base, P = r.P, uP = r.uP, w = 2500, src = "clock", at = wall(), est = true }, false, er
+end
 function SH.Known(id)
   local st = store()
   local e = st and st[id]
   local now = N.ServerMs()
-  if not (e and now and fits(id, e)) then return nil end
-  local er = err(e, now)
-  if er > ROUGH then return nil end
-  return e, er <= SURE, er
+  if not now then return nil end
+  -- (seen before the clock's last new start: that round isn't the one running now)
+  if e and fits(id, e) and (not SH.CLOCK or math.floor(e.at * 1000 / WRAP) == math.floor(now / WRAP)) then
+    local er = err(e, now)
+    if er <= SURE then return e, true, er end
+    -- (an old or a single look can be rougher than the clock)
+    local c, _, cer = byClock(id, now)
+    if c and cer < er then return c, false, cer end
+    if er <= ROUGH then return e, false, er end
+  end
+  return byClock(id, now)
 end
 
 -- seen: round `id` started at server time s (ms), give or take w. src: "ride" / "call" / "told". -> true when taken
@@ -146,9 +181,10 @@ function SH.Seen(id, s, w, src, at, P, uP, who)
   return true
 end
 
--- the ship at its stop k: -> { here, leaves (ms), comes (ms), stay (ms), sure } counted from `now`
+-- the ship at its stop k: -> { here, leaves (ms), comes (ms), stay (ms), sure, er (give or take, ms), about } counted from `now`
+-- (about: not sure, and it comes or leaves within that give or take - whether it stands there now can't be said)
 function SH.At(id, k)
-  local e, sure = SH.Known(id)
+  local e, sure, er = SH.Known(id)
   local r = load()[id]
   local sp = r and r.stops[k]
   local now = N.ServerMs()
@@ -156,7 +192,27 @@ function SH.At(id, k)
   local stay = (sp.d - sp.a) % r.P
   local since = (now - e.s - sp.a) % e.P
   local here = since < stay
-  return { here = here, leaves = here and stay - since or nil, comes = e.P - since, stay = stay, sure = sure, P = e.P }
+  return { here = here, leaves = here and stay - since or nil, comes = e.P - since, stay = stay, sure = sure, P = e.P, er = er,
+    about = not sure and (here and (since < er or stay - since < er) or not here and (e.P - since < er or since - stay < er)) or nil }
+end
+-- where it is now: -> { i, x, y }, ms into its round, sure (nil: not known)
+function SH.Where(id)
+  local e, sure = SH.Known(id)
+  local r = load()[id]
+  local now = N.ServerMs()
+  if not (e and r and now and r.line[1]) then return nil end
+  local t = (now - e.s) % e.P
+  local a = r.line[1]
+  for k = 2, #r.line do
+    local b = r.line[k]
+    if t < b[1] then
+      if t <= a[2] or a[6] or a[3] ~= b[3] then return { i = a[3], x = a[4], y = a[5] }, t, sure end
+      local f = (t - a[2]) / math.max(1, b[1] - a[2])
+      return { i = a[3], x = a[4] + (b[4] - a[4]) * f, y = a[5] + (b[5] - a[5]) * f }, t, sure
+    end
+    a = b
+  end
+  return { i = a[3], x = a[4], y = a[5] }, t, sure
 end
 
 -- ------------------------------------------------------------------ standing on one
@@ -208,10 +264,12 @@ local function endRide()
     local c = EverArrowCollect
     if type(c) == "table" then
       c.ship = type(c.ship) == "table" and c.ship or {}
-      local key = tostring(carry.got.id)
+      local key, r = tostring(carry.got.id), load()[carry.got.id]
       local l = type(c.ship[key]) == "table" and c.ship[key] or {}
       c.ship[key] = l
-      l[#l + 1] = { s = math.floor(carry.got.s + 0.5), w = math.floor(carry.got.w + 0.5), m = carry.got.n, realm = realm(), at = wall() }
+      l[#l + 1] = { s = math.floor(carry.got.s + 0.5), w = math.floor(carry.got.w + 0.5), m = carry.got.n, realm = realm(), at = wall(),
+        -- (how far that is from what the server's clock says: enough of these show that it always holds)
+        c = r and math.floor((carry.got.s - math.floor(carry.got.s / WRAP) * WRAP + r.P / 2) % r.P - r.P / 2 + 0.5) or nil }
       while #l > 20 do table.remove(l, 1) end
     end
   end
@@ -242,7 +300,8 @@ local function watch()
     return
   end
   -- (moved faster than you walk: something carries you. Up to 45 yd a second: more is a teleport)
-  local carried = v > sp + 2.5 and v < 45
+  -- (the tram does 42)
+  local carried = v > sp + 2.5 and v < (here.i == 369 and 70 or 45)
   if carried then
     p.moving = t
     p.from = p.from or t
@@ -260,7 +319,8 @@ local function watch()
     for id, r in pairs(load()) do
       for _, q in ipairs(r.nodes) do
         local key = id * 100 + q.k
-        if q.i == here.i and near[key] ~= false then
+        -- (only going the way it goes there: the tram comes back over the same track)
+        if q.i == here.i and near[key] ~= false and dx * q.dx + dy * q.dy > 0 then
           -- the moment in this step you were nearest the mark
           local L = moved * moved
           local f = L > 0 and math.max(0, math.min(1, ((q.x - p.x) * dx + (q.y - p.y) * dy) / L)) or 0
@@ -284,6 +344,20 @@ end
 function SH.Aboard()
   if not (carry.since and carry.moving and GetTime() - carry.moving < 3) then return false end
   local r = carry.id and load()[carry.id]
+  -- (no mark passed yet: the one that should be right here now, when no other is anywhere near)
+  if not r then
+    local here = D:PlayerPos()
+    local one, other
+    for id, q in pairs(load()) do
+      local p = here and SH.Where(id)
+      local d = p and D.Dist(here, p)
+      -- (it does 20 yd a second, the tram 42: as far off as its time may be)
+      if d and d < 45 * 15 and nearLine(q, here.i, here.x, here.y) then
+        if not one or d < one[1] then one, other = { d, q }, one else other = other and other[1] < d and other or { d, q } end
+      end
+    end
+    if one and (not other or other[1] > one[1] * 2 + 100) then r = one[2] end
+  end
   if not r then return true end
   local best, sure
   for k = 1, #r.stops do
@@ -414,10 +488,16 @@ function SH.Line(ship, walk)
     end
   end
   local w = (walk or 0) * 1000 + 3000                -- (a few seconds to step on)
-  if a.here and a.leaves > w then return "At the dock now - leaves in " .. say(a.leaves), 1, "here, leaves in " .. say(a.leaves) end
+  if a.about then
+    -- (the latest it can still leave; only what surely leaves before you're there is missed)
+    local last = (a.here and a.leaves or a.comes < a.er and a.comes + a.stay or a.stay - (a.P - a.comes)) + a.er
+    if last > w then return "Due about now", 2, "due about now" end
+  end
+  local slack = a.sure and 0 or a.er             -- (missed: only what surely is)
+  if a.here and a.leaves + slack > w then return "At the dock now - leaves in " .. say(a.leaves), 1, "here, leaves in " .. say(a.leaves) end
   -- the first one you can still catch
   local comes, missed = a.comes, a.here
-  while comes + a.stay < w do comes = comes + a.P; missed = true end
+  while comes + a.stay + slack < w do comes = comes + a.P; missed = true end
   if missed and walk then return "You'll miss this one - the next comes in " .. say(comes), 2, "next in " .. say(comes) end
   if missed then return "Leaving now - the next comes in " .. say(comes), 2, "next in " .. say(comes) end
   return "Arrives in " .. say(comes), 2, "arrives in " .. say(comes)
@@ -494,7 +574,7 @@ I:Command("ships", "when the boats and zeppelins you can take are at their docks
         local say = function(ms) return a.sure and clock(ms) or ("about " .. I.Time(ms / 1000)) end
         out[#out + 1] = ("%s, %s to %s: %s (%s, give or take %d s)"):format(TR.PlaceName(st.pt) or "?", r.kind, TR.PlaceName(nx.pt) or "?",
           a.here and ("there now, leaves in " .. say(a.leaves)) or ("arrives in " .. say(a.comes)),
-          e.src == "ride" and "your ride" or e.src == "call" and "called out at the dock" or "from a guild or group member", math.ceil(er / 1000))
+          e.est and "worked out from the server's clock" or e.src == "ride" and "your ride" or e.src == "call" and "called out at the dock" or "from a guild or group member", math.ceil(er / 1000))
       end
     end
   end

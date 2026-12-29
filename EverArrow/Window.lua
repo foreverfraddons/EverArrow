@@ -325,6 +325,22 @@ local function define()
       sw("Light the target up", flag("glow")),
       sw("Show the NPC's name plate", flag("plates", function(on) if not on and TK.PlatesOff then TK.PlatesOff() end end)) } },
   } })
+  -- (user 2026-12-29: "a togglable option that puts a moveable button on the screen or minimap(user choice)")
+  local PT = I.PublicTransportation
+  add("transport", "Public Transportation", { cards = {
+    { title = "Public Transportation", rows = {
+      { t = "note", l = "A button that shows where the boats, zeppelins and the Deeprun Tram are, and when they come and leave. At a dock and on board it counts down by itself." },
+      sw("Show the button", PT.On, PT.Set),
+      { t = "choice", l = "Where it sits", n = "Drag it to move it", items = { { id = "screen", label = "Screen" }, { id = "minimap", label = "Minimap" } },
+        get = function() return PT.Cfg().place == "minimap" and "minimap" or "screen" end, set = function(id) PT.Cfg().place = id; PT.Refresh() end },
+      { t = "slider", l = "Size of the button", n = "On the screen", lo = 0.6, hi = 2, step = 0.05, get = function() return PT.Cfg().size or 1 end, set = PT.SetSize },
+      { t = "slider", l = "Size of the timetable", lo = 0.6, hi = 1.5, step = 0.05, get = PT.Scale, set = function(v) PT.Cfg().board = v end },
+      sw("Lock it in place", function() return PT.Cfg().locked == true end, function(on) PT.Cfg().locked = on or nil end, { find = "Public Transportation" }),
+      sw("The other faction's too", function() return PT.Cfg().both ~= false end, function(on) PT.Cfg().both = on end),
+      { t = "button", l = "Its place and sizes as at first", b = "Reset", fn = PT.Reset } } },
+    { title = "Times", rows = {
+      sw("Share times with guild and group", function() return I.db.shipShare ~= false end, function(on) I.db.shipShare = on end, { n = "Whoever rode one tells the others with EverArrow" }) } },
+  } })
   add("warn", "Warnings", { cards = { { rows = {
     sw("Warn before dangerous places", flag("danger")),
     sw("Boat and zeppelin alarm", flag("shipAlarm")) } } } })

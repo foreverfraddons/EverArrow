@@ -220,10 +220,11 @@ function P.State()
         o.lines = {}; say("On board")
       else
         local a = ship and SH and SH.At(ship.id, ship.from)
-        if a and a.here and a.leaves then o.big, o.small = (a.sure and "" or "~") .. clock(a.leaves / 1000), "till it leaves"
+        if a and a.about then o.big, o.small = nil, nil
+        elseif a and a.here and a.leaves then o.big, o.small = (a.sure and "" or "~") .. clock(a.leaves / 1000), "till it leaves"
         elseif a and a.comes then o.big, o.small = (a.sure and "" or "~") .. clock(a.comes / 1000), "till it lands"; if o.icon == "pn_boat" then o.small = "till it docks" end end
         o.lines = {}
-        say(a and a.here and "It's here: get on" or not a and (G.shipText or "Wait here") or "")
+        say(a and a.about and "Due about now" or a and a.here and "It's here: get on" or not a and (G.shipText or "Wait here") or "")
         say(s.sub)
       end
     else
