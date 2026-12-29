@@ -4,6 +4,10 @@
 
 - **Blackrock Depths leads to the real portal:** over the chain to the middle, down through the tomb and the second chain, and through the quarry. It used to lead out of the mountain, to its outer gate or onto the hill above the portal. The same for Molten Core and Blackwing Lair.
 - **Portals under the ground:** the arrow knows how deep the entrances of the old dungeons lie, so it no longer leads onto the hill or roof above them. Gnomeregan goes down the lift, the Stockade to its door.
+- **Wailing Caverns** has a way in: through the skull's mouth, down the cave, round the broken ramp's hole and on to the portal.
+- **Deadmines:** through the hideout, down its stairs and through the mine to the portal. It used to end on the hill above.
+- In caves the arrow no longer hangs on a corner you're standing on.
+- A few ways across the ground are a little better: places where the ground goes on from one piece of the map to the next were taken for walls.
 
 ## 0.6.121 (beta)
 

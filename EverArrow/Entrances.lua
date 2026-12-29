@@ -4,31 +4,31 @@
 -- From OpenMap's Places data (Questicus Maps: WorldMap/Data/Forever/Places.lua, generated from the game's tables,
 -- build 1.60.1.70245) - MIT, Copyright (c) 2026 OpenMap contributors: LICENSE-OpenMap.txt. Entrances close together
 -- share one spot (Blackrock Mountain, Scarlet Monastery's wings, Dire Maul's).
---   (a fourth number: the height of the portal's trigger - the game's AreaTrigger table, 1.60.1.71619, the one at that spot. Many portals
---   lie under open ground, and without it the way led onto the hill above. Left out where the walking map
---   has one floor there anyway (Maraudon's, Dire Maul's and Ahn'Qiraj's shared spots, Onyxia's Lair, Zul'Gurub), at Ragefire Chasm, and at the
---   Deadmines: the map's way ends 24 yd over the portal there, and with the height you'd never be "there")
+--   (a fourth number: the height of the walking map's floor at the portal - the floor nearest the portal's trigger in the game's AreaTrigger
+--   table, 1.60.1.71619. The floor's, not the trigger's: a way's end more than 4 yd off its floor is never "there". Many portals lie under open
+--   ground, and without it the way led onto the hill above. Left out where the map has one floor there anyway (Maraudon's, Dire Maul's and
+--   Ahn'Qiraj's shared spots, Onyxia's Lair, Zul'Gurub) and at Ragefire Chasm)
 --   [instance map id] = { name = ..., { continent, x, y, z } | { map = uiMapID, mx = 0-1, my = 0-1 }, ... }
 local I = EverArrow
 I.ENTRANCES = {
-  [33] = { name = "Shadowfang Keep", { 0, -231.0, 1571.6, 80.9 } },
-  [34] = { name = "Stormwind Stockade", { 0, -8762.4, 848.0, 87.8 } },
-  [36] = { name = "Deadmines", { 0, -11207.8, 1681.2 } },
-  [43] = { name = "Wailing Caverns", { 1, -751.1, -2209.2, 21.5 } },
-  [47] = { name = "Razorfen Kraul", { 1, -4459.4, -1660.2, 85.0 } },
+  [33] = { name = "Shadowfang Keep", { 0, -231.0, 1571.6, 77.0 } },
+  [34] = { name = "Stormwind Stockade", { 0, -8762.4, 848.0, 86.7 } },
+  [36] = { name = "Deadmines", { 0, -11207.8, 1681.2, 24.5 } },
+  [43] = { name = "Wailing Caverns", { 1, -751.1, -2209.2, 17.3 } },
+  [47] = { name = "Razorfen Kraul", { 1, -4459.4, -1660.2, 83.5 } },
   [48] = { name = "Blackfathom Deeps", { 1, 4249.1, 748.4, -24.3 } },
-  [70] = { name = "Uldaman", { 0, -6060.2, -2955.0, 213.7 } },
-  [90] = { name = "Gnomeregan", { 0, -5162.7, 931.6, 258.3 } },
+  [70] = { name = "Uldaman", { 0, -6060.2, -2955.0, 210.0 } },
+  [90] = { name = "Gnomeregan", { 0, -5162.7, 931.6, 257.0 } },
   [109] = { name = "Sunken Temple", { 0, -10170.1, -3996.0, -112.9 } },
-  [129] = { name = "Razorfen Downs", { 1, -4662.9, -2535.9, 82.7 } },
-  [189] = { name = "Scarlet Monastery", { 0, 2892.2, -811.3, 163.0 } },
-  [209] = { name = "Zul'Farrak", { 1, -6790.6, -2891.3, 8.9 } },
+  [129] = { name = "Razorfen Downs", { 1, -4662.9, -2535.9, 82.9 } },
+  [189] = { name = "Scarlet Monastery", { 0, 2892.2, -811.3, 161.0 } },
+  [209] = { name = "Zul'Farrak", { 1, -6790.6, -2891.3, 9.0 } },
   [229] = { name = "Blackrock Spire", { 0, -7522.5, -1233.0, 286.0 } },
   [230] = { name = "Blackrock Depths", { 0, -7178.1, -928.6, 166.0 } },
   [249] = { name = "Onyxia's Lair", { 1, -4753.3, -3752.4 } },
-  [289] = { name = "Scholomance", { 0, 1274.8, -2552.6, 85.4 } },
+  [289] = { name = "Scholomance", { 0, 1274.8, -2552.6, 90.3 } },
   [309] = { name = "Zul'Gurub", { 0, -11916.1, -1224.6 } },
-  [329] = { name = "Stratholme", { 0, 3392.3, -3378.5, 143.0 } },
+  [329] = { name = "Stratholme", { 0, 3392.3, -3378.5, 143.3 } },
   [349] = { name = "Maraudon", { 1, -1432.7, 2925.0 } },
   [389] = { name = "Ragefire Chasm", { 1, 1816.8, -4423.4 } },
   [409] = { name = "Molten Core", { 0, -7522.5, -1233.0 } },
@@ -47,7 +47,7 @@ I.ENTRANCES = {
   [3039] = { name = "Krol'dok Stronghold", { map = 2548, mx = 0.375, my = 0.373 } },
   [3052] = { name = "The Barrow Deeps", { map = 2482, mx = 0.689, my = 0.625 }, { map = 1452, mx = 0.498, my = 0.472 } },
   [3065] = { name = "The Hall of Thanes", { map = 1455, mx = 0.277, my = 0.479 } },
-  [369] = { name = "Deeprun Tram", { 0, -8349.2, 517.3, 89.0 } },
+  [369] = { name = "Deeprun Tram", { 0, -8349.2, 517.3, 87.5 } },
 }
 
 -- Dungeons with more than one door (user 2026-12-22: "Dungeons with multiple entrances should have multiple options

@@ -578,6 +578,14 @@ local function sideEdges(u, side)
   return l
 end
 local OTHER = { n = "s", s = "n", e = "w", w = "e" }
+-- do two edges on a border meet, at `m` along it? Their heights right there, not their middles': an edge can be 350 yd long and fall 49 yd. (user
+-- 2026-12-29, Deadmines: such a slope over the tunnel was joined to the portal's floor 23 yd under it; and about 3,500 places where the ground goes
+-- on were walls.) 1.5: a slab in Blackrock Mountain lies 3 yd over a ramp. A long edge is straighter than the ground: up to 6 yd off when the middles agree
+local function meet(v, z, a, b, v2, zz, a2, b2, m)
+  local function at(p, q, zp, zq) return math.abs(q - p) < 1e-6 and (zp + zq) / 2 or zp + (zq - zp) * (m - p) / (q - p) end
+  local d = math.abs(at(v[a], v[b], z[a], z[b]) - at(v2[a2], v2[b2], zz[a2], zz[b2]))
+  return d < 1.5 or d < 6 and math.abs((z[a] + z[b]) / 2 - (zz[a2] + zz[b2]) / 2) < 3
+end
 local function borderLinks(t, k)
   local c = t.cross[k]
   if c then return c end
@@ -607,7 +615,6 @@ local function borderLinks(t, k)
         local horiz = side == "n" or side == "s"
         local lo, hi
         if horiz then lo, hi = math.min(ay, by), math.max(ay, by) else lo, hi = math.min(ax, bx), math.max(ax, bx) end
-        local za = (t.vz[a] + t.vz[b]) / 2
         local near = sideEdges(u, OTHER[side])
         for q = 1, #near, 3 do
           do
@@ -615,12 +622,12 @@ local function borderLinks(t, k)
             local on
             if horiz then on = math.abs(u.vx[a2] - ax) < 0.8 and math.abs(u.vx[b2] - ax) < 0.8
             else on = math.abs(u.vy[a2] - ay) < 0.8 and math.abs(u.vy[b2] - ay) < 0.8 end
-            if on and math.abs((u.vz[a2] + u.vz[b2]) / 2 - za) < 3 then
+            if on then
               local lo2, hi2
               if horiz then lo2, hi2 = math.min(u.vy[a2], u.vy[b2]), math.max(u.vy[a2], u.vy[b2])
               else lo2, hi2 = math.min(u.vx[a2], u.vx[b2]), math.max(u.vx[a2], u.vx[b2]) end
               local s, e = math.max(lo, lo2), math.min(hi, hi2)
-              if e - s > 0.5 then
+              if e - s > 0.5 and meet(horiz and t.vy or t.vx, t.vz, a, b, horiz and u.vy or u.vx, u.vz, a2, b2, (s + e) / 2) then
                 -- the portal: the overlap, on the line
                 local p1x, p1y, p2x, p2y
                 if horiz then p1x, p1y, p2x, p2y = ax, s, ax, e else p1x, p1y, p2x, p2y = s, ay, e, ay end
@@ -653,6 +660,14 @@ M.OWN = {
     -- the ledge's end: a running jump over the edge, 3 yd down outside the wall's end, round it onto the balcony at the Spire's portal
     { -7521.8, -1209.4, 288.7, -7527.2, -1210.0, 285.4, -7531.5, -1213.2, 285.4, -7532.2, -1216.2, 285.8, once = true, say = "Jump down to the balcony",
       lead = { "Along the ledge", 75 } },
+  },
+  [1] = {
+    -- Wailing Caverns, the outer cave (user 2026-12-29: "Fix wailing caverns and deadmines, even if you have to look it up online and handmake the
+    -- paths"): round the broken ramp's hole on its north side. Collision-only faces fill the ramp's cracks, the map's builder leaves them out (N-7),
+    -- so the ramp lay in two pieces. Measured with them (1.60.1.71619), clear for a body: a crack of 1.5 yd at -2122.5, a ledge of 1.3 yd at -2129
+    { -576.5, -2104.5, 46.5, -572.0, -2108.0, 47.6, -569.0, -2111.0, 50.0, -567.4, -2112.6, 50.7, -566.8, -2114.2, 51.3, -567.6, -2115.4, 51.9,
+      -567.6, -2119.0, 52.9, -567.3, -2121.3, 52.5, -567.3, -2123.7, 52.5, -569.2, -2125.3, 53.2, -571.2, -2127.2, 53.6, -573.4, -2129.6, 52.5,
+      -574.6, -2130.4, 51.9, -576.0, -2131.0, 51.4 },
   },
 }
 local linkEnds = {}     -- [inst] = { [tileKey] = { { L, rev, x, y, z } } }
@@ -772,6 +787,20 @@ function M.Clear(inst, ax, ay, bx, by, keep, bz)
   if L > 1 then ax, ay = ax + (bx - ax) * 0.4 / L, ay + (by - ay) * 0.4 / L end
   local starts = M.Candidates(inst, ax, ay, nil, 2)
   if not starts then return false end
+  -- (on a corner you're on an edge of your floor, a hair outside it by rounding: in a cave only the hill overhead was "right at the spot", none
+  -- of it your floor, and the arrow hung on that corner - Wailing Caverns, 2026-12-29. Then the floor whose edge it is - no further: there may be a thin wall)
+  if keep then
+    local any
+    for _, c in ipairs(starts) do if keep((M.HeightAt(c[2], c[3], ax, ay))) then any = true break end end
+    if not any then
+      local tx, ty = tileOf(inst, ax, ay)
+      local t = tx and getTile(inst, tx, ty)
+      local BS = t and t.T / 16
+      for _, k in ipairs(t and t.bucket[floor((t.X1 - ax) / BS) * 16 + floor((t.Y1 - ay) / BS)] or {}) do
+        if edgeDist(t, k, ax, ay) < 0.12 then starts[#starts + 1] = { 0, t, k } end
+      end
+    end
+  end
   local dx, dy = bx - ax, by - ay
   for _, c in ipairs(starts) do
     local t, k = c[2], c[3]
