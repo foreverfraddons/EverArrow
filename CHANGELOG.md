@@ -1,5 +1,10 @@
 # EverArrow
 
+## Unreleased
+
+- **Blackrock Depths leads to the real portal:** over the chain to the middle, down through the tomb and the second chain, and through the quarry. It used to lead out of the mountain, to its outer gate or onto the hill above the portal. The same for Molten Core and Blackwing Lair.
+- **Portals under the ground:** the arrow knows how deep the entrances of the old dungeons lie, so it no longer leads onto the hill or roof above them. Gnomeregan goes down the lift, the Stockade to its door.
+
 ## 0.6.121 (beta)
 
 - **Blackrock Spire: up the chain.** The arrow takes the shortcut now: up the chain, along the ledge and down onto the balcony, and tells you where to jump. 174 yards from the ring road instead of 442.

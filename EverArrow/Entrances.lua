@@ -4,28 +4,31 @@
 -- From OpenMap's Places data (Questicus Maps: WorldMap/Data/Forever/Places.lua, generated from the game's tables,
 -- build 1.60.1.70245) - MIT, Copyright (c) 2026 OpenMap contributors: LICENSE-OpenMap.txt. Entrances close together
 -- share one spot (Blackrock Mountain, Scarlet Monastery's wings, Dire Maul's).
---   (a fourth number: the height, where the door lies deep under the ground above it)
+--   (a fourth number: the height of the portal's trigger - the game's AreaTrigger table, 1.60.1.71619, the one at that spot. Many portals
+--   lie under open ground, and without it the way led onto the hill above. Left out where the walking map
+--   has one floor there anyway (Maraudon's, Dire Maul's and Ahn'Qiraj's shared spots, Onyxia's Lair, Zul'Gurub), at Ragefire Chasm, and at the
+--   Deadmines: the map's way ends 24 yd over the portal there, and with the height you'd never be "there")
 --   [instance map id] = { name = ..., { continent, x, y, z } | { map = uiMapID, mx = 0-1, my = 0-1 }, ... }
 local I = EverArrow
 I.ENTRANCES = {
-  [33] = { name = "Shadowfang Keep", { 0, -231.0, 1571.6 } },
-  [34] = { name = "Stormwind Stockade", { 0, -8762.4, 848.0 } },
+  [33] = { name = "Shadowfang Keep", { 0, -231.0, 1571.6, 80.9 } },
+  [34] = { name = "Stormwind Stockade", { 0, -8762.4, 848.0, 87.8 } },
   [36] = { name = "Deadmines", { 0, -11207.8, 1681.2 } },
-  [43] = { name = "Wailing Caverns", { 1, -751.1, -2209.2 } },
-  [47] = { name = "Razorfen Kraul", { 1, -4459.4, -1660.2 } },
+  [43] = { name = "Wailing Caverns", { 1, -751.1, -2209.2, 21.5 } },
+  [47] = { name = "Razorfen Kraul", { 1, -4459.4, -1660.2, 85.0 } },
   [48] = { name = "Blackfathom Deeps", { 1, 4249.1, 748.4, -24.3 } },
-  [70] = { name = "Uldaman", { 0, -6060.2, -2955.0 } },
-  [90] = { name = "Gnomeregan", { 0, -5162.7, 931.6 } },
+  [70] = { name = "Uldaman", { 0, -6060.2, -2955.0, 213.7 } },
+  [90] = { name = "Gnomeregan", { 0, -5162.7, 931.6, 258.3 } },
   [109] = { name = "Sunken Temple", { 0, -10170.1, -3996.0, -112.9 } },
-  [129] = { name = "Razorfen Downs", { 1, -4662.9, -2535.9 } },
-  [189] = { name = "Scarlet Monastery", { 0, 2892.2, -811.3 } },
-  [209] = { name = "Zul'Farrak", { 1, -6790.6, -2891.3 } },
+  [129] = { name = "Razorfen Downs", { 1, -4662.9, -2535.9, 82.7 } },
+  [189] = { name = "Scarlet Monastery", { 0, 2892.2, -811.3, 163.0 } },
+  [209] = { name = "Zul'Farrak", { 1, -6790.6, -2891.3, 8.9 } },
   [229] = { name = "Blackrock Spire", { 0, -7522.5, -1233.0, 286.0 } },
   [230] = { name = "Blackrock Depths", { 0, -7178.1, -928.6, 166.0 } },
   [249] = { name = "Onyxia's Lair", { 1, -4753.3, -3752.4 } },
-  [289] = { name = "Scholomance", { 0, 1274.8, -2552.6 } },
+  [289] = { name = "Scholomance", { 0, 1274.8, -2552.6, 85.4 } },
   [309] = { name = "Zul'Gurub", { 0, -11916.1, -1224.6 } },
-  [329] = { name = "Stratholme", { 0, 3392.3, -3378.5 } },
+  [329] = { name = "Stratholme", { 0, 3392.3, -3378.5, 143.0 } },
   [349] = { name = "Maraudon", { 1, -1432.7, 2925.0 } },
   [389] = { name = "Ragefire Chasm", { 1, 1816.8, -4423.4 } },
   [409] = { name = "Molten Core", { 0, -7522.5, -1233.0 } },
@@ -44,7 +47,7 @@ I.ENTRANCES = {
   [3039] = { name = "Krol'dok Stronghold", { map = 2548, mx = 0.375, my = 0.373 } },
   [3052] = { name = "The Barrow Deeps", { map = 2482, mx = 0.689, my = 0.625 }, { map = 1452, mx = 0.498, my = 0.472 } },
   [3065] = { name = "The Hall of Thanes", { map = 1455, mx = 0.277, my = 0.479 } },
-  [369] = { name = "Deeprun Tram", { 0, -8349.2, 517.3 } },
+  [369] = { name = "Deeprun Tram", { 0, -8349.2, 517.3, 89.0 } },
 }
 
 -- Dungeons with more than one door (user 2026-12-22: "Dungeons with multiple entrances should have multiple options
@@ -68,20 +71,50 @@ I.DOORS = {
 -- (Molten Core's own door - "The Molten Core Window Entrance", low in Blackrock Mountain - not Blackrock Spire's)
 I.ENTRANCES[409] = { name = "Molten Core", { 0, -7510.9, -1035.9, 180.9 } }
 
--- Blackrock Spire, Lower and Upper: one portal, on the balcony (user 2026-12-29: "there is only one entrance but the upper one doesn't go to the
--- actual entrance it goes to the door outside blackrock mountain"). ForeverDB has the portal under "Blackrock Spire" only; for "Upper Blackrock
--- Spire" it gives the mountain's own two gates (Searing Gorge, Burning Steppes), and no height for either. -> the spot to lead to, or nil
+-- Where to lead when a dungeon is asked for (EyeKneed, Questicus, a map pin, TomTom, a quest):
+-- 1. Blackrock Mountain's dungeons at one of the mountain's own two gates: their portal inside. ForeverDB's zone list has all of them at the
+--    gates (user 2026-12-29: "there is only one entrance but the upper one doesn't go to the actual entrance it goes to the door outside
+--    blackrock mountain", "Black rock depths needs the same treatment, it is guiding me to the door outside not the actual entrance").
+-- 2. A portal's own spot without its height: with it. Blackrock Depths' lies 107 yards under a hill, and the way led out of the mountain and
+--    up there (user's picture the same day).
+-- I.PortalPoint(pt, title, key) -> the spot to lead to (a new table), or nil: as it is
 local SPIRE = I.ENTRANCES[229][1]
 local GATES = { { -7368.8, -1099.4 }, { -7778.9, -1127.8 } }
-function I.SpireDoor(pt, title)
-  if type(pt) ~= "table" or pt.i ~= SPIRE[1] or not (pt.x and pt.y) then return nil end
+-- (Blackwing Lair: the game's trigger 3847 and ForeverDB's entrance, where the game's map writes its name too)
+local BWL = { 0, -7663.4, -1218.4, 287.8 }
+local MOUNTAIN = { { "Blackrock Spire", SPIRE }, { "Blackrock Depths", I.ENTRANCES[230][1] }, { "Molten Core", I.ENTRANCES[409][1] }, { "Blackwing Lair", BWL } }
+local portals
+local function portalList()
+  if portals then return portals end
+  portals = { BWL }
+  for _, e in pairs(I.ENTRANCES) do for _, s in ipairs(e) do if s[4] then portals[#portals + 1] = s end end end
+  for _, L in pairs(I.DOORS) do for _, d in ipairs(L) do portals[#portals + 1] = { d[2], d[3], d[4], d[5] } end end
+  return portals
+end
+function I.PortalPoint(pt, title, key)
+  -- (a height given: the caller knows where it is)
+  if type(pt) ~= "table" or not (pt.i and pt.x and pt.y) or pt.z or pt.fz then return nil end
+  -- (somebody or something standing there isn't the portal)
+  if type(key) == "string" and key:find("^[co]%d") then return nil end
   local function by(x, y, r) return (pt.x - x) ^ 2 + (pt.y - y) ^ 2 <= r * r end
-  if by(SPIRE[2], SPIRE[3], 15) then
-    if pt.z then return nil end
-  elseif not (type(title) == "string" and title:find("Blackrock Spire", 1, true) and (by(GATES[1][1], GATES[1][2], 60) or by(GATES[2][1], GATES[2][2], 60))) then return nil end
+  local to
+  if pt.i == 0 and type(title) == "string" and (by(GATES[1][1], GATES[1][2], 60) or by(GATES[2][1], GATES[2][2], 60)) then
+    for _, m in ipairs(MOUNTAIN) do if title:find(m[1], 1, true) then to = m[2] break end end
+  end
+  if not to then
+    if pt.i == SPIRE[1] and by(SPIRE[2], SPIRE[3], 15) then to = SPIRE
+    else
+      local bd
+      for _, s in ipairs(portalList()) do
+        local d = s[1] == pt.i and (pt.x - s[2]) ^ 2 + (pt.y - s[3]) ^ 2
+        if d and d <= 16 and (not bd or d < bd) then to, bd = s, d end
+      end
+    end
+  end
+  if not to then return nil end
   local p = {}
   for k, v in pairs(pt) do p[k] = v end
-  p.x, p.y, p.z, p.fz, p.m, p.mx, p.my = SPIRE[2], SPIRE[3], SPIRE[4], SPIRE[4], nil, nil, nil
+  p.x, p.y, p.z, p.fz, p.m, p.mx, p.my = to[2], to[3], to[4], to[4], nil, nil, nil
   return p
 end
 
