@@ -2060,6 +2060,10 @@ function N:Route(here, to)
   -- you are standing on)
   local Mh = Q.Mesh
   local meshed = Mh and Mh.Clear and here.i == to.i and Mh.Has(here.i)
+  -- (landed after a hop on the way: its landing is your floor - followed on foot you'd still be up on the ledge you left)
+  local h1 = p and p[1]
+  if h1 and h1.hop and h1.hop.once and h1.z and myZ and math.abs(h1.z - myZ) >= 2 and D.Dist(here, h1) < 1.5 and not (IsFalling and IsFalling())
+    and N.PutOnFloor(here, h1.z) and fol then myZ = fol.z or h1.z end
   local function onLevel(n) return n.lift or not (myZ and n.z) or math.abs(n.z - myZ) < 4 end   -- (a lift stop: by its level, below)
   -- off a lift at its other level: its stop (and anything before it) is behind you at once - it waited for the
   -- straight-walk check, which looked for the floor the ride began on, and the arrow pointed back at the lift
@@ -2077,7 +2081,7 @@ function N:Route(here, to)
   -- (on the walking map the way to the next corner must be a straight walk on it too: under a low overhang the
   -- corner was dropped 2 yd early and the arrow turned into it)
   local function walkable(n)
-    if not meshed then return true end
+    if not meshed or n.hop then return true end      -- (a hop: off the walking map, by the points of the way itself)
     local keepZ = myZ and function(z) return math.abs(z - myZ) < 2.5 end or nil
     return Mh.Clear(here.i, here.x, here.y, n.x, n.y, keepZ, n.z)
   end
@@ -2126,12 +2130,33 @@ function N:Route(here, to)
     for _ = 1, far do table.remove(p, 1) end
     local first = p[1]
     if e and first and D.Dist(here, first) > 6 and now - e.at > 1.5 and not atLift(first)
+      -- (on a hop you're off the walking map, that's how it goes; fallen off it, lower than both its ends: again from there)
+      and not (first.hop and (not myZ or myZ > math.min(first.z or 1e9, first.hop[3], first.hop[#first.hop]) - 3.5))
       and not Mh.Clear(here.i, here.x, here.y, first.x, first.y, keep, first.z) and not Mh.missed then
       e.at = -1e9                     -- (stale: searched again on the next call)
     end
   end
   if MhQ then MhQ.noSync = false end
   return p
+end
+
+-- what to do at a hop on the way (NavMesh.lua: M.OWN), from 8 yards before it; and on the way to it, where that has a name
+function N.HopHint(here, p)
+  if not (here and p and p[1] and not p.pending) then return nil end
+  local at, a = 0, here
+  for k = 1, math.min(#p, 8) do
+    local q = p[k]
+    if q.i and q.i ~= here.i or q.lift then return nil end
+    at = at + D.Dist(a, q)
+    if at > 80 then return nil end
+    local L = q.hop
+    if L and L.say then
+      local from = at - math.sqrt((L[4] - L[1]) ^ 2 + (L[5] - L[2]) ^ 2)     -- (its near end)
+      if from <= 8 then return L.say end
+      return L.lead and from <= L.lead[2] and L.lead[1] or nil
+    end
+    a = q
+  end
 end
 
 -- the point the arrow should aim at right now

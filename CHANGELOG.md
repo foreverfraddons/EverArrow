@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Blackrock Spire: up the chain.** The arrow takes the shortcut now: up the chain, along the ledge and down onto the balcony, and tells you where to jump. 174 yards from the ring road instead of 442.
+- **Upper Blackrock Spire** leads to the real portal, the one Lower and Upper share, and no longer to the mountain's outer gate.
+- Inside Blackrock Mountain the arrow no longer takes the mountain's outer slopes for your floor after a /reload.
 - **City of Dalaran has its floors:** the Violet Hold's cells, the Underbelly, the city and the Purple Parlor, each on a map of its own. Up and Down go through them.
 - **It knows which one you are on,** by the area the game names, whether you are indoors, and the boss you fight. The map changes floor with you.
 - The three ways between the sewers and the city are marked. Click one to see the floor it leads to.

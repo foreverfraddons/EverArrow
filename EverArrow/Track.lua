@@ -591,6 +591,7 @@ local function updateArrowCore(here)
   st.fnote = fnote
   local stairs
   if SW and not walking and ls ~= "off" then local okS, a = pcall(SW.Hint, here, p); if okS then stairs = a else I:Debug(a) end end
+  if not walking and I.Nav.HopHint then local okH, a = pcall(I.Nav.HopHint, here, p); if okH then stairs = a or stairs end end
   st.hint = not walking and I.Floors and I.Floors.Hint() or stairs or nil
   if not facing or I.Secret(facing) then
     TK.Point(arrow.tex, 0, pitch, d3)

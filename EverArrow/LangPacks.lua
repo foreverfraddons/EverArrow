@@ -386,6 +386,10 @@ if loc == "deDE" then P = {
   ["Example: go to the zeppelin tower"] = "Beispiel: Geh zum Zeppelinturm",
   ["First objective"] = "Erstes Ziel",
   ["Second one"] = "Zweites Ziel",
+  ["Up the chain"] = "Die Kette hinauf",
+  ["Jump off left, then under the chain"] = "Links abspringen, dann unter der Kette durch",
+  ["Along the ledge"] = "Am Vorsprung entlang",
+  ["Jump down to the balcony"] = "Auf den Balkon hinabspringen",
 }
 elseif loc == "esES" then P = {
   ["Go to %s"] = "Ve a %s",
@@ -770,6 +774,10 @@ elseif loc == "esES" then P = {
   ["Example: go to the zeppelin tower"] = "Ejemplo: ve a la torre del zepelín",
   ["First objective"] = "Primer objetivo",
   ["Second one"] = "El segundo",
+  ["Up the chain"] = "Sube por la cadena",
+  ["Jump off left, then under the chain"] = "Salta a la izquierda y pasa bajo la cadena",
+  ["Along the ledge"] = "Sigue la cornisa",
+  ["Jump down to the balcony"] = "Salta al balcón",
 }
 elseif loc == "esMX" then P = {
   ["Go to %s"] = "Ve a %s",
@@ -1154,6 +1162,10 @@ elseif loc == "esMX" then P = {
   ["Example: go to the zeppelin tower"] = "Ejemplo: ve a la torre del zepelín",
   ["First objective"] = "Primer objetivo",
   ["Second one"] = "El segundo",
+  ["Up the chain"] = "Sube por la cadena",
+  ["Jump off left, then under the chain"] = "Salta a la izquierda y pasa bajo la cadena",
+  ["Along the ledge"] = "Sigue la cornisa",
+  ["Jump down to the balcony"] = "Salta al balcón",
 }
 elseif loc == "frFR" then P = {
   ["Go to %s"] = "Va vers %s",
@@ -1538,6 +1550,10 @@ elseif loc == "frFR" then P = {
   ["Example: go to the zeppelin tower"] = "Exemple : va à la tour des zeppelins",
   ["First objective"] = "Premier objectif",
   ["Second one"] = "Le deuxième",
+  ["Up the chain"] = "Monte la chaîne",
+  ["Jump off left, then under the chain"] = "Saute à gauche, puis passe sous la chaîne",
+  ["Along the ledge"] = "Longe la corniche",
+  ["Jump down to the balcony"] = "Saute sur le balcon",
 }
 elseif loc == "itIT" then P = {
   ["Go to %s"] = "Vai a %s",
@@ -1922,6 +1938,10 @@ elseif loc == "itIT" then P = {
   ["Example: go to the zeppelin tower"] = "Esempio: vai alla torre degli zeppelin",
   ["First objective"] = "Primo obiettivo",
   ["Second one"] = "Il secondo",
+  ["Up the chain"] = "Sali sulla catena",
+  ["Jump off left, then under the chain"] = "Salta a sinistra, poi passa sotto la catena",
+  ["Along the ledge"] = "Lungo la cengia",
+  ["Jump down to the balcony"] = "Salta giù sul balcone",
 }
 elseif loc == "koKR" then P = {
   ["Go to %s"] = "%s(으)로 가세요",
@@ -2306,6 +2326,10 @@ elseif loc == "koKR" then P = {
   ["Example: go to the zeppelin tower"] = "예시: 비행선 탑으로 가세요",
   ["First objective"] = "첫 번째 목표",
   ["Second one"] = "두 번째",
+  ["Up the chain"] = "사슬 위로",
+  ["Jump off left, then under the chain"] = "왼쪽으로 뛰어내린 뒤 사슬 아래로",
+  ["Along the ledge"] = "절벽 턱을 따라",
+  ["Jump down to the balcony"] = "발코니로 뛰어내리기",
 }
 elseif loc == "ptBR" then P = {
   ["Go to %s"] = "Vá até %s",
@@ -2690,6 +2714,10 @@ elseif loc == "ptBR" then P = {
   ["Example: go to the zeppelin tower"] = "Exemplo: vá à torre do zepelim",
   ["First objective"] = "Primeiro objetivo",
   ["Second one"] = "O segundo",
+  ["Up the chain"] = "Suba pela corrente",
+  ["Jump off left, then under the chain"] = "Pule à esquerda e passe sob a corrente",
+  ["Along the ledge"] = "Siga pela beirada",
+  ["Jump down to the balcony"] = "Pule para a sacada",
 }
 elseif loc == "ruRU" then P = {
   ["Go to %s"] = "Идите: %s",
@@ -3074,6 +3102,10 @@ elseif loc == "ruRU" then P = {
   ["Example: go to the zeppelin tower"] = "Пример: иди к башне дирижаблей",
   ["First objective"] = "Первая цель",
   ["Second one"] = "Вторая",
+  ["Up the chain"] = "Вверх по цепи",
+  ["Jump off left, then under the chain"] = "Прыгай влево, затем под цепь",
+  ["Along the ledge"] = "Вдоль уступа",
+  ["Jump down to the balcony"] = "Прыгай вниз на балкон",
 }
 elseif loc == "zhCN" then P = {
   ["Go to %s"] = "前往%s",
@@ -3458,6 +3490,10 @@ elseif loc == "zhCN" then P = {
   ["Example: go to the zeppelin tower"] = "示例:前往飞艇塔",
   ["First objective"] = "第一个目标",
   ["Second one"] = "第二个",
+  ["Up the chain"] = "沿锁链向上",
+  ["Jump off left, then under the chain"] = "向左跳下,再从锁链下穿过",
+  ["Along the ledge"] = "沿着岩架走",
+  ["Jump down to the balcony"] = "跳到下面的阳台",
 }
 elseif loc == "zhTW" then P = {
   ["Go to %s"] = "前往%s",
@@ -3842,6 +3878,10 @@ elseif loc == "zhTW" then P = {
   ["Example: go to the zeppelin tower"] = "示例:前往飛艇塔",
   ["First objective"] = "第一個目標",
   ["Second one"] = "第二個",
+  ["Up the chain"] = "沿鎖鏈向上",
+  ["Jump off left, then under the chain"] = "向左跳下,再從鎖鏈下穿過",
+  ["Along the ledge"] = "沿著巖架走",
+  ["Jump down to the balcony"] = "跳到下面的陽臺",
 }
 end
 I.Lang.Pack = P

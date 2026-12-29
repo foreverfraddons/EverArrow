@@ -20,7 +20,7 @@ I.ENTRANCES = {
   [129] = { name = "Razorfen Downs", { 1, -4662.9, -2535.9 } },
   [189] = { name = "Scarlet Monastery", { 0, 2892.2, -811.3 } },
   [209] = { name = "Zul'Farrak", { 1, -6790.6, -2891.3 } },
-  [229] = { name = "Blackrock Spire", { 0, -7522.5, -1233.0 } },
+  [229] = { name = "Blackrock Spire", { 0, -7522.5, -1233.0, 286.0 } },
   [230] = { name = "Blackrock Depths", { 0, -7178.1, -928.6, 166.0 } },
   [249] = { name = "Onyxia's Lair", { 1, -4753.3, -3752.4 } },
   [289] = { name = "Scholomance", { 0, 1274.8, -2552.6 } },
@@ -30,7 +30,7 @@ I.ENTRANCES = {
   [389] = { name = "Ragefire Chasm", { 1, 1816.8, -4423.4 } },
   [409] = { name = "Molten Core", { 0, -7522.5, -1233.0 } },
   [429] = { name = "Dire Maul", { 1, -3908.0, 1130.0 } },
-  [469] = { name = "Blackwing Lair", { 0, -7522.5, -1233.0 } },
+  [469] = { name = "Blackwing Lair", { 0, -7522.5, -1233.0, 286.0 } },
   [509] = { name = "Ruins of Ahn'Qiraj", { 1, -8114.5, 1526.4 } },
   [531] = { name = "Ahn'Qiraj Temple", { 1, -8114.5, 1526.4 } },
   [2959] = { name = "City of Dalaran", { map = 1416, mx = 0.085, my = 0.593 } },
@@ -67,6 +67,23 @@ I.DOORS = {
 }
 -- (Molten Core's own door - "The Molten Core Window Entrance", low in Blackrock Mountain - not Blackrock Spire's)
 I.ENTRANCES[409] = { name = "Molten Core", { 0, -7510.9, -1035.9, 180.9 } }
+
+-- Blackrock Spire, Lower and Upper: one portal, on the balcony (user 2026-12-29: "there is only one entrance but the upper one doesn't go to the
+-- actual entrance it goes to the door outside blackrock mountain"). ForeverDB has the portal under "Blackrock Spire" only; for "Upper Blackrock
+-- Spire" it gives the mountain's own two gates (Searing Gorge, Burning Steppes), and no height for either. -> the spot to lead to, or nil
+local SPIRE = I.ENTRANCES[229][1]
+local GATES = { { -7368.8, -1099.4 }, { -7778.9, -1127.8 } }
+function I.SpireDoor(pt, title)
+  if type(pt) ~= "table" or pt.i ~= SPIRE[1] or not (pt.x and pt.y) then return nil end
+  local function by(x, y, r) return (pt.x - x) ^ 2 + (pt.y - y) ^ 2 <= r * r end
+  if by(SPIRE[2], SPIRE[3], 15) then
+    if pt.z then return nil end
+  elseif not (type(title) == "string" and title:find("Blackrock Spire", 1, true) and (by(GATES[1][1], GATES[1][2], 60) or by(GATES[2][1], GATES[2][2], 60))) then return nil end
+  local p = {}
+  for k, v in pairs(pt) do p[k] = v end
+  p.x, p.y, p.z, p.fz, p.m, p.mx, p.my = SPIRE[2], SPIRE[3], SPIRE[4], SPIRE[4], nil, nil, nil
+  return p
+end
 
 -- a locked door you have no key for? (the key ring counts; a rogue can pick these)
 function I.DoorLocked(d)

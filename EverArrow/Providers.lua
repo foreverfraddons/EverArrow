@@ -302,6 +302,7 @@ function I:SetTarget(t)
   if not D:Load() then return false, "ForeverDB is not installed" end
   local pt = pointOf(t)
   if not pt then return false, "no position" end
+  if I.SpireDoor then pt = I.SpireDoor(pt, t.title) or pt end
   local source = tostring(t.source or "addon")
   local old = targets[source]
   if pendingClear[source] then pendingClear[source] = nil; if source == "Questicus" then qlog("back within the wait", t) end end

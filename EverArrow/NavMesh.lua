@@ -19,7 +19,10 @@ local DEC = {}
 for k = 1, 64 do DEC[B64:byte(k)] = k - 1 end
 local byte, floor, sqrt, huge = string.byte, math.floor, math.sqrt, math.huge
 
-M.COST = { [1] = 1, [2] = 3, [3] = 1 }   -- per yard: ground, swimming, road
+M.COST = { [1] = 1, [2] = 3, [3] = 1, [4] = 1.3 }   -- per yard: ground, swimming, road, ground better gone round (M.SLOW)
+-- ground a way takes only when there's no other about as short: { x0, x1, y0, y1, z0, z1 }. The orcs' halls up to Blackrock Spire's portal: from
+-- Burning Steppes as long as the way up the chain, but full of them (user 2026-12-29: "use the chain shortcut")
+M.SLOW = { [0] = { { -7640, -7500, -1300, -1248, 230, 282 } } }
 M.ROAD_BIAS = 0.4                        -- with roads preferred, a road yard costs this much of a ground yard
 M.MAX_NODES = 40000                      -- polygons looked at before giving up (a long way: a straight line)
 
@@ -77,6 +80,7 @@ local function decode(inst, tx, ty)
     if k % 300 == 0 then breathe() end
   end
   local pa, ps, pn, pi = {}, {}, {}, {}
+  local slow = M.SLOW[inst]
   local cx, cy, cz, pr = {}, {}, {}, {}
   local edge = {}
   local ne = {}                  -- [ps[k] + j - 1] = the polygon across corner j's edge (0 = none): flat, no tables
@@ -105,6 +109,9 @@ local function decode(inst, tx, ty)
       if d2 > rr2 then rr2 = d2 end
     end
     pr[k] = sqrt(rr2)
+    if slow and pa[k] == 1 then
+      for _, b in ipairs(slow) do if cx[k] > b[1] and cx[k] < b[2] and cy[k] > b[3] and cy[k] < b[4] and cz[k] > b[5] and cz[k] < b[6] then pa[k] = 4 end end
+    end
     -- neighbours inside the tile: the same edge (two vertices)
     for j = 1, n do
       local slot = ps[k] + j - 1
@@ -444,6 +451,12 @@ end
 -- every polygon under a spot (one per floor), or the nearest within 40 yd -> list of { id, tile, polygon }
 -- (z given: only the floor closest to it)
 -- (exact: only what is within `snap` - else, off the map, the nearest polygon wherever its middle is: a rock's top 30 yd off)
+-- (over Blackrock Mountain's hall the map has the mountain's outer slopes too, 344 to 770 high: nobody gets up there - no way leads to any of them -
+-- and inside, after a /reload, one of them was taken for your floor)
+M.ROOFS = { { 0, -7690, -7440, -1300, -980, 330 } }
+local function roofOver(inst, x, y)
+  for _, r in ipairs(M.ROOFS) do if r[1] == inst and x > r[2] and x < r[3] and y > r[4] and y < r[5] then return r[6] end end
+end
 function M.Candidates(inst, x, y, z, snap, exact)
   local tx, ty = tileOf(inst, x, y)
   if not tx then return nil end
@@ -453,8 +466,9 @@ function M.Candidates(inst, x, y, z, snap, exact)
   local r, q = floor((t.X1 - x) / BS), floor((t.Y1 - y) / BS)
   local out = {}
   local best, bz
+  local roof = roofOver(inst, x, y)
   for _, k in ipairs(t.bucket[r * 16 + q] or {}) do
-    if inside(t, k, x, y) then
+    if inside(t, k, x, y) and not (roof and t.cz[k] > roof) then
       out[#out + 1] = { tileKey(tx, ty) * 65536 + k, t, k }
       -- (the floor nearest z at this very spot - its own height here, not its middle's: out in the open a polygon
       -- can be 30 yd across on a slope)
@@ -478,7 +492,7 @@ function M.Candidates(inst, x, y, z, snap, exact)
       local lim0 = snap or 12
       for _, k in ipairs(t.bucket[rr * 16 + qq] or {}) do
         local dx, dy, lim = t.cx[k] - x, t.cy[k] - y, lim0 + t.pr[k]
-        if dx * dx + dy * dy <= lim * lim then
+        if dx * dx + dy * dy <= lim * lim and not (roof and t.cz[k] > roof) then
           local d = edgeDist(t, k, x, y)
           if d <= lim0 then near[#near + 1] = { tileKey(tx, ty) * 65536 + k, t, k, d } end
         end
@@ -628,6 +642,19 @@ end
 -- but the walking map lost: narrow spiral stairs, tower stairs, bridge ends; walked through the world's own floors
 -- by tools/navmesh/links) - either way along. Each end joins the polygon it stands on.
 -- -> per tile: [polygon] = list of { link, reversed }
+-- EverArrow's own ones, with a hop in them (user 2026-12-29: "The path to the spire needs to be fix to use the chain shortcut, up the chain, on
+-- across the edge and on the balcony"). Points from the game's own model of the mountain (build 1.60.1.71619: floors up to 50 degrees, 1.7 yd of
+-- head room; nothing solid in the way of a body 0.7 yd wide, 1.9 high), the way as the guides tell it. once: down a drop, not back up it. say: what the arrow says at it; lead: { text, yards } before that.
+M.OWN = {
+  [0] = {
+    -- Blackrock Mountain: up the big chain (on the map already), off it before the stone dwarf's hand to the ground on its left, about 5 yd down;
+    -- from there under the chain onto the ledge (on the map again)
+    { -7483.0, -1163.6, 278.4, -7476.3, -1162.9, 273.2, once = true, say = "Jump off left, then under the chain", lead = { "Up the chain", 32 } },
+    -- the ledge's end: a running jump over the edge, 3 yd down outside the wall's end, round it onto the balcony at the Spire's portal
+    { -7521.8, -1209.4, 288.7, -7527.2, -1210.0, 285.4, -7531.5, -1213.2, 285.4, -7532.2, -1216.2, 285.8, once = true, say = "Jump down to the balcony",
+      lead = { "Along the ledge", 75 } },
+  },
+}
 local linkEnds = {}     -- [inst] = { [tileKey] = { { L, rev, x, y, z } } }
 local function endsOf(inst)
   local e = linkEnds[inst]
@@ -635,11 +662,14 @@ local function endsOf(inst)
   e = {}
   linkEnds[inst] = e
   local d = data(inst)
-  if not (d and d.links) then return e end
-  for _, L in ipairs(d.links) do
+  if not d then return e end
+  local all = {}
+  for _, L in ipairs(d.links or {}) do all[#all + 1] = L end
+  for _, L in ipairs(M.OWN[inst] or {}) do L.own = true; all[#all + 1] = L end
+  for _, L in ipairs(all) do
     local n = #L
     if n >= 6 then
-      for rev = 0, 1 do
+      for rev = 0, L.once and 0 or 1 do
         local x, y, z
         if rev == 0 then x, y, z = L[1], L[2], L[3] else x, y, z = L[n - 2], L[n - 1], L[n] end
         local tx, ty = floor((d.o - y) / d.tile), floor((d.o - x) / d.tile)
@@ -1538,7 +1568,7 @@ path = function(inst, ax, ay, bx, by, opts)
   if pocket(A, goal) then M.badStart = true return nil end
   local cost = {}
   for k, v in pairs(M.COST) do cost[k] = v end
-  if opts.roads then cost[1] = cost[1] / M.ROAD_BIAS; cost[2] = cost[2] / M.ROAD_BIAS end
+  if opts.roads then cost[1] = cost[1] / M.ROAD_BIAS; cost[2] = cost[2] / M.ROAD_BIAS; cost[4] = cost[4] / M.ROAD_BIAS end
   local cmin = math.min(cost[1], cost[2], cost[3])
   local g, came, nodeT, nodeP = {}, {}, {}, {}
   local vx1, vy1, vx2, vy2, vlk = {}, {}, {}, {}, {}
@@ -1667,7 +1697,7 @@ path = function(inst, ax, ay, bx, by, opts)
         local n = #L
         local a, b, st = 4, n - 2, 3
         if rev then a, b, st = n - 5, 1, -3 end
-        for j = a, b, st do pts[#pts + 1] = { L[j], L[j + 1], L[j + 2], link = true } end
+        for j = a, b, st do pts[#pts + 1] = { L[j], L[j + 1], L[j + 2], link = true, hop = L.own and L or nil } end
       else
         local fp = funnel(sg[1], sg[2], sg[3], sg[4], sg[5])
         for j = 2, #fp do pts[#pts + 1] = fp[j] end
@@ -1692,7 +1722,7 @@ path = function(inst, ax, ay, bx, by, opts)
         if nt and edgeDist(nt, np, x, y) < 0.6 then z = (M.HeightAt(nt, np, x, y)); pi = j; break end
       end
     end
-    out[#out + 1] = { i = inst, x = x, y = y, z = z, link = pts[k].link }
+    out[#out + 1] = { i = inst, x = x, y = y, z = z, link = pts[k].link, hop = pts[k].hop }
     px, py = x, y
   end
   -- (the floor the way starts on - only when there was one to start from: with several the search picks the
