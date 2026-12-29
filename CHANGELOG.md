@@ -1,6 +1,6 @@
 # EverArrow
 
-## Unreleased
+## 0.6.125 (beta)
 
 - **New: Public Transportation.** A button, on the screen or on the minimap, that shows where every boat, zeppelin and the Deeprun Tram is and when it comes and leaves. Point at it for the timetable, click to keep it open, click a dock to be led there. At a dock and on board the button counts down by itself. Off at first: Settings > Public Transportation, or `/everarrow transport`.
 - Most times are there without riding first, worked out from the server's clock ("~"). One ride makes that ship exact, for you and your guild.
