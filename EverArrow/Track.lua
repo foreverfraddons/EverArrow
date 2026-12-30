@@ -649,7 +649,7 @@ end
 local SIGN = { kill = "dq_kill", prep = "dq_kill", loot = "dq_bag", use = "dq_use", talk = "dq_talk", accept = "dq_take", turnin = "dq_give" }
 local GAMES = { buy = "Interface\\GossipFrame\\VendorGossipIcon", fp = "Interface\\GossipFrame\\TaxiGossipIcon", fly = "Interface\\GossipFrame\\TaxiGossipIcon",
   corpse = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull" }
-local PLACES = { pin = true, way = true, tomtom = true }        -- (your own pin, a pasted /way: always a place)
+local PLACES = { pin = true, way = true, transport = true, tomtom = true }        -- (your own pin, a pasted /way: always a place)
 local function signOf(what) return SIGN[what] and (I.MEDIA .. SIGN[what]) or GAMES[what] end
 local function flag(fn, qid)
   local f = C_QuestLog and C_QuestLog[fn]

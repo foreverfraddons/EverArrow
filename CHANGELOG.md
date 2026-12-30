@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed: stuck on a dock.** After a click on a dock in the timetable, a place picked in EyeKneed (or a quest, a pin, another waypoint) didn't take over. What you pick last leads now.
+- Fixed: reaching such a dock ticked off a waypoint of your own `/way` list.
 - **Public Transportation is part of the first walk:** a page of its own, where you pick the button's place (minimap, screen or no button) and see it at once. Skipped the walk, or took it before? A small card asks at the first dock.
 - **New icons in Public Transportation:** gear, close, zeppelin, boat and tram, drawn anew and smooth at every size.
 - On the timetable the line no longer runs across the ships, and zeppelins fly nose first.

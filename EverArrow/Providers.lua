@@ -118,12 +118,30 @@ end
 -- ------------------------------------------------------------------ choosing and leading
 -- (a quest you picked yourself - clicked in the quest log, the tracker, on the map: it leads, over a guide's step
 -- (Questicus 60) and your /ways (90); only your own map pin and your corpse come first)
-local FOCUS = 92
+local FOCUS, LATEST = 92, 93
+local latest                                                 -- the target that has your latest word (below)
 local function prio(t)
+  if t == latest then return math.max(LATEST, t.priority or 0) end
   if t.source == "quest" and P.focusQid and t.data == P.focusQid then return FOCUS end
   return t.priority or registered[t.source] or PRIORITY[t.source] or 40
 end
+-- a dock picked on Public Transportation's timetable (source "transport") has your latest word: it leads until you pick something else, and
+-- then that has it, also over an older /way or quest in focus (user 2026-12-30: "Gets stuck on public transportation route if I try to set the
+-- route to something else with eyekneed"). Your map pin and your corpse still come first. Without a dock picked nothing here changes who leads
+local RIDE = "transport"
+local latestFocus, latestN                                   -- (the quest in focus at the time)
+local rideFarm                                               -- (EyeKneed's farming run that was on when you picked the dock)
+P.focusN = 0                                                 -- (how often you put a quest in focus)
+local function holds() return latest and targets[latest.source] == latest and latest or nil end
+local function give(t) latest, latestFocus, latestN = t, P.focusQid, P.focusN end
+local function take(l) latest = nil; if l.source == RIDE then targets[RIDE] = nil end end
 local function pick()
+  -- (a quest put in focus since)
+  local l = holds()
+  if l and P.focusQid and (P.focusQid ~= latestFocus or P.focusN ~= latestN) then
+    local q = targets.quest
+    if q and not q.done and q.data == P.focusQid then take(l) end
+  end
   local best
   for _, t in pairs(targets) do
     if not t.done then
@@ -320,12 +338,14 @@ function I:SetTarget(t)
     end
     -- (cleared by Questicus' Pause / Stop, and you ask for the same spot again)
     -- (a /way typed again is you asking again)
-    if old.done and (source == "way" or old.byWait and source == "tomtom") then targets[source] = nil; return I:SetTarget(t) end
+    if old.done and (source == "way" or source == RIDE or old.byWait and source == "tomtom") then targets[source] = nil; return I:SetTarget(t) end
     if t.data ~= nil then old.data = t.data end
     if t.icon ~= nil then old.icon = t.icon end
     if t.npcName ~= nil then old.npcName = t.npcName end
     if t.what ~= nil then old.what = t.what end
     if old == current then I:Fire("IN_TARGET_INFO", old) end
+    -- (clicked again: your latest word, as below)
+    if source == "way" or source == RIDE then P.OverRide(t, old); if source == RIDE then seq = seq + 1; old.seq = seq end P:Refresh() end
     return true
   end
   -- a hearth step is done where you stand, so its spot comes along with you: every 15 yards it was a new target, the whole trip was
@@ -367,6 +387,7 @@ function I:SetTarget(t)
     mode = t.mode, priority = t.priority, nopin = t.nopin or hearth or nil, keeppin = t.keeppin, icon = t.icon, data = t.data, seq = seq,
     stay = t.stay, quiet = t.quiet, mob = t.mob, patrol = patrol, what = t.what, spot = t.spot }
   if current and current.source == source then current = nil end
+  P.OverRide(t, targets[source], old)
   P:Refresh()
   return true
 end
@@ -396,6 +417,7 @@ function I:ClearTarget(source, now)
   end
   if source == "Questicus" then qlog(now and "clear (after the wait)" or "clear (at once)", was) end
   pendingClear[source] = nil
+  if was == latest and source ~= RIDE then P.Gone(source) end
   targets[source] = nil
   -- (another target takes over straight away: no stop in between - the pin is moved, not taken off and put back)
   if current == was then
@@ -601,6 +623,37 @@ function P.NewWish(source)
   if I.Objectives then I.Objectives:Drop() end
   targets.quest = nil
 end
+-- something new to lead to: is it your word (not a guide's next step, nor the next stop of the farm that was going on already)?
+local MINE = { pin = true, dungeonpick = true }
+local asked, gone
+local function overRide(t, new, old)
+  local source, at = new.source, GetTime and GetTime() or 0
+  -- (EyeKneed takes its last place away and sets the next in one go; a list goes on to its next one)
+  if old and old == latest and source ~= RIDE or gone and gone.source == source and gone.at == at then gone = nil; give(new) return end
+  if source == RIDE then
+    give(new)
+    rideFarm = farm()
+    local E = rawget(_G, "EyeKneed")
+    if not asked and type(E) == "table" and type(rawget(E, "On")) == "function" then
+      asked = true
+      pcall(E.On, E, "IN_RUN_DONE", function() rideFarm = nil end)      -- (the same one started again is a new wish)
+    end
+    return
+  end
+  local l = holds()
+  if not l or l == new or t.auto or P.auto or AUTO[source] and not MINE[source] or source:find("^EverArrow") then return end
+  if source == "EyeKneed" then
+    local r = farm()
+    if r and r == rideFarm and (t.stay or type(r.zone) == "string" and tostring(t.title):sub(1, #r.zone + 8) == r.zone .. " route (") then return end
+  end
+  if source == "EyeKneed" or source == "way" then
+    take(l); give(new)
+    if source == "way" then rideFarm = farm() end             -- (a run that's on already: its next stops come after this one too)
+  -- (another addon's waypoint, your pin, a pick on a dungeon's map: where they come first anyway)
+  elseif I:BestTargetExcept(l.source) == new then take(l) end
+end
+P.OverRide = overRide
+function P.Gone(source) gone = { source = source, at = GetTime and GetTime() or 0 } end
 function I:Wait(on, still)
   on = on == true
   if P.waiting == on and (not on or still) then return end      -- (pressed again while waiting: what you picked since goes too)
@@ -805,10 +858,11 @@ if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID and hooksecurefunc then
     if type(qid) ~= "number" or (I.Secret and I.Secret(qid)) then return end
     if not pickedByYou() then return end
     if qid > 0 then
-      P.focusQid, P.focusBy = qid, nil
+      P.focusQid, P.focusBy, P.focusN = qid, nil, P.focusN + 1
       -- (the step card / words under the arrow follow at once)
       if targets.quest and targets.quest.data ~= qid then I:ClearTarget("quest") end
       if I.Objectives then I.Objectives:Drop() end
+      if holds() then P:Refresh() end
     elseif P.focusQid then
       P.focusQid = nil                                    -- (you took the focus off it)
     end
@@ -843,7 +897,8 @@ end)
 function I:FocusQuest(qid)
   qid = tonumber(qid)
   if not qid or qid <= 0 then return false end
-  if P.focusQid == qid then
+  -- (a dock, or what you picked after it, has the lead meanwhile: clicked again, it's the quest you want)
+  if P.focusQid == qid and not (holds() and not latest.done and targets.quest and targets.quest.data == qid) then
     P.focusQid = nil
     -- (the game's own focus comes off too, or the tracked-quest reader leads to it again)
     if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then pcall(C_SuperTrack.SetSuperTrackedQuestID, 0) end
@@ -857,11 +912,12 @@ function I:FocusQuest(qid)
     inLog = ok and idx ~= nil and idx ~= 0
   end
   if not inLog then return false end
-  P.focusQid, P.focusBy = qid, nil
+  P.focusQid, P.focusBy, P.focusN = qid, nil, P.focusN + 1
   -- (the game's own focus too: its quest tracker and map show it - EverArrow's own call isn't taken as a new pick)
   if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then pcall(C_SuperTrack.SetSuperTrackedQuestID, qid) end
   if targets.quest and targets.quest.data ~= qid then I:ClearTarget("quest") end
   if I.Objectives then I.Objectives:Drop() end
+  if holds() then P:Refresh() end                            -- (its spot is known already: nothing new comes to look who leads)
   readSoon()
   return true
 end
@@ -873,9 +929,10 @@ function I:LeadQuest(qid)
     local ok, idx = pcall(C_QuestLog.GetLogIndexForQuestID, qid)
     if not (ok and idx ~= nil and idx ~= 0) then return false end
   end
-  P.focusQid, P.focusBy = qid, qid and true or nil
+  P.focusQid, P.focusBy, P.focusN = qid, qid and true or nil, P.focusN + 1
   if targets.quest and targets.quest.data ~= qid then I:ClearTarget("quest", true) end
   if I.Objectives then I.Objectives:Drop(); if I.Objectives.paused == qid then I.Objectives.paused = nil end end
+  if holds() then P:Refresh() end
   readSoon()
   return qid ~= nil
 end
@@ -943,7 +1000,7 @@ function P.ttNext()
   I.After(0.3, function()
     if P.ttUid or not P.standIn or I.db.tomtom == false then return end
     local u = ttNearest()
-    if u then ttLead(u) end
+    if u then P.auto = true; pcall(ttLead, u); P.auto = nil end
   end)
 end
 local function args(self, ...)        -- TomTom:Fn(...) and TomTom.Fn(...) both work

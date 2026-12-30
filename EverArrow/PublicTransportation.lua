@@ -182,7 +182,8 @@ local function pic(f, top, name, size, layer, sub)
 end
 local function lead(s)
   if not s.pt then return end
-  I:SetTarget({ source = "way", pt = { i = s.pt.i, x = s.pt.x, y = s.pt.y, z = s.pt.z }, title = s.name, priority = 90 })
+  -- (a target of its own, not one of your /ways; Providers.lua: whatever you pick next takes its place)
+  I:SetTarget({ source = "transport", pt = { i = s.pt.i, x = s.pt.x, y = s.pt.y, z = s.pt.z }, title = s.name, priority = 93 })
 end
 local function makeRow(f)
   local r = CreateFrame("Frame", nil, f)

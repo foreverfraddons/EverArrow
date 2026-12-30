@@ -436,7 +436,9 @@ function DQ.Follow()
   if p then DG.Pick(nil) end
   local nxt = q and q.now
   if not nxt or not DQ.Nearest(nxt) then lead = nil return end
-  DQ.Lead(nxt)
+  I.Providers.auto = true                                       -- (by itself: not your word - Providers.lua)
+  pcall(DQ.Lead, nxt)
+  I.Providers.auto = nil
 end
 function soon() DQ.Forget(); if DG.State() then I.Throttle("eadqf", 0.7, function() DQ.Forget(); pcall(DQ.Follow); if I.DungeonMap then I.DungeonMap.Draw() end end) end end
 for _, e in ipairs({ "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "IN_DUNGEON" }) do I:On(e, soon) end

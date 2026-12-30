@@ -89,10 +89,10 @@ W.Far = far
 local win
 local page                       -- (the list in the settings window)
 local function changed() for _, w in pairs({ win or false, page or false }) do if w and w:IsVisible() then w.draw() end end end
-local function lead(p, quiet)
+local function lead(p, quiet, auto)
   current = p
   p.id = p.id or (function() seq = seq + 1; return (time and time() or 0) .. "." .. seq end)()
-  local ok, why = I:SetTarget({ source = SOURCE, map = p.map, x = p.x, y = p.y, title = p.title, spot = p.id, priority = 90, quiet = quiet })
+  local ok, why = I:SetTarget({ source = SOURCE, map = p.map, x = p.x, y = p.y, title = p.title, spot = p.id, priority = 90, quiet = quiet, auto = auto })
   if I.char then I.char.pointOn = ok and p.id or nil end
   if not ok then current = nil end
   changed()
@@ -122,7 +122,7 @@ function W.Remove(p)
     if I.char then I.char.pointOn = nil end
     -- (you had stopped it: nothing starts by itself)
     local n = not (t and t.done and t.doneWhy == "you") and W.Nearest()
-    if n then lead(n, true) else I:ClearTarget(SOURCE, true) end
+    if n then lead(n, true, true) else I:ClearTarget(SOURCE, true) end
   end
   changed()
 end
@@ -189,7 +189,7 @@ I:On("IN_READY", function()
     I.After(0, function()
       if current then return end
       local n = W.Nearest()
-      if n then lead(n) else I:ClearTarget(SOURCE, true) end
+      if n then lead(n, nil, true) else I:ClearTarget(SOURCE, true) end
     end)
   end)
   I:RegisterCallback("STOPPED", function(t, why)
@@ -197,7 +197,7 @@ I:On("IN_READY", function()
   end)
   I:RegisterCallback("TARGET_CHANGED", function(t) if t and t.source == SOURCE and current and I.char then I.char.pointOn = current.id end end)
   -- (led to one when you logged out: on with it)
-  for _, p in ipairs(list()) do if p.id and p.id == I.char.pointOn then lead(p, true) break end end
+  for _, p in ipairs(list()) do if p.id and p.id == I.char.pointOn then lead(p, true, true) break end end
 end)
 
 -- ------------------------------------------------------------------ the window
