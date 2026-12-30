@@ -220,7 +220,7 @@ local function away() if card then card:Hide() end if hello then hello:Hide() en
 
 -- ------------------------------------------------------------------ the first walk
 local SRC = "EverArrow guide"
-local at, hidden                             -- the page (0 to 3), and whether it stepped aside
+local at, hidden                             -- the page (0 to 4), and whether it stepped aside
 local walk                                   -- { k = "look" / "go" / "there" / "none", pt }
 local eye
 local function store() I.db.intro = type(I.db.intro) == "table" and I.db.intro or {}; local s = I.db.intro; if type(s.seen) ~= "table" then s.seen = {} end return s end
@@ -268,6 +268,9 @@ local function setSize(k)
   local v = OF.classic[k]
   I.db.arrow.scale, I.db.guide.scale, I.HeadsUp.Cfg().scale = v, v, v
 end
+-- the button with the timetable of the boats, zeppelins and the tram
+local RIDES = "A button can show where they all are and when they come and leave. Point at it for the timetable, click a dock and the arrow leads you there. Drag it where you like."
+local PLACES = { { id = "minimap", label = "On the minimap" }, { id = "screen", label = "On the screen" }, { id = "off", label = "No button" } }
 -- (the example is put away, the change made, and shown again: it can be another window now)
 local function relook(fn) P:Guide(false); fn(); P:Apply(); P:Guide(true); IN.Draw() end
 
@@ -282,13 +285,13 @@ local function finish()
 end
 IN.Finish = finish
 function IN.Go(n)
-  if n > 3 then return finish() end
+  if n > 4 then return finish() end
   local was = at
   at, hidden = n, nil
   store().at = n
   if was == 1 and n ~= 1 or n == 0 then drop() end
   if n == 1 and (was ~= 1 or not walk) then startWalk() end
-  P:Guide(n >= 2)
+  P:Guide(n == 2 or n == 3)
   IN.pointed = nil
   IN.Draw()
   IN.Watch()
@@ -307,7 +310,7 @@ function IN.Draw()
     local there = k == "there"
     -- (no walk: the example shows what it's about)
     if k == "none" and not P.guiding then P:Guide(true) end
-    say({ tag = "Step 1 of 3", head = there and "You made it" or "Follow the arrow",
+    say({ tag = "Step 1 of 4", head = there and "You made it" or "Follow the arrow",
       text = there and "That is all there is to it. Quests, map pins and vendors all work the same way."
         or k == "none" and "It points the way you have to go, round walls and over bridges, and tips up or down with the way. (There is no room for a practice walk here.)"
         or "It points the way you have to go, round walls and over bridges. When it tips up or down, so does the way.",
@@ -315,15 +318,21 @@ function IN.Draw()
       rows = { { { "Back", back }, { "Next", on, there or k == "none" } } }, quit = not there and skip or nil })
   elseif at == 2 then
     local three = not P.On()
-    say({ tag = "Step 2 of 3", head = "If you want something else",
+    say({ tag = "Step 2 of 4", head = "If you want something else",
       text = three and "On the step card: Skip step goes on to the next thing, Re-route looks for another way. Shift + right-click the arrow to stop."
         or "Point at it and its buttons appear: skip a step, look for a new way, or stop.",
       task = not three and "Point at the example" or nil, done = IN.pointed,
       rows = { { { "Back", back }, { "Next", on, three or IN.pointed } } }, quit = skip })
-  else
-    say({ tag = "Step 3 of 3", head = "How should it look?", text = "It changes right away. You can drag it anywhere on your screen.",
+  elseif at == 3 then
+    say({ tag = "Step 3 of 4", head = "How should it look?", text = "It changes right away. You can drag it anywhere on your screen.",
       groups = { { items = P.STYLES, get = P.Style, set = function(id) relook(function() P.SetStyle(id) end) end }, { items = SIZES, get = size, set = function(id) relook(function() setSize(id) end) end } },
-      rows = { { { "Back", back }, { "Start playing", on, true } } } })
+      rows = { { { "Back", back }, { "Next", on, true } } } })
+  else
+    -- (Public Transportation; in the middle, above where its button comes: user 2026-12-29 "make sure public transportation module is covered in first time setup")
+    local PT = I.PublicTransportation
+    put({ tag = "Step 4 of 4", head = "Boats, zeppelins and the tram", text = RIDES, foot = "Later: Settings > Public Transportation",
+      groups = { { items = PLACES, get = PT.Where, set = function(id) PT.Put(id); IN.Draw() end } },
+      rows = { { { "Back", back }, { "Start playing", function() store().seen.transport = true; on() end, true } } } })
   end
 end
 function IN.Active() return at ~= nil end
@@ -360,6 +369,11 @@ IN.TIPS = {
     opts = { "Yes, warn me", "No sound" }, ids = { true, false },
     get = function() return I.db.shipAlarm ~= false end, set = function(v) I.db.shipAlarm = v end,
     when = function() local s = step(); return s ~= nil and s.type == "ride" and s.ship ~= nil and I.Ships ~= nil and (I.Ships.At(s.ship.id, s.ship.from) or {}).sure == true end },
+  -- (whoever skipped that page of the first walk, or took it before there was one)
+  { id = "transport", name = "Public Transportation", head = "Boats, zeppelins and the tram", text = RIDES,
+    opts = { "On the minimap", "On the screen", "No button" }, ids = { "minimap", "screen", "off" },
+    get = function() return I.PublicTransportation.Where() end, set = function(v) I.PublicTransportation.Put(v) end,
+    when = function() return not I.PublicTransportation.On() and I.PublicTransportation.Now() ~= nil end },
   { id = "stairs", name = "Stairs and lifts", head = "This place has floors", text = "Stairs and lifts are steps of their own. They are on your maps too.",
     opts = { "Got it", "Hide them on maps" }, ids = { true, false },
     get = function() return I.db.stairs ~= false end, set = function(v) I.db.stairs = v; if I.FloorPins then I.FloorPins:Refresh() end end,
@@ -470,7 +484,7 @@ local function tour(d)
   elseif at == 1 and walk and walk.k == "look" then
     walk.t = walk.t + d
     if walk.t > 6 then walk.k = "none"; IN.Draw() end
-  elseif at and at >= 2 and not IN.pointed and P.On() and P.GuideDraw() then
+  elseif (at == 2 or at == 3) and not IN.pointed and P.On() and P.GuideDraw() then
     IN.pointed = true
     if at == 2 then IN.Draw() end
   elseif P.guiding then P.GuideDraw() end
@@ -514,7 +528,7 @@ local function tick(d, sec)
     elseif hidden and sec then
       hidden = nil
       if at == 1 and walk and (walk.k == "go" or walk.k == "look") then startWalk() end
-      P:Guide(at >= 2)
+      P:Guide(at == 2 or at == 3)
       IN.Draw()
     elseif not hidden then tour(d) end
     return
@@ -526,7 +540,7 @@ local function tick(d, sec)
     IN.quiet = (IN.quiet or 0) + sec
     if IN.quiet < (IN.busy and AFTER or QUIET) then return end
     IN.waiting = nil
-    if not store().done then IN.Go(math.max(0, math.min(3, math.floor(tonumber(store().at) or 0)))) end
+    if not store().done then IN.Go(math.max(0, math.min(4, math.floor(tonumber(store().at) or 0)))) end
     return
   end
   if tip or tipsOn() and left() then tips(sec) else eye:Hide() end

@@ -14,7 +14,7 @@ I.PublicTransportation = PT
 local SIZE = 40                               -- (the button)
 local AT_DOCK = 120                            -- (yd: at a dock, its ships' times are on the button)
 local W, ROW, PAD = 452, 40, 12
-local ICON = { boat = "pn_boat", zeppelin = "pn_ship", tram = "pn_tram" }
+local ICON = { boat = "boat", zeppelin = "zeppelin", tram = "tram" }      -- (Media\pt_...: art/transport.py)
 -- the docks by the names on their signs (the flight master nearby is sometimes another town's)
 local DOCK = { [1] = "Ratchet", [2] = "Booty Bay", [3] = "Grom'gol", [4] = "Orgrimmar", [5] = "Menethil Harbor", [6] = "Theramore", [7] = "Rut'theran Village",
   [8] = "Auberdine", [9] = "Menethil Harbor", [10] = "Auberdine", [11] = "Grom'gol", [12] = "Undercity", [13] = "Orgrimmar", [14] = "Undercity",
@@ -92,7 +92,7 @@ function PT.Between(l)
         if since < stay then out[#out + 1] = { at = at[k], here = true } break end
         local whole = (r.stops[nx].a - st.d) % r.P
         local gone = (t - st.d) % r.P
-        if gone < whole then out[#out + 1] = { at = at[k] + (at[nx] - at[k]) * gone / whole } break end
+        if gone < whole then out[#out + 1] = { at = at[k] + (at[nx] - at[k]) * gone / whole, right = at[nx] > at[k] } break end
       end
     end
   end
@@ -156,6 +156,30 @@ end
 -- ------------------------------------------------------------------ the board
 local btn, board
 local function tint(o, key) if o.lk ~= key then o.lk = key; K.shade(o) end end
+-- the pictures in the size nearest above the one on the screen: the game shrinks a big one roughly, with jagged edges (as the dial's, Panel.lua)
+local pics = {}
+local function sharpen(t, high)
+  local sc = t.of:GetEffectiveScale()
+  if type(sc) ~= "number" or sc <= 0 then sc = 1 end
+  local px = t.size * sc * high / 768
+  local z = px <= 18 and 16 or px <= 36 and 32 or (px <= 72 or t.name ~= "disc") and 64 or 128
+  if t.z ~= z or t.drawn ~= t.name then t.z, t.drawn = z, t.name; t:SetTexture(I.MEDIA .. "pt_" .. t.name .. z) end
+end
+local function screen()
+  local _, high
+  if GetPhysicalScreenSize then _, high = GetPhysicalScreenSize() end
+  return type(high) == "number" and high > 0 and high or 768
+end
+-- (another scale of the window or the screen: looked at whenever it is drawn)
+local function sharp(of) local high = screen(); for _, t in ipairs(pics) do if t.top == of then sharpen(t, high) end end end
+local function pic(f, top, name, size, layer, sub)
+  local t = f:CreateTexture(nil, layer, nil, sub)
+  t:SetSize(size, size)
+  t.of, t.top, t.name, t.size = f, top, name, size
+  pics[#pics + 1] = t
+  sharpen(t, screen())
+  return t
+end
 local function lead(s)
   if not s.pt then return end
   I:SetTarget({ source = "way", pt = { i = s.pt.i, x = s.pt.x, y = s.pt.y, z = s.pt.z }, title = s.name, priority = 90 })
@@ -164,12 +188,14 @@ local function makeRow(f)
   local r = CreateFrame("Frame", nil, f)
   r:SetSize(W - 2 * PAD, ROW)
   r.box = K.round(r, "bg2", 4)
-  r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(24, 24); r.icon:SetPoint("LEFT", 8, 0); K.wear(r.icon, "gold")
+  r.icon = pic(r, f, "boat", 24, "ARTWORK"); r.icon:SetPoint("LEFT", 8, 0); K.wear(r.icon, "gold")
   -- the way between the docks, and what is on it
   r.way = CreateFrame("Frame", nil, r); r.way:SetSize(120, 4); r.way:SetPoint("CENTER", 16, 9); K.round(r.way, "track", 2)
+  -- (on a frame of their own over it: a line in a frame inside the row is drawn over all the row's own pictures)
+  local top = CreateFrame("Frame", nil, r); top:SetAllPoints(); top:SetFrameLevel(r.way:GetFrameLevel() + 1); top:EnableMouse(false)
   r.ends, r.dots = {}, {}
-  for k = 1, 3 do local t = r:CreateTexture(nil, "ARTWORK", nil, 1); t:SetTexture(I.MEDIA .. "disc"); t:SetSize(8, 8); K.wear(t, "dim"); r.ends[k] = t end
-  for k = 1, 2 do local t = r:CreateTexture(nil, "OVERLAY"); t:SetSize(18, 18); K.wear(t, "gold"); r.dots[k] = t end
+  for k = 1, 3 do local t = pic(top, f, "disc", 8, "ARTWORK", 1); K.wear(t, "dim"); r.ends[k] = t end
+  for k = 1, 2 do local t = pic(top, f, "boat", 18, "OVERLAY"); K.wear(t, "gold"); r.dots[k] = t end
   r.stops = {}
   for k = 1, 3 do
     local b = CreateFrame("Button", nil, r)
@@ -214,7 +240,7 @@ local function fillRow(r, e, here)
   r.e = e
   local n = #l.stops
   layRow(r, n)
-  r.icon:SetTexture(I.MEDIA .. (ICON[l.kind] or "pn_boat"))
+  r.icon.name = ICON[l.kind] or "boat"
   r:SetAlpha(e.mine and 1 or 0.6)
   for k, s in ipairs(l.stops) do
     local b = r.stops[k]
@@ -233,7 +259,10 @@ local function fillRow(r, e, here)
     local q = at[k]
     t:SetShown(q ~= nil)
     if q then
-      t:SetTexture(I.MEDIA .. (ICON[l.kind] or "pn_boat"))
+      t.name = ICON[l.kind] or "boat"
+      -- (drawn with its nose to the left: turned round when it goes right, or stands at the left dock)
+      local right = q.right or q.here and q.at == 0
+      t:SetTexCoord(right and 1 or 0, right and 0 or 1, 0, 1)
       t:ClearAllPoints(); t:SetPoint("CENTER", r.way, "LEFT", r.way:GetWidth() * q.at / math.max(1, n - 1), 0)
       tint(t, q.here and "good" or "gold")
     end
@@ -263,6 +292,7 @@ local function drawBoard()
   board:SetHeight(y + 26)
   local uh = UIParent:GetHeight() or 768
   board:SetScale(math.min(PT.Scale(), (uh - 20) / (y + 26)))
+  sharp(board)
 end
 function PT.Scale() return tonumber(PT.Cfg().board) or 0.9 end
 -- beside the button, on the side with the room, as high as it but wholly on the screen
@@ -290,11 +320,11 @@ local function buildBoard()
   board.other = K.word(board, 12, "dim"); board.other:SetText("The other faction's")
   board.foot = K.word(board, 12, "dim"); board.foot:SetWidth(W - 2 * PAD); board.foot:SetWordWrap(false)
   local x = CreateFrame("Button", nil, board); x:SetSize(24, 24); x:SetPoint("TOPRIGHT", -8, -7)
-  x.t = x:CreateTexture(nil, "ARTWORK"); x.t:SetTexture(I.MEDIA .. "i_close"); x.t:SetSize(12, 12); x.t:SetPoint("CENTER"); K.wear(x.t, "dim")
+  x.t = pic(x, board, "close", 14, "ARTWORK"); x.t:SetPoint("CENTER"); K.wear(x.t, "dim")
   x:SetScript("OnClick", function() PT.Close() end)
   board.x = x
   local g = CreateFrame("Button", nil, board); g:SetSize(24, 24); g:SetPoint("RIGHT", x, "LEFT", -2, 0)
-  g.t = g:CreateTexture(nil, "ARTWORK"); g.t:SetTexture(I.MEDIA .. "cog"); g.t:SetSize(14, 14); g.t:SetPoint("CENTER"); K.wear(g.t, "dim")
+  g.t = pic(g, board, "gear", 16, "ARTWORK"); g.t:SetPoint("CENTER"); K.wear(g.t, "dim")
   g:SetScript("OnClick", function() PT.Close(); I.Menu:Open("transport") end)
   board.gear = g
   board.acc, board.gone = 0, 0
@@ -360,7 +390,7 @@ end
 -- the button's words: only at a dock or on board
 local function paint()
   local text, left, kind, here = PT.Now()
-  btn.icon:SetTexture(I.MEDIA .. (ICON[kind or ""] or "pn_ship"))
+  btn.icon.name = ICON[kind or ""] or "zeppelin"; sharp(btn)
   tint(btn.icon, text and (here and "good" or "gold") or "text")
   -- (due about now: only the sign for "about")
   if text and not left and not SH.Aboard() then left = "~" end
@@ -372,10 +402,10 @@ local function buildButton()
   btn = CreateFrame("Button", "EverArrowTransportButton", UIParent)
   btn:SetSize(SIZE, SIZE); btn:SetClampedToScreen(true); btn:SetMovable(true)
   btn:RegisterForClicks("LeftButtonUp", "RightButtonUp"); btn:RegisterForDrag("LeftButton")
-  local function disc(size, key, sub) local t = btn:CreateTexture(nil, "BACKGROUND", nil, sub); t:SetTexture(I.MEDIA .. "disc"); t:SetSize(size, size); t:SetPoint("CENTER"); return K.wear(t, key) end
+  local function disc(size, key, sub) local t = pic(btn, btn, "disc", size, "BACKGROUND", sub); t:SetPoint("CENTER"); return K.wear(t, key) end
   disc(SIZE, "gold", 0); disc(SIZE - 3, "bg", 1)
-  btn.icon = btn:CreateTexture(nil, "ARTWORK"); btn.icon:SetSize(24, 24); btn.icon:SetPoint("CENTER"); K.wear(btn.icon, "text")
-  btn.hl = btn:CreateTexture(nil, "HIGHLIGHT"); btn.hl:SetTexture(I.MEDIA .. "disc"); btn.hl:SetSize(SIZE - 3, SIZE - 3); btn.hl:SetPoint("CENTER"); btn.hl:SetVertexColor(1, 1, 1, 0.1)
+  btn.icon = pic(btn, btn, "zeppelin", 24, "ARTWORK"); btn.icon:SetPoint("CENTER"); K.wear(btn.icon, "text")
+  btn.hl = pic(btn, btn, "disc", SIZE - 3, "HIGHLIGHT"); btn.hl:SetPoint("CENTER"); btn.hl:SetVertexColor(1, 1, 1, 0.1)
   btn.pill = CreateFrame("Frame", nil, btn); btn.pill:SetSize(40, 16); btn.pill:SetPoint("TOP", btn, "BOTTOM", 0, 5); btn.pill:EnableMouse(false); K.round(btn.pill, "bg", 6)
   btn.time = K.word(btn.pill, 12, "text", true, "CENTER"); btn.time:SetPoint("CENTER", 0, 0)
   btn:SetScript("OnEnter", function() if not btn.moving then PT.Open() end end)
@@ -409,7 +439,14 @@ function PT.Refresh()
   if not btn then K.Use(); buildButton() end
   placeButton(); paint(); btn:Show()
 end
-function PT.Set(on) PT.Cfg().on = on and true or nil; PT.Refresh() end
+-- (switched by hand, wherever: decided, the card at a dock doesn't ask any more)
+function PT.Set(on) PT.Cfg().on = on and true or nil; if I.Intro then I.Intro.Store().seen.transport = true end PT.Refresh() end
+-- "off", "minimap" or "screen" in one (the first walk and its card, Intro.lua)
+function PT.Where() return not PT.On() and "off" or PT.Cfg().place == "minimap" and "minimap" or "screen" end
+function PT.Put(w)
+  if w ~= "off" then PT.Cfg().place = w end
+  PT.Set(w ~= "off")
+end
 -- (its middle stays where it is)
 function PT.SetSize(v)
   local c = PT.Cfg()

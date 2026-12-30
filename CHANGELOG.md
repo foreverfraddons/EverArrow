@@ -1,5 +1,11 @@
 # EverArrow
 
+## Unreleased
+
+- **Public Transportation is part of the first walk:** a page of its own, where you pick the button's place (minimap, screen or no button) and see it at once. Skipped the walk, or took it before? A small card asks at the first dock.
+- **New icons in Public Transportation:** gear, close, zeppelin, boat and tram, drawn anew and smooth at every size.
+- On the timetable the line no longer runs across the ships, and zeppelins fly nose first.
+
 ## 0.6.125 (beta)
 
 - **New: Public Transportation.** A button, on the screen or on the minimap, that shows where every boat, zeppelin and the Deeprun Tram is and when it comes and leaves. Point at it for the timetable, click to keep it open, click a dock to be led there. At a dock and on board the button counts down by itself. Off at first: Settings > Public Transportation, or `/everarrow transport`.

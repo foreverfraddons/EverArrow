@@ -420,6 +420,11 @@ if loc == "deDE" then P = {
   ["Due about now"] = "Kommt etwa jetzt",
   ["due about now"] = "kommt etwa jetzt",
   ["To %s: due about now"] = "Nach %s: kommt etwa jetzt",
+  ["Boats, zeppelins and the tram"] = "Schiffe, Zeppeline und die Bahn",
+  ["A button can show where they all are and when they come and leave. Point at it for the timetable, click a dock and the arrow leads you there. Drag it where you like."] = "Ein Knopf kann zeigen, wo sie alle sind und wann sie kommen und abfahren. Zeig darauf für den Fahrplan, klick auf einen Anleger und der Pfeil führt dich hin. Zieh ihn, wohin du willst.",
+  ["On the minimap"] = "An der Minikarte",
+  ["No button"] = "Kein Knopf",
+  ["Later: Settings > Public Transportation"] = "Später: Einstellungen > Nahverkehr",
 }
 elseif loc == "esES" then P = {
   ["Go to %s"] = "Ve a %s",
@@ -838,6 +843,11 @@ elseif loc == "esES" then P = {
   ["Due about now"] = "Llega más o menos ahora",
   ["due about now"] = "más o menos ahora",
   ["To %s: due about now"] = "A %s: más o menos ahora",
+  ["Boats, zeppelins and the tram"] = "Barcos, zepelines y el tranvía",
+  ["A button can show where they all are and when they come and leave. Point at it for the timetable, click a dock and the arrow leads you there. Drag it where you like."] = "Un botón puede mostrar dónde están todos y cuándo llegan y salen. Pasa el ratón por encima para ver el horario, haz clic en un muelle y la flecha te lleva. Arrástralo donde quieras.",
+  ["On the minimap"] = "En el minimapa",
+  ["No button"] = "Sin botón",
+  ["Later: Settings > Public Transportation"] = "Más tarde: Ajustes > Transporte público",
 }
 elseif loc == "esMX" then P = {
   ["Go to %s"] = "Ve a %s",
@@ -1256,6 +1266,11 @@ elseif loc == "esMX" then P = {
   ["Due about now"] = "Llega más o menos ahora",
   ["due about now"] = "más o menos ahora",
   ["To %s: due about now"] = "A %s: más o menos ahora",
+  ["Boats, zeppelins and the tram"] = "Barcos, zepelines y el tranvía",
+  ["A button can show where they all are and when they come and leave. Point at it for the timetable, click a dock and the arrow leads you there. Drag it where you like."] = "Un botón puede mostrar dónde están todos y cuándo llegan y salen. Pasa el ratón por encima para ver el horario, haz clic en un muelle y la flecha te lleva. Arrástralo donde quieras.",
+  ["On the minimap"] = "En el minimapa",
+  ["No button"] = "Sin botón",
+  ["Later: Settings > Public Transportation"] = "Más tarde: Ajustes > Transporte público",
 }
 elseif loc == "frFR" then P = {
   ["Go to %s"] = "Va vers %s",
@@ -1674,6 +1689,11 @@ elseif loc == "frFR" then P = {
   ["Due about now"] = "Attendu à peu près maintenant",
   ["due about now"] = "à peu près maintenant",
   ["To %s: due about now"] = "Vers %s : à peu près maintenant",
+  ["Boats, zeppelins and the tram"] = "Bateaux, zeppelins et tram",
+  ["A button can show where they all are and when they come and leave. Point at it for the timetable, click a dock and the arrow leads you there. Drag it where you like."] = "Un bouton peut montrer où ils sont tous et quand ils arrivent et repartent. Survole-le pour voir l'horaire, clique sur un quai et la flèche t'y mène. Glisse-le où tu veux.",
+  ["On the minimap"] = "Sur la minicarte",
+  ["No button"] = "Pas de bouton",
+  ["Later: Settings > Public Transportation"] = "Plus tard : Réglages > Transports",
 }
 elseif loc == "itIT" then P = {
   ["Go to %s"] = "Vai a %s",
@@ -2092,6 +2112,11 @@ elseif loc == "itIT" then P = {
   ["Due about now"] = "In arrivo più o meno ora",
   ["due about now"] = "più o meno ora",
   ["To %s: due about now"] = "Per %s: più o meno ora",
+  ["Boats, zeppelins and the tram"] = "Navi, zeppelin e il tram",
+  ["A button can show where they all are and when they come and leave. Point at it for the timetable, click a dock and the arrow leads you there. Drag it where you like."] = "Un pulsante può mostrare dove sono tutti e quando arrivano e partono. Passaci sopra per l'orario, clicca un molo e la freccia ti ci porta. Trascinalo dove vuoi.",
+  ["On the minimap"] = "Sulla minimappa",
+  ["No button"] = "Nessun pulsante",
+  ["Later: Settings > Public Transportation"] = "Più tardi: Impostazioni > Trasporti pubblici",
 }
 elseif loc == "koKR" then P = {
   ["Go to %s"] = "%s(으)로 가세요",
@@ -2510,6 +2535,11 @@ elseif loc == "koKR" then P = {
   ["Due about now"] = "곧 도착할 때입니다",
   ["due about now"] = "곧 도착",
   ["To %s: due about now"] = "%s행: 곧 도착",
+  ["Boats, zeppelins and the tram"] = "배, 비행선, 지하철",
+  ["A button can show where they all are and when they come and leave. Point at it for the timetable, click a dock and the arrow leads you there. Drag it where you like."] = "모두 어디에 있고 언제 오고 떠나는지 보여 주는 버튼입니다. 마우스를 올리면 시간표가 나오고, 선착장을 클릭하면 화살표가 안내합니다. 원하는 곳으로 끌어 놓으세요.",
+  ["On the minimap"] = "미니맵에",
+  ["No button"] = "버튼 없음",
+  ["Later: Settings > Public Transportation"] = "나중에: 설정 > 대중교통",
 }
 elseif loc == "ptBR" then P = {
   ["Go to %s"] = "Vá até %s",
@@ -2928,6 +2958,11 @@ elseif loc == "ptBR" then P = {
   ["Due about now"] = "Chega mais ou menos agora",
   ["due about now"] = "mais ou menos agora",
   ["To %s: due about now"] = "Para %s: mais ou menos agora",
+  ["Boats, zeppelins and the tram"] = "Barcos, zepelins e o metrô",
+  ["A button can show where they all are and when they come and leave. Point at it for the timetable, click a dock and the arrow leads you there. Drag it where you like."] = "Um botão pode mostrar onde todos estão e quando chegam e saem. Passe o mouse para ver os horários, clique num cais e a seta leva você até lá. Arraste-o para onde quiser.",
+  ["On the minimap"] = "No minimapa",
+  ["No button"] = "Sem botão",
+  ["Later: Settings > Public Transportation"] = "Depois: Configurações > Transporte público",
 }
 elseif loc == "ruRU" then P = {
   ["Go to %s"] = "Идите: %s",
@@ -3346,6 +3381,11 @@ elseif loc == "ruRU" then P = {
   ["Due about now"] = "Должен быть примерно сейчас",
   ["due about now"] = "примерно сейчас",
   ["To %s: due about now"] = "До места %s: примерно сейчас",
+  ["Boats, zeppelins and the tram"] = "Корабли, дирижабли и поезд",
+  ["A button can show where they all are and when they come and leave. Point at it for the timetable, click a dock and the arrow leads you there. Drag it where you like."] = "Кнопка может показывать, где они все и когда прибывают и отправляются. Наведи на неё, чтобы увидеть расписание, щёлкни по причалу, и стрелка приведёт туда. Перетащи её куда угодно.",
+  ["On the minimap"] = "На миникарте",
+  ["No button"] = "Без кнопки",
+  ["Later: Settings > Public Transportation"] = "Позже: Настройки > Транспорт",
 }
 elseif loc == "zhCN" then P = {
   ["Go to %s"] = "前往%s",
@@ -3764,6 +3804,11 @@ elseif loc == "zhCN" then P = {
   ["Due about now"] = "大约现在到",
   ["due about now"] = "大约现在",
   ["To %s: due about now"] = "前往%s:大约现在到",
+  ["Boats, zeppelins and the tram"] = "船只、飞艇和地铁",
+  ["A button can show where they all are and when they come and leave. Point at it for the timetable, click a dock and the arrow leads you there. Drag it where you like."] = "这个按钮可以显示它们都在哪里,以及何时到达和离开。指向它可查看时刻表,点击码头,箭头会带你过去。可拖到任意位置。",
+  ["On the minimap"] = "在小地图上",
+  ["No button"] = "不要按钮",
+  ["Later: Settings > Public Transportation"] = "以后:设置 > 公共交通",
 }
 elseif loc == "zhTW" then P = {
   ["Go to %s"] = "前往%s",
@@ -4182,6 +4227,11 @@ elseif loc == "zhTW" then P = {
   ["Due about now"] = "大約現在到",
   ["due about now"] = "大約現在",
   ["To %s: due about now"] = "前往%s:大約現在到",
+  ["Boats, zeppelins and the tram"] = "船隻、飛艇和地鐵",
+  ["A button can show where they all are and when they come and leave. Point at it for the timetable, click a dock and the arrow leads you there. Drag it where you like."] = "這個按鈕可以顯示它們都在哪裡,以及何時到達和離開。指向它可檢視時刻表,點選碼頭,箭頭會帶你過去。可拖到任意位置。",
+  ["On the minimap"] = "在小地圖上",
+  ["No button"] = "不要按鈕",
+  ["Later: Settings > Public Transportation"] = "以後:設定 > 公共交通",
 }
 end
 I.Lang.Pack = P
