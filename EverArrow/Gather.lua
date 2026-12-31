@@ -349,10 +349,16 @@ function GA.Tick()
     if not seeing() then return GA.Done("highlights off") end
     if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return GA.Done("died", GAVEUP) end
     if here.i ~= going.pt.i then return GA.Done("left", GAVEUP) end
+    -- (the step is gone for good: no way left to bend. Taken away and set again, it's back at once)
+    local own = I:TargetOf(cfg.source)
+    if own and not own.done then going.lost = nil else going.lost = going.lost or now(); if now() - going.lost > 2 then return GA.Done("step gone") end end
+    -- (you picked something else on the way there, in EyeKneed say: the bend was off the step's way. Questicus, 2026-12-30)
+    local other = going.over and I:BestTargetExcept(SRC)
+    if other and other.source ~= cfg.source and I:TargetPriority(other) >= going.over then return GA.Done("replaced") end
     if going.mode == "near" then
       -- a node picked on the way past: straight to it now
       local sp = seenNode(here)
-      if sp then GA.Done("seen"); GA.rest = nil; return seenTo(sp) end
+      if sp then local over = going.over; GA.Done("seen"); GA.rest = nil; seenTo(sp); going.over = over return end
       -- in sight of the spot (or at the bend): nothing picked a moment -> nothing there, on with the step (at once
       -- when you're at the bend: no standing on an empty "here"); something else picked -> can't tell, on with the
       -- step without marking it
@@ -384,7 +390,7 @@ function GA.Tick()
   if not (cur and cur.source == cfg.source and cur.pt and cur.pt.i == here.i) then return end
   -- a node the game picks right by you: straight to it (also right by the step)
   local sp = seenNode(here)
-  if sp then return seenTo(sp) end
+  if sp then seenTo(sp); going.over = I:TargetPriority(cur) return end
   passBy(here)
   if GA.rest and now() < GA.rest then return end
   -- right at the step: no bend now
@@ -394,7 +400,7 @@ function GA.Tick()
   -- picks right by you, above). User 2026-12-14: "struggling to guide me to mobs" (Eastern Plaguelands)
   if type(cur.data) == "table" and cur.data.type == "complete" and D.Dist(here, cur.pt) < GA.WORK then return end
   local s = GA.Pick(here, to)
-  if s then nearTo(s, cur) end
+  if s then nearTo(s, cur); going.over = I:TargetPriority(cur) end
 end
 
 -- gathered it (the spell went through) while on the detour

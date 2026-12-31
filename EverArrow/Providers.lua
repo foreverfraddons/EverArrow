@@ -117,7 +117,7 @@ end
 
 -- ------------------------------------------------------------------ choosing and leading
 -- (a quest you picked yourself - clicked in the quest log, the tracker, on the map: it leads, over a guide's step
--- (Questicus 60) and your /ways (90); only your own map pin and your corpse come first)
+-- (Questicus 58) and your /ways (90); only your own map pin and your corpse come first)
 local FOCUS, LATEST = 92, 93
 local latest                                                 -- the target that has your latest word (below)
 local function prio(t)

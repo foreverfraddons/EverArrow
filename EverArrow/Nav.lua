@@ -674,8 +674,20 @@ local function askRoads(text, onYes, onNo)
     end
     local f = askFrame
     local head, rest = text:match("^(.-)%.?\n(.*)$")
-    f.Set({ head = head or "Stick to the roads?", text = rest or text,
-      rows = { { { "Roads", function() f:Hide(); onYes() end, true }, { "Shortest way", function() f:Hide(); onNo() end } } } })
+    -- (user 2026-12-30: "offer a checkbox to remember my choice": ticked, the answer is the setting from now on, and nothing is asked any more)
+    local function answer(set, fn)
+      return function()
+        local keep = f.check and f.check.on
+        f:Hide()
+        if keep and Q.db then
+          Q.db.roads = set; N.RoadsChanged()
+          if Q.Settings and Q.Settings.IsOpen() then Q.Settings.Refresh() end
+        end
+        fn()
+      end
+    end
+    f.Set({ head = head or "Stick to the roads?", text = rest or text, check = "Remember my choice",
+      rows = { { { "Roads", answer("always", onYes), true }, { "Shortest way", answer("never", onNo) } } }, foot = "You can change it in Settings > Getting there." })
     f.yes, f.no = f.b[1], f.b[2]
     f.key = nil
     f:Show()

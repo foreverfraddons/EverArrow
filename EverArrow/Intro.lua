@@ -11,7 +11,7 @@ local IN = {}
 I.Intro = IN
 
 -- ------------------------------------------------------------------ the card: a window in the bar's look (the roads question wears it too, Nav.lua)
--- I.Card(name, width) -> f; f.Set{ logo, head, tag, text, task, done, groups = { { items, get, set } }, rows = { { { label, fn, main } } }, foot, quit = { label, fn } }
+-- I.Card(name, width) -> f; f.Set{ logo, head, tag, text, task, done, groups = { { items, get, set } }, check = label (-> f.check.on), rows = { { { label, fn, main } } }, foot, quit = { label, fn } }
 local PADX = 18
 local function tint(o, key) if o.lk ~= key then o.lk = key; K.shade(o) end end
 local function button(f)
@@ -61,6 +61,19 @@ function I.Card(name, width)
   f.quit:SetScript("OnEnter", function(s) tint(s.label, "gold") end); f.quit:SetScript("OnLeave", function(s) tint(s.label, "dim") end)
   f.quit:SetScript("OnClick", function(s) if s.fn then s.fn() end end)
   f.b, f.g = {}, {}
+  -- (a box to tick, with its words; empty each time the card is set)
+  local function check()
+    local c = CreateFrame("Button", nil, f)
+    c:SetSize(inner, 24)
+    local box = CreateFrame("Frame", nil, c); box:SetSize(20, 20); box:SetPoint("LEFT"); box:EnableMouse(false)
+    K.round(box, "track", 4)
+    c.tick = box:CreateTexture(nil, "OVERLAY"); c.tick:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready"); c.tick:SetSize(18, 18); c.tick:SetPoint("CENTER")
+    c.label = K.word(c, 14, "text"); c.label:SetPoint("LEFT", 30, 0)
+    function c.Put(on) c.on = on and true or false; c.tick:SetShown(c.on) end
+    c:SetScript("OnClick", function() c.Put(not c.on) end)
+    c:SetScript("OnEnter", function() tint(c.label, "gold") end); c:SetScript("OnLeave", function() tint(c.label, "text") end)
+    return c
+  end
   function f.Set(o)
     local y = 16
     f.logo:SetShown(o.logo and true or false)
@@ -100,6 +113,14 @@ function I.Card(name, width)
         y = y + gh + 10
       elseif g then g:Hide() end
     end
+    if o.check then
+      if not f.check then f.check = check() end
+      f.check.label:SetText(o.check); f.check.Put(false)
+      f.check:SetWidth(math.min(inner, 34 + math.ceil(f.check.label:GetStringWidth() or 0)))
+      f.check:ClearAllPoints(); f.check:SetPoint("TOPLEFT", PADX, -y)
+      y = y + 24 + 12
+    end
+    if f.check then f.check:SetShown(o.check ~= nil) end
     local at = 0
     for _, row in ipairs(o.rows or {}) do
       local list = {}

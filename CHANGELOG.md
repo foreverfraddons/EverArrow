@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Roads or shortest way: "Remember my choice".** Tick the box in the question and your answer counts from now on, without being asked again. Settings > Getting there changes it.
+- Gathering along the way: picking something else in the middle of a bend past a herb or ore (a place in EyeKneed, say) leads there at once.
 - **Fixed: stuck on a dock.** After a click on a dock in the timetable, a place picked in EyeKneed (or a quest, a pin, another waypoint) didn't take over. What you pick last leads now.
 - Fixed: reaching such a dock ticked off a waypoint of your own `/way` list.
 - **Public Transportation is part of the first walk:** a page of its own, where you pick the button's place (minimap, screen or no button) and see it at once. Skipped the walk, or took it before? A small card asks at the first dock.

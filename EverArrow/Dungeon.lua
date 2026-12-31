@@ -2375,7 +2375,7 @@ end
 -- that doesn't come first (a tracked quest's hand-in, a /way of TomTom's) - EverArrow leads to the nearest open
 -- objective of the quests in your log that is in this instance: ForeverDB's spawns of its creatures / objects /
 -- the ones that drop its item. It stays with that one until it's done or counts up, then the next nearest.
--- A guide's step (Questicus, 60), your own pin, /way or focused quest, or a target inside this instance lead instead.
+-- A guide's step (Questicus, 58; before its #437 60), your own pin, /way or focused quest, or a target inside this instance lead instead.
 local function questIds()
   local out = {}
   if not (C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo) then return out end
@@ -2471,7 +2471,7 @@ local function leadQuests()
   local okD, dead = pcall(UnitIsDeadOrGhost, "player")
   if okD and plain(dead) then return dropQuest() end
   local other = I.BestTargetExcept and I:BestTargetExcept(QSRC)
-  if other and ((other.pt and other.pt.i == S.inst) or I:TargetPriority(other) >= 60) then return dropQuest() end
+  if other and ((other.pt and other.pt.i == S.inst) or I:TargetPriority(other) > QPRIO) then return dropQuest() end
   -- (Questicus is asking which half you're doing: nothing leads until you've said)
   if DG.PartAsked() then return dropQuest() end
   local spots = DG.QuestSpots()

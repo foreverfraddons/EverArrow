@@ -425,6 +425,8 @@ if loc == "deDE" then P = {
   ["On the minimap"] = "An der Minikarte",
   ["No button"] = "Kein Knopf",
   ["Later: Settings > Public Transportation"] = "Später: Einstellungen > Nahverkehr",
+  ["Remember my choice"] = "Meine Wahl merken",
+  ["You can change it in Settings > Getting there."] = "Ändern kannst du es unter Einstellungen > Der Weg dorthin.",
 }
 elseif loc == "esES" then P = {
   ["Go to %s"] = "Ve a %s",
@@ -848,6 +850,8 @@ elseif loc == "esES" then P = {
   ["On the minimap"] = "En el minimapa",
   ["No button"] = "Sin botón",
   ["Later: Settings > Public Transportation"] = "Más tarde: Ajustes > Transporte público",
+  ["Remember my choice"] = "Recordar mi elección",
+  ["You can change it in Settings > Getting there."] = "Puedes cambiarlo en Ajustes > Cómo llegar.",
 }
 elseif loc == "esMX" then P = {
   ["Go to %s"] = "Ve a %s",
@@ -1271,6 +1275,8 @@ elseif loc == "esMX" then P = {
   ["On the minimap"] = "En el minimapa",
   ["No button"] = "Sin botón",
   ["Later: Settings > Public Transportation"] = "Más tarde: Ajustes > Transporte público",
+  ["Remember my choice"] = "Recordar mi elección",
+  ["You can change it in Settings > Getting there."] = "Puedes cambiarlo en Ajustes > Cómo llegar.",
 }
 elseif loc == "frFR" then P = {
   ["Go to %s"] = "Va vers %s",
@@ -1694,6 +1700,8 @@ elseif loc == "frFR" then P = {
   ["On the minimap"] = "Sur la minicarte",
   ["No button"] = "Pas de bouton",
   ["Later: Settings > Public Transportation"] = "Plus tard : Réglages > Transports",
+  ["Remember my choice"] = "Retenir mon choix",
+  ["You can change it in Settings > Getting there."] = "À changer dans Réglages > Y aller.",
 }
 elseif loc == "itIT" then P = {
   ["Go to %s"] = "Vai a %s",
@@ -2117,6 +2125,8 @@ elseif loc == "itIT" then P = {
   ["On the minimap"] = "Sulla minimappa",
   ["No button"] = "Nessun pulsante",
   ["Later: Settings > Public Transportation"] = "Più tardi: Impostazioni > Trasporti pubblici",
+  ["Remember my choice"] = "Ricorda la mia scelta",
+  ["You can change it in Settings > Getting there."] = "Puoi cambiarla in Impostazioni > Arrivarci.",
 }
 elseif loc == "koKR" then P = {
   ["Go to %s"] = "%s(으)로 가세요",
@@ -2540,6 +2550,8 @@ elseif loc == "koKR" then P = {
   ["On the minimap"] = "미니맵에",
   ["No button"] = "버튼 없음",
   ["Later: Settings > Public Transportation"] = "나중에: 설정 > 대중교통",
+  ["Remember my choice"] = "내 선택 기억하기",
+  ["You can change it in Settings > Getting there."] = "설정 > 이동 방법에서 바꿀 수 있습니다.",
 }
 elseif loc == "ptBR" then P = {
   ["Go to %s"] = "Vá até %s",
@@ -2963,6 +2975,8 @@ elseif loc == "ptBR" then P = {
   ["On the minimap"] = "No minimapa",
   ["No button"] = "Sem botão",
   ["Later: Settings > Public Transportation"] = "Depois: Configurações > Transporte público",
+  ["Remember my choice"] = "Lembrar minha escolha",
+  ["You can change it in Settings > Getting there."] = "Dá para mudar em Configurações > Chegar lá.",
 }
 elseif loc == "ruRU" then P = {
   ["Go to %s"] = "Идите: %s",
@@ -3386,6 +3400,8 @@ elseif loc == "ruRU" then P = {
   ["On the minimap"] = "На миникарте",
   ["No button"] = "Без кнопки",
   ["Later: Settings > Public Transportation"] = "Позже: Настройки > Транспорт",
+  ["Remember my choice"] = "Запомнить мой выбор",
+  ["You can change it in Settings > Getting there."] = "Изменить: Настройки > Как добраться.",
 }
 elseif loc == "zhCN" then P = {
   ["Go to %s"] = "前往%s",
@@ -3809,6 +3825,8 @@ elseif loc == "zhCN" then P = {
   ["On the minimap"] = "在小地图上",
   ["No button"] = "不要按钮",
   ["Later: Settings > Public Transportation"] = "以后:设置 > 公共交通",
+  ["Remember my choice"] = "记住我的选择",
+  ["You can change it in Settings > Getting there."] = "可在 设置 > 前往方式 中更改。",
 }
 elseif loc == "zhTW" then P = {
   ["Go to %s"] = "前往%s",
@@ -4232,6 +4250,8 @@ elseif loc == "zhTW" then P = {
   ["On the minimap"] = "在小地圖上",
   ["No button"] = "不要按鈕",
   ["Later: Settings > Public Transportation"] = "以後:設定 > 公共交通",
+  ["Remember my choice"] = "記住我的選擇",
+  ["You can change it in Settings > Getting there."] = "可在 設定 > 前往方式 中更改。",
 }
 end
 I.Lang.Pack = P
