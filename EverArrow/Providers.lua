@@ -393,7 +393,7 @@ function I:SetTarget(t)
   seq = seq + 1
   targets[source] = { source = source, pt = pt, title = t.title, key = t.key, npcName = t.npcName,
     mode = t.mode, priority = t.priority, nopin = t.nopin or hearth or nil, keeppin = t.keeppin, icon = t.icon, data = t.data, seq = seq,
-    stay = t.stay, quiet = t.quiet, mob = t.mob, helper = t.helper, patrol = patrol, what = t.what, spot = t.spot }
+    stay = t.stay, quiet = t.quiet, mob = t.mob, helper = t.helper, quest = t.quest, goal = t.goal, patrol = patrol, what = t.what, spot = t.spot }
   if current and current.source == source then current = nil end
   P.OverRide(t, targets[source], old)
   P:Refresh()

@@ -487,7 +487,7 @@ local function point(s, e, quiet)
   local label = e.name and (s.title .. ": " .. e.name) or s.title
   -- (no creature key on the target: Track.lua lights and measures the name plate of a target creature,
   -- which is only allowed for friendly NPCs - quest mobs are hostile and their plates restricted)
-  I:SetTarget({ source = "quest", pt = e.pt, title = label, nopin = true, stay = true, quiet = quiet, data = s.qid, spot = keyOf(e),
+  I:SetTarget({ source = "quest", pt = e.pt, title = label, quest = s.title, goal = e.name, nopin = true, stay = true, quiet = quiet, data = s.qid, spot = keyOf(e),
     what = lineWhat(s.qid, e), mob = type(e.key) == "string" and e.key:sub(1, 1) == "c" and e.key or nil })      -- (Patrol.lua: one that walks a route)
 end
 

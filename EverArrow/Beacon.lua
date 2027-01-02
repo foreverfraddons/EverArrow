@@ -43,6 +43,22 @@ local function coordText(m, x, y)
   return ("%s %.1f, %.1f"):format(info and info.name or "", x * 100, y * 100)
 end
 
+-- a quest's objective: the quest's name alone on top, what it asks for under it (user 2027-01-01, "Southern vial placed - Valuable Vant..." over
+-- "Southern vial placed": "The objective should not be in the top line of text, just the quest name, objective is in the bottom").
+-- "Hogger - Wanted +2" -> "Wanted +2", "Hogger"; nil: none of the titles ends it
+local function split(name, titles)
+  local bare, more = name:match("^(.-)( %+%d+)$")
+  bare, more = bare or name, more or ""
+  local quest
+  for _, q in ipairs(titles) do
+    if type(q) == "string" and q ~= "" and (bare == q or bare:sub(-#q - 3) == " - " .. q) and (not quest or #q > #quest) then quest = q end
+  end
+  if not quest then return nil end
+  local what = bare:sub(1, -#quest - 4)
+  return quest .. more, what ~= "" and what or nil
+end
+-- (at the flight master or the dock on the way there it isn't done yet)
+local function onTheWay() return Q.Track and Q.Track.OnTheWay and Q.Track.OnTheWay() or false end
 -- { kind, name, sub } for the waypoint being tracked
 -- (Questicus' own B.Context, word for word, for the step Questicus hands over: its name comes from
 -- Questicus' ShortText, the line under it says what to do there)
@@ -70,6 +86,18 @@ local function questicusContext()
     or (kind == "buy" and "Buy") or (kind == "complete" and "Objectives")
     or ((t == "fp" or t == "fly") and "Flight master") or ((t == "boat") and "Boat / zeppelin")
     or (t == "explore" and "Explore") or "Next step"
+  if kind == "complete" then
+    local titles = {}
+    for _, q in ipairs(type(s.titles) == "table" and s.titles or {}) do titles[#titles + 1] = q end
+    local of = type(G.targetOf) == "table" and G.targetOf.id
+    if of and C_QuestLog and C_QuestLog.GetTitleForQuestID then
+      local ok3, q = pcall(C_QuestLog.GetTitleForQuestID, of)
+      if ok3 and type(q) == "string" and not Q.Secret(q) then titles[#titles + 1] = q end
+    end
+    local quest, what = split(name, titles)
+    -- (full: as it was said, so the next objective of the same quest is another place to go - the sounds)
+    if quest then return { kind = kind, name = quest, sub = not onTheWay() and what or sub, full = name } end
+  end
   return { kind = kind, name = name, sub = sub }
 end
 local function context()
@@ -92,7 +120,16 @@ local function context()
         or (kind == "buy" and "Buy") or (kind == "complete" and "Objectives")
         or ((t == "fp" or t == "fly") and "Flight master") or ((t == "boat") and "Boat / zeppelin")
         or (t == "explore" and "Explore") or "Next step"
-      return { kind = kind, name = info.title or aim.label or "", sub = sub }
+      -- (Questicus without a step for a moment: the words stay as they were)
+      local name = info.title or aim.label or ""
+      local quest, what
+      if kind == "complete" then quest, what = split(name, info.quests or {}) end
+      if quest then return { kind = kind, name = quest, sub = not onTheWay() and what or sub, full = name } end
+      return { kind = kind, name = name, sub = sub }
+    end
+    -- (the tracked quest, followed by EverArrow itself: Objectives.lua)
+    if tgt.quest then
+      return { kind = aim.kind or "travel", name = tgt.quest, sub = not onTheWay() and tgt.goal or aim.sub, full = tgt.title }
     end
     if tgt.source ~= "pin" then
       return { kind = aim.kind or "travel", name = tgt.title or aim.label or "", sub = aim.sub }
@@ -111,7 +148,10 @@ function B.Context()
   local c = context()
   -- (an invisible helper's place: what is to be done there, in the quest log's words)
   -- (not while it stands at the flight master or the dock on the way there)
-  if c.kind ~= "pin" and c.kind ~= "corpse" and not (Q.Track and Q.Track.OnTheWay and Q.Track.OnTheWay()) then c.sub = Q.Objectives and Q.Objectives.TargetLine() or c.sub end
+  local line = c.kind ~= "pin" and c.kind ~= "corpse" and Q.Objectives and Q.Objectives.TargetLine() or nil
+  if line and not onTheWay() then c.sub = line end
+  -- (the far marker's one line: "Western vial placed - Valuable Vantages", whoever leads)
+  if line and (c.full or c.name) == c.name then c.full = line .. " - " .. c.name end
   if c.kind ~= "pin" and c.kind ~= "corpse" and Q.Track and Q.Track.Mark and not Q.Track.OnTheWay() then c.icon = (Q.Track.Mark()) end
   return c
 end
@@ -393,7 +433,7 @@ function B:Update()
     tint(ctx, ctx.kind)
     lastKey = key
     -- a new destination (not just its text changing): a sound, and "near" starts over
-    local dest = ctx.kind .. "|" .. (ctx.name or "")
+    local dest = ctx.kind .. "|" .. (ctx.full or ctx.name or "")
     if dest ~= B.lastDest then
       B.lastDest = dest
       if GetTime() - shownAt > 1 then play("show") end
@@ -454,10 +494,10 @@ function B:Update()
     local l1, l2
     if info == "all" then
       l1 = distText(d) .. ((etaText(eta) and ("  ·  " .. etaText(eta))) or "")
-      l2 = ctx.name
+      l2 = ctx.full or ctx.name                     -- (one line for it from afar: both in it)
     elseif info == "distance" then l1 = distText(d)
     elseif info == "eta" then l1 = etaText(eta) or distText(d)
-    elseif info == "name" then l1 = ctx.name end
+    elseif info == "name" then l1 = ctx.full or ctx.name end
     frame.wp.line1:SetText(l1 or "")
     frame.wp.line2:SetText(l2 or "")
     frame.wp.line1:SetShown(c.footer ~= false and l1 ~= nil)
