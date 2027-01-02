@@ -4,6 +4,7 @@
 - New: when your way goes through a town of the other faction, EverArrow asks whether you'd like to go around it, and says how much longer that is. Tick "Avoid all Alliance locations in future paths" (Horde, if you play Alliance) and it goes around them by itself from then on. You can change it in Settings > Getting there > "Enemy towns on the way".
 - It doesn't ask when the town is where you're going, or when there is no other road.
 - Ready for the game's 1.60.2 patch, and still works on 1.60.1. From 1.60.2 on the game no longer lets addons put a marker on a spot in the world, so EverArrow's own marker won't show there, and the light on your target only works on a visible name plate. The arrow, the lines on the maps and the steps stay as they are.
+- "Here" over the person you're led to stands higher, clear of the game's own ! or ? and the tags of other addons.
 
 ## 0.6.135
 

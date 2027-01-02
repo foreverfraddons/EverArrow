@@ -1012,6 +1012,9 @@ local function setPlates(on)
   end
 end
 function TK.PlatesOff() if wantPlates or platesOn then setPlates(false) end end
+-- how high "Here" stands over the name plate: over somebody it clears the game's own ! or ? and the tag a quest addon puts there
+-- (user 2027-01-02: "draw the here a bit higher up so it doesn't look so cluttered"); over an object there is none of that
+local SIGN_LOW, SIGN_HIGH = 14, 92
 local function newLight(plate)
   local f = CreateFrame("Frame", nil, plate)
   f:SetSize(110, 110)
@@ -1037,7 +1040,7 @@ local function newLight(plate)
     local sz = 100 + w * 30
     s.glow:SetSize(sz, sz)
     s.arrow:ClearAllPoints()
-    s.arrow:SetPoint("BOTTOM", plate, "TOP", 0, 14 + w * 10)
+    s.arrow:SetPoint("BOTTOM", plate, "TOP", 0, (s.up or SIGN_LOW) + w * 10)
     s.text:ClearAllPoints()
     s.text:SetPoint("BOTTOM", s.arrow, "TOP", 0, 0)
   end)
@@ -1130,6 +1133,7 @@ local function lightUnit(unit)
   local l = lights[plate]
   if not on then if l then l:Hide() end return end
   if not l then l = newLight(plate); lights[plate] = l end
+  l.up = aim.key and aim.key:sub(1, 1) == "c" and SIGN_HIGH or SIGN_LOW
   l.text:SetText("Here")
   l:Show()
   if not litOnce then
