@@ -1637,6 +1637,9 @@ path = function(inst, ax, ay, bx, by, opts)
       local ng = gc + sqrt((mx - fromx) ^ 2 + (my - fromy) ^ 2) * ck
       -- (a hand-drawn wall when they shut every way: passable, but dear - only the ones that must be are gone past)
       if hit then ng = ng + opts.wallCost end
+      -- (the other side's towns, when they are to be gone round - Danger.lua: every yard in one is dear, never shut: the place you go to
+      -- may lie in one, or there may be no other way)
+      if opts.zone then ng = ng + opts.zone(fromx, fromy, mx, my) end
       -- (through a link: its length; you come out at its far end)
       if lk then ng = ng + lk[3] * cmin; mx, my = lk[4], lk[5] end
       if not g[id] or ng < g[id] then

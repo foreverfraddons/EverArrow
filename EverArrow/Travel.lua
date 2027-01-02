@@ -783,15 +783,17 @@ local function graph(here, to, opts)
     local bz = b.z or b.fz
     -- (kept across plans - Brill -> the Royal Quarter is the same walk on every replan; a search is up to ~0.1 s, so
     -- none in a fight: the guess then)
-    local key = string.format("%d:%d:%d:%s>%d:%d:%s", a.i, math.floor(a.x / 10), math.floor(a.y / 10), tostring(az and math.floor(az / 4)),
+    -- (the other side's towns gone round always: the walk is that long)
+    local zone = I.db.towns == "avoid" and I.Danger and I.Danger.Zone(a.i, b) or nil
+    local key = (zone and "r" or "") .. string.format("%d:%d:%d:%s>%d:%d:%s", a.i, math.floor(a.x / 10), math.floor(a.y / 10), tostring(az and math.floor(az / 4)),
       math.floor(b.x / 5), math.floor(b.y / 5), tostring(bz and math.floor(bz / 4)))
     local m = meshMemo[key]
     if m ~= nil then return m or nil end
     if I.InCombat() or opts and opts.quick then guessed = true return nil end
     -- (with a tick no pcall round it: the game's Lua can't pause inside one)
     local ok, p, len
-    if opts and opts.tick then ok, p, len = true, Mh.Path(a.i, a.x, a.y, b.x, b.y, { az = az, bz = bz, tick = opts.tick })
-    else ok, p, len = pcall(Mh.Path, a.i, a.x, a.y, b.x, b.y, { az = az, bz = bz }) end
+    if opts and opts.tick then ok, p, len = true, Mh.Path(a.i, a.x, a.y, b.x, b.y, { az = az, bz = bz, zone = zone, tick = opts.tick })
+    else ok, p, len = pcall(Mh.Path, a.i, a.x, a.y, b.x, b.y, { az = az, bz = bz, zone = zone }) end
     m = ok and p and type(len) == "number" and len >= s * 0.95 and len or false
     meshMemo[key] = m
     meshN = meshN + 1

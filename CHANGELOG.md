@@ -1,5 +1,9 @@
 # EverArrow
 
+## Unreleased
+- New: when your way goes through a town of the other faction, EverArrow asks whether you'd like to go around it, and says how much longer that is. Tick "Avoid all Alliance locations in future paths" (Horde, if you play Alliance) and it goes around them by itself from then on. You can change it in Settings > Getting there > "Enemy towns on the way".
+- It doesn't ask when the town is where you're going, or when there is no other road.
+
 ## 0.6.135
 
 - The first full release. The same as the 0.6.134 beta.

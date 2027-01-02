@@ -301,7 +301,10 @@ local function define()
       { t = "choice", l = "Steps", n = "Smart shows them only when the way has more than one", find = "How", items = { { id = "smart", label = "Smart" }, { id = "guide", label = "Always" }, { id = "waypoint", label = "Arrow only" } },
         get = function() return I.db.mode or "smart" end, set = function(id) I.db.mode = id end },
       { t = "choice", l = "Stick to the roads", items = { { id = "always", label = "Always" }, { id = "ask", label = "Ask on long walks" }, { id = "never", label = "Never" } },
-        get = function() return I.db.roads or "ask" end, set = function(id) I.db.roads = id; if I.Nav and I.Nav.RoadsChanged then I.Nav.RoadsChanged() end end } } },
+        get = function() return I.db.roads or "ask" end, set = function(id) I.db.roads = id; if I.Nav and I.Nav.RoadsChanged then I.Nav.RoadsChanged() end end },
+      -- (user 2027-01-02: round the other side's towns)
+      { t = "choice", l = "Enemy towns on the way", n = "It asks only while \"Warn before dangerous places\" is on", items = { { id = "avoid", label = "Go around" }, { id = "ask", label = "Ask" }, { id = "never", label = "Go through" } },
+        get = function() return I.db.towns or "ask" end, set = function(id) I.db.towns = id; I.Nav.TownsChanged() end } } },
     { title = "Faster ways", rows = {
       -- (user 2026-12-25: "Add option to turn off hearthstone in routing")
       { t = "choice", l = "Hearthstone", items = { { id = true, label = "Use it" }, { id = "now", label = "Not for 30 min" }, { id = false, label = "Never" } },

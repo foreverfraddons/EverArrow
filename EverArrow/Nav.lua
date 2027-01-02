@@ -553,15 +553,39 @@ local function wantRoads(key)
   return roadChoice[key] == true
 end
 N.WantRoads = wantRoads
+-- the other side's towns (Danger.lua): round them or not - Q.db.towns "avoid", "ask" (default: asked where one is on the way) or "never".
+-- An answer counts for the place it was given for, and what lies round it: quest mobs' targets go from one to the next
+-- (user 2027-01-02: "this path going through <location name> would you like to go around it?")
+local townSaid = {}                                -- { i, x, y, round }
+N.TOWN_SPOT = 300
+function N.TownsChanged() wipe(townSaid); N.ForgetRoutes() end
+function N.KeyOf(to) return (to.i or 0) * 1e8 + math.floor(to.x / 10) * 1e4 + math.floor(to.y / 10) end
+function N.SetRound(to, round)
+  for k = #townSaid, 1, -1 do if townSaid[k].i == to.i and D.Dist(townSaid[k], to) < N.TOWN_SPOT then table.remove(townSaid, k) end end
+  table.insert(townSaid, 1, { i = to.i, x = to.x, y = to.y, round = round })
+  townSaid[21] = nil
+  N.ForgetRoutes()
+end
+function N.Round(to)
+  for _, s in ipairs(townSaid) do if s.i == to.i and D.Dist(s, to) < N.TOWN_SPOT then return s.round end end
+  return (Q.db and Q.db.towns) == "avoid"
+end
+local roundFails = {}
 -- (a long search that found nothing - tens of thousands of steps - isn't tried again for the same place
 -- from about the same spot for a minute: the old way is used meanwhile)
 local meshFails = {}
-local function meshPath(from, to, roads)
+-- round: nil = as set or answered; true / false = asked for
+local meshPath
+function meshPath(from, to, roads, round)
   local Mh = Q.Mesh
   if not (Mh and Mh.Has and Mh.Has(from.i)) then return nil end
   local inst = from.i
-  local fk = inst .. ":" .. math.floor(to.x / 10) .. ":" .. math.floor(to.y / 10) .. ":" .. tostring(roads) .. ":" .. tostring(from.fz) .. ":" .. tostring(to.fz) .. ":" .. tostring(from.z and math.floor(from.z / 10))
+  if round == nil then round = N.Round(to) end
+  local zone = round and Q.Danger and Q.Danger.Zone(inst, to) or nil
+  local fk = inst .. ":" .. math.floor(to.x / 10) .. ":" .. math.floor(to.y / 10) .. ":" .. tostring(roads) .. ":" .. tostring(from.fz) .. ":" .. tostring(to.fz) .. ":" .. tostring(from.z and math.floor(from.z / 10)) .. (zone and ":r" or "")
   local now = GetTime and GetTime() or 0
+  -- (no way found round a town - a search given up: the way that doesn't mind it, and for a minute not tried again)
+  if zone and roundFails[fk] and now - roundFails[fk] < 60 then return meshPath(from, to, roads, false) end
   local fl = meshFails[fk]
   if fl and now - fl.t < 60 and D.Dist(from, fl.from) < (fl.here and 5 or 300) then N.last = { t = now, src = "mesh failed a moment ago" } return nil end
   -- (the ends' heights when known: a caller's z, else a map that is under the ground - Undercity - so the
@@ -623,7 +647,7 @@ local function meshPath(from, to, roads)
     -- (one end below, the other not: that one is on the ground above, not on the level below)
     aAbove = (bLow and not az) and bz + 25 or topAbove,
     bAbove = (aLow and not bz) and az + 25 or nil,
-    roads = roads,
+    roads = roads, zone = zone,
     wall = function(ax, ay, bx, by)
       if hitsWall(inst, ax, ay, bx, by) == nil then return false end
       walled = true
@@ -640,6 +664,12 @@ local function meshPath(from, to, roads)
     through = p ~= nil
     if N.last then N.last.src = through and "mesh (past drawn walls)" or N.last.src end
   end
+  if not p and zone then
+    -- (remembered only when the plain way is found from here: else it's the spot you stand on - a rock - and a step on the round one is there again)
+    local p2, len2, share2 = meshPath(from, to, roads, false)
+    if p2 then roundFails[fk] = GetTime and GetTime() or 0 end
+    return p2, len2, share2
+  end
   if N.last then N.last.found, N.last.len = p and #p or 0, len end
   if not p then
     -- (no way because of the very spot you stood on - a rock, a roof, the edge of a cliff: only that spot is remembered. It
@@ -655,6 +685,7 @@ local function meshPath(from, to, roads)
     if hitsWall(inst, px, py, q.x, q.y) then q.pastWall = true end
     px, py = q.x, q.y
   end
+  p.round = zone ~= nil or nil
   return p, len, share
 end
 N.MeshPath = meshPath
@@ -743,6 +774,7 @@ local function upInTheAir()
   if IsFlying then local ok, f = pcall(IsFlying); if ok and f == true then return true end end
   return false
 end
+N.UpInTheAir = upInTheAir
 function N.AskRoads(key, from, to)
   if (Q.db and Q.db.roads or "ask") ~= "ask" or roadAsked[key] then return end
   if upInTheAir() then return end
@@ -943,7 +975,7 @@ end
 -- most of Questicus' lag while guiding). A target is keyed to 10 yards; the path's last point is
 -- always the exact target. Recomputed when the target changes, after 8 s, or when you leave the path
 local cache, cacheN = {}, 0
-function N:Forget() wipe(cache); cacheN = 0; wipe(zcell); zcellN = 0; wipe(meshFails); wipe(wallSegs); wipe(wgDone) end
+function N:Forget() wipe(cache); cacheN = 0; wipe(zcell); zcellN = 0; wipe(meshFails); wipe(roundFails); wipe(wallSegs); wipe(wgDone) end
 function N.ForgetRoutes() wipe(cache); cacheN = 0 end
 -- route searches in the background, one at a time, a few ms a frame
 local bgQueue, bgJob = {}, nil
@@ -2134,10 +2166,14 @@ function N:Route(here, to)
     elseif here.fz then keep = function(z) return z < here.fz + 25 end
     elseif here.top then keep = function(z) return z > -20 end end
     local far = 0
+    -- (a way round a town: no short cut through it either - one only where it has no more yards in there than the way itself)
+    local zone = p.round and Q.Danger and Q.Danger.Zone(here.i, to)
+    local along = zone and zone(here.x, here.y, p[1].x, p[1].y)
     for k = 2, math.min(#p, 7) do
       if atLift(p[k - 1]) or D.Dist(here, p[k]) > 150 then break end
       local c = p[k]
-      if Mh.Clear(here.i, here.x, here.y, c.x, c.y, keep, c.z) and not wallTo(c) then far = k - 1 end
+      if zone then along = along + zone(p[k - 1].x, p[k - 1].y, c.x, c.y) end
+      if (not zone or zone(here.x, here.y, c.x, c.y) <= along + 1) and Mh.Clear(here.i, here.x, here.y, c.x, c.y, keep, c.z) and not wallTo(c) then far = k - 1 end
     end
     for _ = 1, far do table.remove(p, 1) end
     local first = p[1]
