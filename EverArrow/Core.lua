@@ -7,7 +7,7 @@ local ADDON = ...
 local I = {}
 _G.EverArrow = I
 I.name = ADDON or "EverArrow"
-I.version = "0.6.129"
+I.version = "0.6.130"
 I.REV = 147
 I.MEDIA = "Interface\\AddOns\\EverArrow\\Media\\"
 
