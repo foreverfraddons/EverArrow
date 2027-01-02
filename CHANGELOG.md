@@ -1,5 +1,9 @@
 # EverArrow
 
+## 0.6.135
+
+- The first full release. The same as the 0.6.134 beta.
+
 ## 0.6.134 (beta)
 
 - **The marker in the world reads the same for every quest:** the quest's name on top, and what it asks for (the creature, the item, the place) under it. Nothing known to ask for: just the quest's name, no more "Objectives".

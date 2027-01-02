@@ -2,9 +2,16 @@ name: Release
 # Run by hand (Actions -> Release -> Run workflow) once the CurseForge project exists:
 #   1. EverArrow/EverArrow.toc has "## X-Curse-Project-ID: <id>"
 #   2. the repository secret CF_API_KEY is set
-# Every run bumps the patch version (toc + Core.lua), tags vX.Y.Z-beta and uploads to CurseForge.
+# Every run bumps the patch version (toc + Core.lua), tags it and uploads to CurseForge: a full release (vX.Y.Z) or a beta (vX.Y.Z-beta;
+# the packager reads the type from the tag).
 on:
   workflow_dispatch:
+    inputs:
+      type:
+        description: full release or beta
+        type: choice
+        options: [beta, release]
+        default: beta
 permissions:
   contents: write
 jobs:
@@ -38,6 +45,8 @@ jobs:
           find EverArrow -name '*.lua' -print0 | xargs -0 -n1 luac5.1 -p
       - name: Bump the version
         id: v
+        env:
+          TYPE: ${{ inputs.type }}
         run: |
           git pull --rebase origin main
           cur=$(grep '^## Version:' EverArrow/EverArrow.toc | sed 's/## Version: *//' | tr -d '\r')
@@ -48,9 +57,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "Version $new [skip ci]"
-          git tag "v$new-beta"
-          git push --atomic origin HEAD:main "refs/tags/v$new-beta"
-          echo "tag=v$new-beta" >> "$GITHUB_OUTPUT"
+          tag="v$new"; [ "$TYPE" = release ] || tag="$tag-beta"
+          git tag "$tag"
+          git push --atomic origin HEAD:main "refs/tags/$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: BigWigsMods/packager@v2
         env:
           CF_API_KEY: ${{ steps.ready.outputs.key }}
