@@ -1,6 +1,6 @@
 # EverArrow
 
-## Unreleased
+## 0.6.130 (beta)
 
 - **No more "Credit - ..." on a quest's place.** Some quests count through an invisible helper of the game's, and its internal name was shown. Now it's just the quest's name.
 - Fixed: such a place was passed over from 40 yards away ("nobody here") when enemy name plates are on and EverArrow follows the quest by itself. It leads all the way there now.
