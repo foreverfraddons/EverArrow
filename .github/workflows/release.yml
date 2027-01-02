@@ -10,8 +10,8 @@ on:
       type:
         description: full release or beta
         type: choice
-        options: [beta, release]
-        default: beta
+        options: [release, beta]
+        default: release
 permissions:
   contents: write
 jobs:
