@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **The marker in the world reads the same for every quest:** the quest's name on top, and what it asks for (the creature, the item, the place) under it.
+- **The marker in the world reads the same for every quest:** the quest's name on top, and what it asks for (the creature, the item, the place) under it. Nothing known to ask for: just the quest's name, no more "Objectives".
 - **A quest's place says what to do there.** Under "Valuable Vantages" the marker now names the vial ("Western vial placed") instead of "Objectives". The same for other quests that count by a place, wherever it's certain which line of the quest log it is.
 
 ## 0.6.130 (beta)

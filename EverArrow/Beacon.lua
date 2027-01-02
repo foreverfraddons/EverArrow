@@ -83,10 +83,12 @@ local function questicusContext()
   local tgt = Q:GetTarget()
   if tgt and tgt.helper then name = Q.Data:WithoutHelper(name, tgt.helper[1], tgt.helper[2]) end
   local sub = (kind == "accept" and "Pick up") or (kind == "turnin" and "Ready to hand in")
-    or (kind == "buy" and "Buy") or (kind == "complete" and "Objectives")
+    or (kind == "buy" and "Buy")
     or ((t == "fp" or t == "fly") and "Flight master") or ((t == "boat") and "Boat / zeppelin")
     or (t == "explore" and "Explore") or "Next step"
+  -- (no objective known: no second line - user 2027-01-01, "WHy is objectives showing with no objective?")
   if kind == "complete" then
+    sub = nil
     local titles = {}
     for _, q in ipairs(type(s.titles) == "table" and s.titles or {}) do titles[#titles + 1] = q end
     local of = type(G.targetOf) == "table" and G.targetOf.id
@@ -96,7 +98,7 @@ local function questicusContext()
     end
     local quest, what = split(name, titles)
     -- (full: as it was said, so the next objective of the same quest is another place to go - the sounds)
-    if quest then return { kind = kind, name = quest, sub = not onTheWay() and what or sub, full = name } end
+    if quest then return { kind = kind, name = quest, sub = not onTheWay() and what or nil, full = name } end
   end
   return { kind = kind, name = name, sub = sub }
 end
@@ -117,14 +119,14 @@ local function context()
       local t = info.kind
       local kind = (t == "accept" or t == "turnin" or t == "buy" or t == "complete") and t or "travel"
       local sub = (kind == "accept" and "Pick up") or (kind == "turnin" and "Ready to hand in")
-        or (kind == "buy" and "Buy") or (kind == "complete" and "Objectives")
+        or (kind == "buy" and "Buy")
         or ((t == "fp" or t == "fly") and "Flight master") or ((t == "boat") and "Boat / zeppelin")
         or (t == "explore" and "Explore") or "Next step"
       -- (Questicus without a step for a moment: the words stay as they were)
       local name = info.title or aim.label or ""
       local quest, what
-      if kind == "complete" then quest, what = split(name, info.quests or {}) end
-      if quest then return { kind = kind, name = quest, sub = not onTheWay() and what or sub, full = name } end
+      if kind == "complete" then sub = nil; quest, what = split(name, info.quests or {}) end
+      if quest then return { kind = kind, name = quest, sub = not onTheWay() and what or nil, full = name } end
       return { kind = kind, name = name, sub = sub }
     end
     -- (the tracked quest, followed by EverArrow itself: Objectives.lua)
@@ -349,6 +351,10 @@ local function tint(c, kind)
   local w = math.max(frame.pp.name:GetStringWidth() or 0, frame.pp.sub:IsShown() and frame.pp.sub:GetStringWidth() or 0)
   frame.pp:SetWidth(math.min(320, math.max(120, w + 58)))
   frame.pp:SetHeight(frame.pp.sub:IsShown() and 44 or 32)
+  -- (one line: level with the picture)
+  frame.pp.name:ClearAllPoints()
+  if frame.pp.sub:IsShown() then frame.pp.name:SetPoint("TOPLEFT", frame.pp.icon, "TOPRIGHT", 8, 2) else frame.pp.name:SetPoint("LEFT", frame.pp.icon, "RIGHT", 8, 0) end
+  frame.pp.name:SetPoint("RIGHT", -8, 0)
 end
 
 -- ------------------------------------------------------------------ hiding the game's own marker
