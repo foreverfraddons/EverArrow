@@ -322,6 +322,14 @@ function I:SetTarget(t)
   if not pt then return false, "no position" end
   if I.PortalPoint then pt = I.PortalPoint(pt, t.title, t.key or t.mob) or pt end
   local source = tostring(t.source or "addon")
+  -- (one of the game's invisible helpers: its name isn't shown - a copy, the table is the other addon's)
+  local helper = D:Helper(t.key or t.mob)
+  if helper then
+    local own = {}
+    for k, v in pairs(t) do own[k] = v end
+    own.title, own.npcName, own.helper = D:WithoutHelper(t.title, t.npcName, helper), nil, { t.npcName or helper, helper }
+    t = own
+  end
   local old = targets[source]
   if pendingClear[source] then pendingClear[source] = nil; if source == "Questicus" then qlog("back within the wait", t) end end
   -- (spot: which one of a set this is - the next crate can stand within a few yards of the one just used)
@@ -381,11 +389,11 @@ function I:SetTarget(t)
     return true
   end
   if source == "Questicus" then qlog("set", { title = t.title, pt = pt }) end
-  P.NewWish(source)
+  if not t.auto then P.NewWish(source) end                    -- (auto: that addon's own doing - Questicus' trips, its #438)
   seq = seq + 1
   targets[source] = { source = source, pt = pt, title = t.title, key = t.key, npcName = t.npcName,
     mode = t.mode, priority = t.priority, nopin = t.nopin or hearth or nil, keeppin = t.keeppin, icon = t.icon, data = t.data, seq = seq,
-    stay = t.stay, quiet = t.quiet, mob = t.mob, patrol = patrol, what = t.what, spot = t.spot }
+    stay = t.stay, quiet = t.quiet, mob = t.mob, helper = t.helper, patrol = patrol, what = t.what, spot = t.spot }
   if current and current.source == source then current = nil end
   P.OverRide(t, targets[source], old)
   P:Refresh()
@@ -466,7 +474,7 @@ function I:TargetInfo()
   end
   local d = type(t.data) == "table" and t.data or nil
   if not d then return nil end
-  return { step = tonumber(d.step), kind = d.type, title = d.title or t.title, text = d.text,
+  return { step = tonumber(d.step), kind = d.type, title = t.helper and D:WithoutHelper(d.title or t.title, t.helper[1], t.helper[2]) or d.title or t.title, text = d.text,
     quests = type(d.titles) == "table" and d.titles or nil, objectives = type(d.objectives) == "table" and d.objectives or nil,
     how = type(d.how) == "string" and d.how or nil, todo = type(d.todo) == "table" and #d.todo > 0 and d.todo or nil,      -- (how to get there; what to do, a line a quest)
     why = type(d.why) == "table" and d.why or nil, npc = d.npc, level = d.level, from = d.from or t.source, icon = t.icon }

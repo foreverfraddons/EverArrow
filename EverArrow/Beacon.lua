@@ -63,6 +63,9 @@ local function questicusContext()
     local ok2, n = pcall(G.StepText, s)
     if ok2 and type(n) == "string" then name = n end
   end
+  -- (not "Credit - Valuable Vantages": Data.lua, D:Helper)
+  local tgt = Q:GetTarget()
+  if tgt and tgt.helper then name = Q.Data:WithoutHelper(name, tgt.helper[1], tgt.helper[2]) end
   local sub = (kind == "accept" and "Pick up") or (kind == "turnin" and "Ready to hand in")
     or (kind == "buy" and "Buy") or (kind == "complete" and "Objectives")
     or ((t == "fp" or t == "fly") and "Flight master") or ((t == "boat") and "Boat / zeppelin")

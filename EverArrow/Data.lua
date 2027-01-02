@@ -22,6 +22,31 @@ function D:Load()
 end
 function D:Ready() return DB ~= nil end
 function D:NPC(id) return DB.npc[id] end          -- { name, sub, minLv, maxLv, rank }
+-- The game's own invisible helpers: nobody you can see or talk to, only there so that something you do at a place counts for a quest ("Credit",
+-- "Kill Credit", "Mulgore Trigger", "Moonwell Spell Focus (DND)"). Their names mean nothing to a player (user 2027-01-01, a marker that said
+-- "Credit - Valuable Vantages": "Why is it showing Credit."). key: "c123" / "o123" -> its name when it is one
+local HELPERS = { "^Credit$", "^Credit:", "[Kk]ill ?[Cc]redit", "Credit Marker$", " Trigger$", " Bunny$", "^%[DNT%]" }
+local HELPERS_O = { " Trigger$", "[Ss]pell [Ff]ocus", "%(DND%)", "^%[DND%]" }
+local function helperName(name, list)
+  if type(name) ~= "string" then return nil end
+  for _, p in ipairs(list) do if name:find(p) then return name end end
+end
+function D:Helper(key)
+  if type(key) ~= "string" or not DB then return nil end
+  local k, id = key:sub(1, 1), tonumber(key:sub(2))
+  local rec = id and (k == "c" and DB.npc or k == "o" and DB.obj or nil)
+  rec = rec and rec[id]
+  return type(rec) == "table" and helperName(rec[1], k == "c" and HELPERS or HELPERS_O) or nil
+end
+-- a title without the helper's name before it (names: as the addon that sent it calls it, and as the data does)
+function D:WithoutHelper(text, ...)
+  if type(text) ~= "string" then return text end
+  for k = 1, select("#", ...) do
+    local n = select(k, ...)
+    if type(n) == "string" and n ~= "" and text:sub(1, #n + 3) == n .. " - " and #text > #n + 3 then return text:sub(#n + 4) end
+  end
+  return text
+end
 function D:Faction(id) return DB.nfac and DB.nfac[id] end   -- "A", "H", "AH" or nil
 
 local vec = CreateVector2D or function(x, y) return { x = x, y = y, GetXY = function(s) return s.x, s.y end } end

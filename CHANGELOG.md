@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **No more "Credit - ..." on a quest's place.** Some quests count through an invisible helper of the game's, and its internal name was shown. Now it's just the quest's name.
+- Fixed: such a place was passed over from 40 yards away ("nobody here") when enemy name plates are on and EverArrow follows the quest by itself. It leads all the way there now.
 - **Roads or shortest way: "Remember my choice".** Tick the box in the question and your answer counts from now on, without being asked again. Settings > Getting there changes it.
 - Gathering along the way: picking something else in the middle of a bend past a herb or ore (a place in EyeKneed, say) leads there at once.
 - **Fixed: stuck on a dock.** After a click on a dock in the timetable, a place picked in EyeKneed (or a quest, a pin, another waypoint) didn't take over. What you pick last leads now.

@@ -267,6 +267,10 @@ local function fromForeverDB(qid, out, points)
   return n
 end
 
+-- (the game's invisible helpers have no name to show: after the lines they belong to are found by it)
+local function unname(entries)
+  for _, e in ipairs(entries) do if D:Helper(e.key) then e.helper, e.name = true, nil end end
+end
 -- which line of the quest log each ForeverDB spot belongs to: the line that names its creature / object / item
 local function tie(qid, entries)
   local list = objectives(qid)
@@ -288,6 +292,7 @@ function O.ForeverSpots(qid, points)
   local entries = {}
   if fromForeverDB(qid, entries, points) == 0 then return nil end
   tie(qid, entries)
+  unname(entries)
   return entries
 end
 
@@ -304,6 +309,7 @@ local function build(qid)
     tie(qid, entries)
   end
   if n == 0 then return nil end
+  unname(entries)
   -- (spots your characters found somebody at that the data hasn't got: Sightings.lua)
   local SI = I.Sightings
   local done = {}
@@ -317,7 +323,7 @@ local function build(qid)
         for _, o in ipairs(entries) do
           if o.key == e.key and o.obj == e.obj and o.pt.i == p.i and (o.pt.x - p.x) ^ 2 + (o.pt.y - p.y) ^ 2 <= 900 then known = true break end
         end
-        if not known then entries[#entries + 1] = { obj = e.obj, key = e.key, name = e.name, o = e.o, pt = { i = p.i, x = p.x, y = p.y } } end
+        if not known then entries[#entries + 1] = { obj = e.obj, key = e.key, name = e.name, helper = e.helper, o = e.o, pt = { i = p.i, x = p.x, y = p.y } } end
       end
     end
   end
@@ -376,7 +382,7 @@ local function choose(s, here)
   wipe(s.need)
   for _, e in ipairs(s.entries) do
     if entryOpen(e, open, any) then
-      if type(e.key) == "string" and e.key:sub(1, 1) == "c" then s.need[e.key] = true; s.names[e.key] = e.name end
+      if type(e.key) == "string" and e.key:sub(1, 1) == "c" and not e.helper then s.need[e.key] = true; s.names[e.key] = e.name end
       local cool, c = O.OnCooldown(e)
       local d = here and D.Dist(here, e.pt) or D.FAR
       if cool then
@@ -728,7 +734,7 @@ end
 function O.MaybeCalibrate(e, t0)
   if not (I.db and I.db.calib ~= false) or not st or st.calib or O.offer then return end
   local src = e.key
-  if type(src) ~= "string" or src:sub(1, 1) ~= "c" or asked[src] then return end
+  if type(src) ~= "string" or src:sub(1, 1) ~= "c" or e.helper or asked[src] then return end
   local _, who = O.Respawn(src)
   -- (more of them about: which one is back couldn't be told)
   if who ~= "not timed yet" or not platesOn() or present(src) then return end
@@ -804,7 +810,8 @@ local function tick()
   -- (along a patrol route: its spot in the data being empty says nothing - Patrol.lua)
   if cur and here.i == cur.pt.i and not t.patrol then
     local d = D.Dist(here, cur.pt)
-    local isC = type(cur.key) == "string" and cur.key:sub(1, 1) == "c"
+    -- (an invisible helper never has a name plate: judged standing on the spot, as a thing is, and with time to do something there)
+    local isC = type(cur.key) == "string" and cur.key:sub(1, 1) == "c" and not cur.helper
     -- a cooled spot seen with its mob back: that is how long it takes
     if isC and d <= math.max(ARRIVE, plateRange()) and present(cur.key) then
       local c = cds()[keyOf(cur)]
@@ -824,7 +831,7 @@ local function tick()
       local fixed = isC and O.FixedAt(st.entries, cur)
       local plates = isC and not fixed and platesOn()
       local reach = isC and (plates and plateRange() or EXACT) or EXACT_O
-      local wait = isC and (fixed and SCAN_F or plates and SCAN_SEE or SCAN_C) or SCAN_O
+      local wait = isC and (fixed and SCAN_F or plates and SCAN_SEE or SCAN_C) or cur.helper and SCAN_F or SCAN_O
       local onIt = d <= reach or (isC and d <= STUCK and st.stillAt and tnow - st.stillAt >= 2)
       -- (one of the quest's creatures in sight anywhere: this isn't an empty place)
       if onIt and not (I.InCombat() and isC) and not busy() and not O.Sight()
@@ -871,6 +878,18 @@ local function onProgress()
             local d = D.Dist(here, e.pt)
             if d <= NEAR and (not bd or d < bd) then best, bd = e, d end
           end
+        end
+        -- (a helper's line of the quest log isn't known by its name: the one you just did something at was this line's)
+        local known = false
+        for _, e in ipairs(st.entries) do if e.obj == oi then known = true break end end
+        if not best and not known then
+          for _, e in ipairs(st.entries) do
+            if e.helper and not e.obj and e.pt.i == here.i then
+              local d = D.Dist(here, e.pt)
+              if d <= ARRIVE and (not bd or d < bd) then best, bd = e, d end
+            end
+          end
+          if best then for _, e in ipairs(st.entries) do if e.key == best.key then e.obj = oi end end end
         end
         if best then
           O.Cool(best, "progress")
