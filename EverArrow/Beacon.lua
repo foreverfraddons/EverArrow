@@ -379,6 +379,9 @@ end
 
 -- ------------------------------------------------------------------ every frame
 local lastKey, wasNear, shownAt = nil, nil, 0
+-- (client 1.60.2: the game no longer tells addons where the spot is on the screen - C_Navigation only for its own code, the frame's position
+-- not to be measured. No marker can be drawn there, and the game's own frame, closed code of its own by then, is left alone)
+local function open() return C_Navigation and C_Navigation.GetFrame and true or false end
 local function navFrame()
   if not (C_Navigation and C_Navigation.GetFrame) then return end
   local ok, f = pcall(C_Navigation.GetFrame)
@@ -404,6 +407,11 @@ local function scaleFor(d)
 end
 
 function B:Update()
+  if not open() then
+    if frame and frame:IsShown() then frame:Hide() end
+    B.active = false
+    return
+  end
   local c = cfg()
   -- Questicus' marker draws every tracked waypoint - unless Questicus hands its route to EverArrow
   -- (Questicus.Arrow.EverArrow()): then this one is the marker, with Questicus' step on it

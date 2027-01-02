@@ -65,4 +65,4 @@ jobs:
         env:
           CF_API_KEY: ${{ steps.ready.outputs.key }}
         with:
-          args: -g 1.60.1
+          args: -g 1.60.1,1.60.2
