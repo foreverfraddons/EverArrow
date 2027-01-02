@@ -267,9 +267,77 @@ local function fromForeverDB(qid, out, points)
   return n
 end
 
+-- Which line of the quest log a helper's place belongs to (user 2027-01-01, "Objectives" under "Valuable Vantages": "should it not say the vial that
+-- needs placed there?"). The game doesn't tell, so only what is certain, no guess by their order:
+-- 1. looked up, by a word of the line (Valuable Vantages: the spots in ForeverDB against a guide's coordinates for each vial, 2027-01-01)
+local WORDS = { [98095] = { c270573 = "Western", c270574 = "Northern", c270575 = "Southern" } }
+-- 2. the only line that names nobody and nothing else of this quest's
+function O.HelperLine(qid, key)
+  if type(qid) ~= "number" or not D:Helper(key) then return nil end
+  local list = objectives(qid)
+  if not list or #list == 0 then return nil end
+  local function text(oi)
+    local t = type(list[oi]) == "table" and list[oi].text
+    return type(t) == "string" and not I.Secret(t) and t ~= "" and t or nil
+  end
+  local word, hit = WORDS[qid] and WORDS[qid][key], nil
+  if word then
+    for oi = 1, #list do
+      local t = text(oi)
+      if t and t:find(word, 1, true) then if hit then return nil end hit = oi end
+    end
+    return hit, hit and text(hit)
+  end
+  local qx = D.db.qx and D.db.qx[qid]
+  if type(qx) ~= "table" then return nil end
+  local mine, names = false, {}
+  for f, kind in pairs({ [8] = "c", [9] = "o", [10] = "i" }) do
+    for _, e in ipairs(type(qx[f]) == "table" and qx[f] or {}) do
+      for k, id in ipairs(type(e) == "table" and e or { e }) do
+        -- (a thing to bring: its number comes after it)
+        if type(id) == "number" and (kind ~= "i" or k == 1) then
+          local own = kind .. id
+          if own == key then mine = true end
+          local rec = kind == "c" and D.db.npc[id] or kind == "o" and D.db.obj and D.db.obj[id] or kind == "i" and D.db.item and D.db.item[id]
+          if kind == "i" or not D:Helper(own) then names[#names + 1] = type(rec) == "table" and rec[1] or nil end
+        end
+      end
+    end
+  end
+  if not mine then return nil end
+  -- (others in it, and one line only: that may be theirs, in words of its own)
+  if #names > 0 and #list < 2 then return nil end
+  for oi = 1, #list do
+    local t = text(oi)
+    if not t then return nil end
+    local known = false
+    for _, n in ipairs(names) do if t:find(n, 1, true) then known = true break end end
+    if not known then if hit then return nil end hit = oi end
+  end
+  return hit, hit and text(hit)
+end
+-- the line to show for what is being led to, without its count when it's a single thing ("Western vial placed"), or nil
+local lineAt, lineOf, lineIs = -10, nil, nil
+function O.TargetLine()
+  local t = I.GetTarget and I:GetTarget()
+  local key = t and t.helper and (t.key or t.mob)
+  if not key then return nil end
+  local at = GetTime and GetTime() or 0
+  if lineOf == t and at - lineAt < 0.5 then return lineIs end
+  lineOf, lineAt, lineIs = t, at, nil
+  local d = type(t.data) == "table" and t.data or nil
+  local found
+  for _, q in ipairs(t.source == "quest" and { t.data } or d and type(d.quests) == "table" and d.quests or {}) do
+    local _, text = O.HelperLine(tonumber(q), key)
+    -- (the same helper in two of your quests: whose line?)
+    if text then if found then return nil end found = text end
+  end
+  if found then lineIs = found:gsub("^%s*%d+/1%s+", ""):gsub("%s*:%s*%d+/1%s*$", "") end
+  return lineIs
+end
 -- (the game's invisible helpers have no name to show: after the lines they belong to are found by it)
-local function unname(entries)
-  for _, e in ipairs(entries) do if D:Helper(e.key) then e.helper, e.name = true, nil end end
+local function unname(qid, entries)
+  for _, e in ipairs(entries) do if D:Helper(e.key) then e.helper, e.name = true, nil; e.obj = e.obj or O.HelperLine(qid, e.key) end end
 end
 -- which line of the quest log each ForeverDB spot belongs to: the line that names its creature / object / item
 local function tie(qid, entries)
@@ -292,7 +360,7 @@ function O.ForeverSpots(qid, points)
   local entries = {}
   if fromForeverDB(qid, entries, points) == 0 then return nil end
   tie(qid, entries)
-  unname(entries)
+  unname(qid, entries)
   return entries
 end
 
@@ -309,7 +377,7 @@ local function build(qid)
     tie(qid, entries)
   end
   if n == 0 then return nil end
-  unname(entries)
+  unname(qid, entries)
   -- (spots your characters found somebody at that the data hasn't got: Sightings.lua)
   local SI = I.Sightings
   local done = {}

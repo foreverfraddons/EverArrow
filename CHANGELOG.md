@@ -1,5 +1,9 @@
 # EverArrow
 
+## Unreleased
+
+- **A quest's place says what to do there.** Under "Valuable Vantages" the marker now names the vial ("Western vial placed") instead of "Objectives". The same for other quests that count by a place, wherever it's certain which line of the quest log it is.
+
 ## 0.6.130 (beta)
 
 - **No more "Credit - ..." on a quest's place.** Some quests count through an invisible helper of the game's, and its internal name was shown. Now it's just the quest's name.

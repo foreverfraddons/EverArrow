@@ -109,6 +109,9 @@ end
 -- (what you're sent for as its picture, the same as on the maps: Track.lua's TK.Mark)
 function B.Context()
   local c = context()
+  -- (an invisible helper's place: what is to be done there, in the quest log's words)
+  -- (not while it stands at the flight master or the dock on the way there)
+  if c.kind ~= "pin" and c.kind ~= "corpse" and not (Q.Track and Q.Track.OnTheWay and Q.Track.OnTheWay()) then c.sub = Q.Objectives and Q.Objectives.TargetLine() or c.sub end
   if c.kind ~= "pin" and c.kind ~= "corpse" and Q.Track and Q.Track.Mark and not Q.Track.OnTheWay() then c.icon = (Q.Track.Mark()) end
   return c
 end

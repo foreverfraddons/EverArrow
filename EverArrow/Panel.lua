@@ -709,7 +709,8 @@ function P.BarWords(o)
       if quest and has(v.title, quest) then v.title = quest .. (more or "") end
       -- (what else it says stays, however long: "Type /sit next to the campfire ..." in another language)
       if said and quest and has(v.line, quest) then v.line = "" end
-      if v.line == "" and o.k == "here" then v.line = "You're here" elseif v.line == "" and who and who ~= "" and who ~= v.title then v.line = "Nearest: " .. who end
+      if v.line == "" and o.k == "here" then v.line = "You're here" elseif v.line == "" and who and who ~= "" and who ~= v.title then v.line = "Nearest: " .. who
+      elseif v.line == "" and aim and I.Objectives.TargetLine() then v.line = I.Objectives.TargetLine() end
     end
     if o.k == "go" and o.need and o.need > 1 then v.small = o.have .. " of " .. o.need .. " done" end
   elseif quest and info and (info.kind == "turnin" or info.kind == "accept") and (o.k == "go" or o.k == "here" or o.k == "wait") then
