@@ -407,11 +407,6 @@ local function scaleFor(d)
 end
 
 function B:Update()
-  if not open() then
-    if frame and frame:IsShown() then frame:Hide() end
-    B.active = false
-    return
-  end
   local c = cfg()
   -- Questicus' marker draws every tracked waypoint - unless Questicus hands its route to EverArrow
   -- (Questicus.Arrow.EverArrow()): then this one is the marker, with Questicus' step on it
@@ -547,9 +542,12 @@ function B:Update()
 end
 
 -- ------------------------------------------------------------------ start
+-- (1.60.2 and later: closed, so nothing of this runs - no loop, no window. When 1.60.2 is the live game this whole file goes, with its
+-- settings in Core.lua, its sounds and its pictures: see the project note r153)
 local ticker = CreateFrame("Frame")
 local acc = 0
-ticker:SetScript("OnUpdate", function(_, el)
+ticker:SetScript("OnUpdate", function(s, el)
+  if not open() then s:SetScript("OnUpdate", nil); s:Hide(); return end
   acc = acc + el
   if acc < 0.016 then return end
   acc = 0
